@@ -3,8 +3,8 @@ import { defaultBody, validBody, type BodySettings } from './body'
 import { validTerrain, type Terrain } from './terrain'
 import { animationNames, importModel, prepareModels, releaseModelsExcept } from './models'
 import * as THREE from 'three'
-import { createIcons, Save, Play, Square, Undo2, Redo2, Download, FolderOpen, Move, RotateCw, Scaling, Focus, Box, Boxes, Eye, EyeOff, Copy, Trash2, Plus, Search, ChevronDown, Settings2, Layers, Grid3X3, Mountain, Trees, Package, Lightbulb, Flag, Circle, Castle, PanelBottom, Maximize, MousePointer2, Coins, ArrowUpFromLine, Landmark, Magnet, Share2, Globe, Puzzle, Trophy, Timer, Link, Github, X, Code, FileCode, Sun, Flashlight, Lamp, Workflow, PersonStanding, Sparkles, Volume2 } from 'lucide'
-import { World, actor, beacon, course, empty, laboratory, kinds, behaviors, behaviorHelp, model, defaultSettings, applyLook, isLight, lightSettings, playerAnchor, type Actor, type Kind, type Scene, type Behavior } from './runtime'
+import { createIcons, Save, Play, Square, Undo2, Redo2, Download, FolderOpen, Move, RotateCw, Scaling, Focus, Box, Boxes, Eye, EyeOff, Copy, Trash2, Plus, Search, ChevronDown, Settings2, Layers, Grid3X3, Mountain, Trees, Package, Lightbulb, Flag, Circle, Castle, PanelBottom, Maximize, MousePointer2, Coins, ArrowUpFromLine, Landmark, Magnet, Share2, Globe, Puzzle, Trophy, Timer, Link, Github, X, Code, FileCode, Sun, Flashlight, Lamp, Workflow, PersonStanding, Sparkles, Volume2, Image } from 'lucide'
+import { World, actor, beacon, course, empty, laboratory, arena, platformer, playground, kinds, behaviors, behaviorHelp, model, defaultSettings, applyLook, isLight, lightSettings, playerAnchor, type Actor, type Kind, type Scene, type Behavior } from './runtime'
 
 const [{OrbitControls},{TransformControls}]=await Promise.all([
   import('three/examples/jsm/controls/OrbitControls.js'),
@@ -16,7 +16,7 @@ import { hasBlueprint, validBlueprint } from './blueprint/graph'
 import { blueprintOpen, closeBlueprint, openBlueprint } from './blueprint/canvas'
 import { clearPrint, primeAudio } from './blueprint/effects'
 
-const icons = { Save, Play, Square, Undo2, Redo2, Download, FolderOpen, Move, RotateCw, Scaling, Focus, Box, Boxes, Eye, EyeOff, Copy, Trash2, Plus, Search, ChevronDown, Settings2, Layers, Grid3X3, Mountain, Trees, Package, Lightbulb, Flag, Circle, Castle, PanelBottom, Maximize, MousePointer2, Coins, ArrowUpFromLine, Landmark, Magnet, Share2, Globe, Puzzle, Trophy, Timer, Link, Github, X, Code, FileCode, Sun, Flashlight, Lamp, Workflow, PersonStanding, Sparkles, Volume2 }
+const icons = { Save, Play, Square, Undo2, Redo2, Download, FolderOpen, Move, RotateCw, Scaling, Focus, Box, Boxes, Eye, EyeOff, Copy, Trash2, Plus, Search, ChevronDown, Settings2, Layers, Grid3X3, Mountain, Trees, Package, Lightbulb, Flag, Circle, Castle, PanelBottom, Maximize, MousePointer2, Coins, ArrowUpFromLine, Landmark, Magnet, Share2, Globe, Puzzle, Trophy, Timer, Link, Github, X, Code, FileCode, Sun, Flashlight, Lamp, Workflow, PersonStanding, Sparkles, Volume2, Image }
 const refresh = () => createIcons({icons})
 const get = <ElementType extends HTMLElement = HTMLElement>(id:string) => document.getElementById(id) as ElementType
 const icon = (name:string) => `<i data-lucide="${name}"></i>`
@@ -24,26 +24,26 @@ const button = (id:string, symbol:string, title:string, label='') => `<button id
 const symbols = ['castle','trees','mountain','package','box','circle','lightbulb','flag','coins','arrow-up-from-line','landmark','sun','lamp','flashlight']
 const extraSymbols:Partial<Record<Kind,string>> = {Model:'box',PlayerStart:'person-standing',Emitter:'sparkles'}
 const symbolOf = (kind:Kind) => extraSymbols[kind]??symbols[kinds.indexOf(kind)]
-const templates:Record<string,()=>Scene> = {beacon,course,empty,laboratory}
+const templates:Record<string,()=>Scene> = {empty,arena,platformer,playground,beacon,course,laboratory}
 const repo = 'https://github.com/arjunkshah12345-hash/strata-engine'
 document.body.innerHTML = `
 <header><a class="brand" href="../" title="Strata home"><svg width="27" height="27" viewBox="0 0 30 30" fill="currentColor"><path d="M1 11 15 3 29 11 15 19ZM1 16l3-1.8 11 6.2 11-6.2 3 1.8-14 8ZM1 21l3-1.8 11 6.2 11-6.2 3 1.8-14 8Z"/></svg><span>STRATA</span></a><span class="divider"></span><span class="project">${icon('box')}<span id="project"></span><span id="dirty"></span></span>
-<nav><select id="template" aria-label="New scene from template"><option value="">New from template…</option><option value="beacon">Beacon Island</option><option value="course">Sky Course</option><option value="empty">Empty island</option></select>${button('open','folder-open','Open scene file')}${button('save','save','Save locally (Ctrl+S)')}${button('export','download','Export JSON')}${button('exportHtml','file-code','Export standalone HTML','HTML')}${button('share','share-2','Share link')}<span class="divider"></span>${button('undo','undo-2','Undo (Ctrl+Z)')}${button('redo','redo-2','Redo (Ctrl+Shift+Z)')}</nav>
+<nav><select id="template" aria-label="New project"><option value="">New project…</option><optgroup label="Projects"><option value="empty">Empty</option><option value="arena">First Person Shooter arena</option><option value="platformer">Third Person platformer</option><option value="playground">Physics playground</option></optgroup><optgroup label="Samples"><option value="beacon">Beacon Island</option><option value="course">Sky Course</option><option value="laboratory">Physics Lab</option></optgroup></select>${button('open','folder-open','Open scene file')}${button('save','save','Save locally (Ctrl+S)')}${button('export','download','Export JSON')}${button('exportHtml','file-code','Export standalone HTML','HTML')}${button('share','share-2','Share link')}<span class="divider"></span>${button('undo','undo-2','Undo (Ctrl+Z)')}${button('redo','redo-2','Redo (Ctrl+Y)')}</nav>
 <div class="spacer"></div><a class="repo" href="${repo}" target="_blank" rel="noopener" title="Source on GitHub">${icon('github')}</a>${button('play','play','Play or stop (P)','Play')}<input id="file" type="file" accept=".json" hidden></header>
 <main><aside id="outliner"><h2>${icon('layers')}Outliner <small id="count"></small><span class="spacer"></span>${button('add','plus','Show assets')}</h2><label class="search">${icon('search')}<input id="search" placeholder="Search actors"></label><button class="root" id="world">${icon('chevron-down')}${icon('globe')}<span id="rootName"></span></button><div id="list"></div></aside>
 <section id="view"><div id="canvas"></div><div id="tools"><div class="cluster">${button('select','mouse-pointer-2','Select (Q)')}${button('translate','move','Move (W)')}${button('rotate','rotate-cw','Rotate (E)')}${button('scale','scaling','Scale (R)')}<span class="divider"></span>${button('snap','magnet','Snap to grid (G)')}</div><div class="cluster">${button('focus','focus','Frame selection (F)')}${button('grid','grid-3-x-3','Toggle grid')}${button('expand','maximize','Toggle viewport (Tab)')}</div></div>
-<div id="hud"><span>${icon('coins')}<b id="score">0 / 0</b></span><span>${icon('timer')}<b id="clock">0.0s</b></span></div><div id="banner" hidden></div><button id="start" hidden>${icon('play')}Click to play</button>
-<div id="hint">Perspective</div><div id="fps"></div></section>
+<div id="crosshair" aria-hidden="true"></div><div id="hud"><span>${icon('coins')}<b id="score">0 / 0</b></span><span>${icon('timer')}<b id="clock">0.0s</b></span></div><div id="banner" hidden></div><button id="start" hidden>${icon('play')}Click to play</button>
+<div id="hint">W move · E rotate · R scale · F frame · Del delete</div><div id="fps"></div></section>
 <aside id="details"><h2>${icon('settings-2')}<span id="panelTitle">Inspector</span></h2><div id="fields"></div></aside>
-<section id="assets"><h2>${icon('boxes')}Asset Browser <span class="crumb">/ &nbsp; Prefabs</span><span class="spacer"></span><small>Drag into the scene or click to add</small></h2><div id="cards"></div></section></main>
-<footer>${button('drawer','panel-bottom','Toggle asset browser','Assets')}<span id="status" role="status">Ready</span><span class="spacer"></span><span id="stats"></span><select id="quality" aria-label="Render quality"><option value="2">Epic</option><option value="1">High</option><option value="0">Low</option></select><span>Strata Engine 0.2 · MIT</span></footer>
+<section id="assets"><h2>${icon('boxes')}Browser<span class="tabs"><button type="button" id="tabPrefabs" class="active">Prefabs</button><button type="button" id="tabContent">Content</button></span><span class="spacer"></span><span id="assetActions">${button('importGlb','box','Import a self-contained GLB, up to 8 MiB','GLB')}${button('importMap','image','Import a texture, up to 1.2 MiB','Image')}${button('importAudio','volume-2','Import audio, up to 1.5 MiB','Audio')}</span><small id="assetHint">Drag into the viewport or click to add</small></h2><div id="cards"></div><div id="content" hidden></div></section></main>
+<footer>${button('drawer','panel-bottom','Toggle asset browser','Assets')}<span id="status" role="status">Ready</span><span class="spacer"></span><span id="stats"></span><select id="quality" aria-label="Render quality"><option value="2">Epic</option><option value="1">High</option><option value="0">Low</option></select><span>Strata Engine 0.3 · MIT</span></footer>
+<input id="media" type="file" hidden>
 <div id="sharePanel" hidden><div class="sheet"><h2>${icon('link')}Share this scene<span class="spacer"></span>${button('closeShare','x','Close')}</h2><p>The whole scene is packed into the link, so nothing is uploaded anywhere.</p><label>Editor link<span><input id="editLink" readonly>${button('copyEdit','copy','Copy editor link')}</span></label><label>Play-only link (embeddable)<span><input id="playLink" readonly>${button('copyPlay','copy','Copy play link')}</span></label></div></div>`
 
 const world = new World(get('canvas'))
 const {renderer,camera,scene,objects} = world
 renderer.info.autoReset = false
 const canvas = renderer.domElement
-get<HTMLSelectElement>('template').add(new Option('Physics Lab','laboratory'),2)
 get('snap').insertAdjacentHTML('afterend',button('sculpt','mountain','Sculpt terrain (T)','Sculpt'))
 get('play').insertAdjacentHTML('beforebegin',button('simulate','boxes','Simulate with orbit camera','Simulate')+'<div id="transport" class="cluster" hidden><button id="pause">Pause</button><button id="step">Step</button><button id="bake">Keep transforms</button></div>')
 let spectator=false,paused=false,elapsed=0,accumulator=0,simGeneration=0
@@ -124,6 +124,7 @@ async function unpack(code:string){
 const params=new URLSearchParams(location.hash.slice(1)||location.search.slice(1))
 const embed=params.has('play')
 let doc:Scene=beacon(), selected=-1, playing=false, saved='', mode='translate', snapping=false, displayTime=doc.settings.time
+let frameOnRebuild=params.has('template')&&!params.get('scene')
 if(params.get('template')&&templates[params.get('template')!])doc=templates[params.get('template')!]()
 displayTime=doc.settings.time
 saved=JSON.stringify(doc)
@@ -195,7 +196,8 @@ function worldPanel(){
   get('panelTitle').textContent='World Settings'
   const fields=get('fields'), settings=doc.settings
   const started=doc.actors.some(entry=>entry.visible&&(entry.kind==='PlayerStart'||entry.kind==='Spawn'))
-  fields.innerHTML=`<div class="title">${icon('globe')}<input id="sceneName" maxlength="60" aria-label="Scene name"></div><h3>${icon('chevron-down')}Sky &amp; Light</h3>${range('time','Time of day',0,24,.05)}<label class="prop">Day/night cycle <input type="checkbox" id="cycle"></label>${range('exposure','Exposure',.2,2.5,.05)}<h3>${icon('chevron-down')}Atmosphere &amp; Post</h3>${range('fog','Fog density',0,.05,.001)}${range('bloom','Bloom',0,2.5,.05)}<h3>${icon('chevron-down')}Game Rules</h3><p class="note">Give actors the <b>Collectible</b> behavior to make a course. Players win when every collectible is picked up. Hazards and falls send them back to the Player Start, or to Spawn if the scene has no Player Start.</p><p class="note">${doc.actors.filter(entry=>entry.behaviors?.includes('Collectible')).length} collectibles · ${started?'player start set':'<b>no Player Start</b>: add one, or a Spawn, from the asset browser'}</p>`
+  const goals=(tag:Behavior)=>doc.actors.filter(entry=>entry.behaviors?.includes(tag)).length
+  fields.innerHTML=`<div class="title">${icon('globe')}<input id="sceneName" maxlength="60" aria-label="Scene name"></div><h3>${icon('chevron-down')}Sky &amp; Light</h3>${range('time','Time of day',0,24,.05)}<label class="prop">Day/night cycle <input type="checkbox" id="cycle"></label>${range('exposure','Exposure',.2,2.5,.05)}<h3>${icon('chevron-down')}Atmosphere &amp; Post</h3>${range('fog','Fog density',0,.05,.001)}${range('bloom','Bloom',0,2.5,.05)}<h3>${icon('chevron-down')}Game Rules</h3><p class="note">Collectibles are picked up by touch. Targets are cleared with a click in first person. Clear every one of them to finish. Hazards and falls return you to the Player Start, or to Spawn if the scene has no Player Start. Set a Player Start to Third person to show the pawn.</p><p class="note">${goals('Collectible')} collectibles · ${goals('Target')} targets · ${started?'player start set':'<b>no Player Start</b>: add one from the asset browser'}</p>`
   const name=get<HTMLInputElement>('sceneName');name.value=doc.name
   name.onchange=()=>{checkpoint();doc.name=name.value.trim()||'Untitled';rebuild()}
   const format=(id:string,value:number)=>id==='time'?`${String(Math.floor(value)%24).padStart(2,'0')}:${String(Math.floor(value%1*60)).padStart(2,'0')}`:id==='fog'?value.toFixed(3):value.toFixed(2)
@@ -389,7 +391,7 @@ function choose(index:number){
   if(!['Spawn','PlayerStart','Emitter','Coin','Directional','Point','Spot'].includes(entry.kind)&&!tags.includes('Collectible')&&!tags.includes('Hazard')){
     const body=entry.body??defaultBody
     const dynamic=body.mode==='dynamic'
-    fields.insertAdjacentHTML('beforeend',`<h3>Physics</h3><label class="prop">Body <select id="bodyMode"><option value="static">Static</option><option value="dynamic">Dynamic</option><option value="none">No collision</option></select></label>${dynamic?range('mass','Mass (kg)',.1,100,.1):''}${body.mode!=='none'?range('friction','Friction',0,1,.01)+range('bounce','Bounce',0,1,.01):''}${dynamic?'<p class="note">Gravity drives this actor instead of Spin or Bob. Simulate to preview.</p>':''}`)
+    fields.insertAdjacentHTML('beforeend',`<h3>Physics</h3><label class="prop">Body <select id="bodyMode"><option value="static">Static</option><option value="dynamic">Dynamic</option><option value="none">No collision</option></select></label>${dynamic?range('mass','Mass (kg)',.1,100,.1):''}${body.mode!=='none'?range('friction','Friction',0,1,.01)+range('bounce','Bounce',0,1,.01):''}${dynamic?'<p class="note">Gravity drives this actor instead of Spin or Bob. Play and Simulate both step the physics world. In first person, click a dynamic body to shove it.</p>':''}`)
     const picker=get<HTMLSelectElement>('bodyMode');picker.value=body.mode
     picker.onchange=()=>{checkpoint();entry.body={...body,mode:picker.value as BodySettings['mode']};rebuild()}
     for(const key of ['mass','friction','bounce'] as const){
@@ -464,6 +466,8 @@ function rebuild(){
   get<HTMLButtonElement>('redo').disabled=!future.length
   stable=snapshot()
   if(!preparing)pruneModels()
+  drawContent()
+  if(frameOnRebuild&&!playing){frameOnRebuild=false;frameActors()}
 }
 function place(entry:Actor,point?:THREE.Vector3){
   if(brush.active)sculpt(false)
@@ -488,8 +492,10 @@ function insert(entry:Actor){
 }
 function remove(){if(doc.actors[selected]){checkpoint();get('status').textContent=`Deleted ${doc.actors[selected].name}`;doc.actors.splice(selected,1);selected=-1;rebuild()}}
 function duplicate(){if(doc.actors[selected]){const copy=structuredClone(doc.actors[selected]);copy.name=copy.name.slice(0,95)+' copy';copy.position[0]+=snapping?1:2;insert(copy)}}
-function load(next:Scene,message:string){
+function load(next:Scene,message:string,frame=false){
+  if(playing)setPlaying(false)
   if(playing)return
+  frameOnRebuild=frame
   checkpoint();doc=next;selected=-1;search.value='';displayTime=doc.settings.time;rebuild();get('status').textContent=message
 }
 let beforeDrag=stable
@@ -513,9 +519,10 @@ function commitTerrain(data:Terrain){
   get('status').textContent='Sculpted terrain'
 }
 const brush=terrainBrush(world,commitTerrain)
+function editHint(){return brush.active?'Drag to sculpt · Right drag to pan · T to exit':'W move · E rotate · R scale · F frame · Del delete'}
 function sculpt(enabled:boolean){
   brush.toggle(enabled);get('sculpt').classList.toggle('active',enabled)
-  get('hint').textContent=enabled?'Drag to sculpt · Right drag to pan · T to exit':'Perspective'
+  get('hint').textContent=editHint()
   choose(enabled?-1:selected)
 }
 get('sculpt').onclick=()=>sculpt(!brush.active)
@@ -535,16 +542,31 @@ get('snap').onclick=()=>{
   get('status').textContent=snapping?'Snapping on: 0.5 m · 15° · 0.25×':'Snapping off'
 }
 get('focus').onclick=()=>{
-  if(!doc.actors[selected])return
-  const bounds=new THREE.Box3().setFromObject(objects.children[selected])
-  const offset=camera.position.clone().sub(orbit.target).normalize().multiplyScalar(Math.max(4,bounds.getSize(new THREE.Vector3()).length()*1.6))
+  const entry=doc.actors[selected], object=objects.children[selected]
+  if(!entry||!object){get('status').textContent='Select an actor to frame';return}
+  const bounds=new THREE.Box3().setFromObject(object)
+  if(bounds.isEmpty()||!Number.isFinite(bounds.min.x)){get('status').textContent='Nothing to frame on this actor';return}
+  const offset=camera.position.clone().sub(orbit.target)
+  if(offset.lengthSq()<1e-6)offset.set(1,.6,1)
+  offset.normalize().multiplyScalar(Math.max(4,bounds.getSize(new THREE.Vector3()).length()*1.6))
   bounds.getCenter(orbit.target);camera.position.copy(orbit.target).add(offset);orbit.update()
+  get('status').textContent=`Framed ${entry.name}`
+}
+function frameActors(){
+  const bounds=new THREE.Box3()
+  for(const child of objects.children)if(child.visible)bounds.expandByObject(child)
+  if(bounds.isEmpty())return
+  const center=bounds.getCenter(new THREE.Vector3())
+  const span=bounds.getSize(new THREE.Vector3()).length()
+  orbit.target.copy(center)
+  camera.position.copy(center).add(new THREE.Vector3(.85,.62,1).normalize().multiplyScalar(Math.max(12,span*.8)))
+  orbit.update()
 }
 get('world').onclick=()=>choose(-1)
 get('grid').onclick=()=>get('grid').classList.toggle('active',grid.visible=!grid.visible)
 get('expand').onclick=()=>document.body.classList.toggle('wide')
 get('drawer').onclick=()=>document.body.classList.toggle('collapsed')
-get('add').onclick=()=>document.body.classList.remove('collapsed')
+get('add').onclick=()=>showAssetTab('prefabs')
 get('undo').onclick=()=>restore(past,future)
 get('redo').onclick=()=>restore(future,past)
 get('save').onclick=()=>{
@@ -569,18 +591,13 @@ get('exportHtml').onclick=async()=>{
 const template=get<HTMLSelectElement>('template')
 template.onchange=()=>{
   const make=templates[template.value];template.value=''
-  if(!make)return
+  if(!make||preparing)return
   if(JSON.stringify(doc)!==saved&&!confirm('Replace the current scene? You can undo this.'))return
-  const next=make();load(next,`Loaded ${next.name}`)
-  camera.position.set(14,10,22);orbit.target.set(0,3.5,0)
+  const next=make();load(next,`Loaded ${next.name}`,true)
 }
 const file=get<HTMLInputElement>('file')
 file.accept='.json,.glb'
-const importButton=document.createElement('button')
-importButton.textContent='Import GLB'
-importButton.title='Import a self-contained .glb model (up to 8 MiB)'
-document.querySelector('#assets h2')!.append(importButton)
-importButton.onclick=()=>{file.accept='.glb';file.click()}
+get('importGlb').onclick=()=>{file.accept='.glb';file.click()}
 async function prepareScene(task:()=>Promise<void>,fallback:string){
   if(preparing||playing)return
   preparing=true;document.body.inert=true
@@ -592,12 +609,23 @@ async function prepareScene(task:()=>Promise<void>,fallback:string){
   }
 }
 get('open').onclick=()=>{file.accept='.json,.glb';file.click()}
-async function openFile(source:File,point?:THREE.Vector3){
+const imageName=(name:string,type:string)=>/^image\//.test(type)||/\.(png|jpe?g|webp|gif)$/i.test(name)
+const audioName=(name:string,type:string)=>/^audio\//.test(type)||/\.(mp3|wav|ogg|webm|m4a)$/i.test(name)
+async function openFile(source:File,point?:THREE.Vector3,actorIndex=-1){
+  if(imageName(source.name,source.type)){
+    readData(source,1_200_000,1_700_000,/^data:image\/(?:png|jpe?g|webp|gif);base64,/i,'Use a PNG, JPEG, WebP, or GIF under 1.2 MiB',url=>storeImage(url,point,actorIndex))
+    return
+  }
+  if(audioName(source.name,source.type)){
+    readData(source,1_500_000,2_100_000,/^data:audio\/[-+.\w]+;base64,/i,'Use an MP3, WAV, OGG, or WebM file under 1.5 MiB',url=>storeAudio(url,source.name,point,actorIndex))
+    return
+  }
   await prepareScene(async()=>{
     if(/\.glb$/i.test(source.name)){
       const data=await importModel(source)
       const name=source.name.slice(0,-4).trim().slice(0,100)||'Model'
       place({...actor('Model',orbit.target.x+2,orbit.target.z+2),color:'#ffffff',name,...data},point)
+      showAssetTab('content')
     }else{
       if(source.size>maxSceneBytes)throw Error(sceneLimit)
       load(await decode(await source.text()),'Scene opened')
@@ -608,21 +636,166 @@ file.onchange=()=>{
   const source=file.files?.[0];file.value=''
   if(source)void openFile(source)
 }
+const media=get<HTMLInputElement>('media')
+get('importMap').onclick=()=>{media.accept='image/png,image/jpeg,image/webp,image/gif,.png,.jpg,.jpeg,.webp,.gif';media.dataset.kind='image';media.click()}
+get('importAudio').onclick=()=>{media.accept='audio/*,.mp3,.wav,.ogg,.webm,.m4a';media.dataset.kind='audio';media.click()}
+media.onchange=()=>{
+  const source=media.files?.[0],kind=media.dataset.kind
+  media.value=''
+  if(!source)return
+  if(kind==='audio')readData(source,1_500_000,2_100_000,/^data:audio\/[-+.\w]+;base64,/i,'Use an MP3, WAV, OGG, or WebM file under 1.5 MiB',url=>storeAudio(url,source.name))
+  else readData(source,1_200_000,1_700_000,/^data:image\/(?:png|jpe?g|webp|gif);base64,/i,'Use a PNG, JPEG, WebP, or GIF under 1.2 MiB',url=>storeImage(url))
+}
 const prefabType='application/x-strata-prefab'
+const assetType='application/x-strata-asset'
+type ContentItem={kind:'model'|'texture'|'audio',name:string,asset?:string,animation?:string,loop?:boolean,map?:string,audio?:string}
+let catalog:ContentItem[]=[]
+let contentDragged=false
+function showAssetTab(tab:'prefabs'|'content'){
+  document.body.classList.remove('collapsed')
+  const content=tab==='content'
+  get('cards').hidden=content
+  get('content').hidden=!content
+  get('tabPrefabs').classList.toggle('active',!content)
+  get('tabContent').classList.toggle('active',content)
+  get('assetHint').textContent=content?'Models, textures, and audio in this scene. Drag one into the viewport.':'Drag a prefab into the viewport or click to add'
+}
+function drawContent(){
+  catalog=[]
+  const seen=new Set<string>()
+  for(const entry of doc.actors){
+    if(entry.kind==='Model'&&entry.asset&&!seen.has('m'+entry.asset)){seen.add('m'+entry.asset);catalog.push({kind:'model',name:entry.name,asset:entry.asset,animation:entry.animation,loop:entry.loop})}
+    if(entry.map&&!seen.has('t'+entry.map)){seen.add('t'+entry.map);catalog.push({kind:'texture',name:entry.name,map:entry.map})}
+    if(entry.audio&&!seen.has('a'+entry.audio)){seen.add('a'+entry.audio);catalog.push({kind:'audio',name:entry.name,audio:entry.audio})}
+  }
+  const host=get('content')
+  host.replaceChildren()
+  if(!catalog.length){
+    const emptyNote=document.createElement('p')
+    emptyNote.className='empty note'
+    emptyNote.textContent='No models, textures, or audio in this scene. Import a GLB, image, or sound, then drag it into the viewport.'
+    host.append(emptyNote)
+    return
+  }
+  catalog.forEach((item,index)=>{
+    const card=document.createElement('button')
+    card.type='button'
+    card.className='content-card'
+    card.draggable=true
+    card.title=`Drag ${item.name} into the viewport`
+    if(item.kind==='texture'&&item.map){
+      const img=document.createElement('img')
+      img.alt=''
+      img.draggable=false
+      img.src=item.map
+      card.append(img)
+    }else{
+      const mark=document.createElement('span')
+      mark.className='mark'
+      const mime=/^data:([^;,]+)/i.exec(item.audio??'')?.[1]??''
+      mark.textContent=item.kind==='model'?'GLB':/mpeg|mp3/i.test(mime)?'MP3':/wav/i.test(mime)?'WAV':/ogg/i.test(mime)?'OGG':/webm/i.test(mime)?'WebM':'Audio'
+      card.append(mark)
+    }
+    const label=document.createElement('span')
+    label.className='label'
+    label.textContent=item.name
+    card.append(label)
+    card.ondragstart=event=>{
+      contentDragged=true
+      event.dataTransfer?.setData(assetType,String(index))
+      event.dataTransfer?.setData('text/plain',`strata:${index}`)
+      if(event.dataTransfer)event.dataTransfer.effectAllowed='copy'
+    }
+    card.ondragend=()=>window.setTimeout(()=>{contentDragged=false},0)
+    card.onclick=()=>{if(contentDragged)return;useContent(item)}
+    host.append(card)
+  })
+}
+function readData(file:File,fileLimit:number,urlLimit:number,pattern:RegExp,message:string,accept:(url:string)=>void){
+  if(file.size>fileLimit){get('status').textContent=message;return}
+  const reader=new FileReader()
+  reader.onload=()=>{
+    const url=String(reader.result??'')
+    if(!pattern.test(url)||url.length>urlLimit){get('status').textContent=message;return}
+    accept(url)
+  }
+  reader.readAsDataURL(file)
+}
+function storeImage(url:string,point?:THREE.Vector3,actorIndex=-1){
+  if(playing||preparing)return
+  const entry=doc.actors[actorIndex]
+  if(entry){
+    checkpoint();entry.map=url;selected=actorIndex;rebuild()
+    get('status').textContent=`Texture on ${entry.name}`
+    showAssetTab('content')
+    return
+  }
+  place({...actor('Platform',+(orbit.target.x+2).toFixed(1),+(orbit.target.z+2).toFixed(1)),color:'#ffffff',name:'Textured surface',map:url,roughness:.85},point)
+  showAssetTab('content')
+}
+function storeAudio(url:string,name:string,point?:THREE.Vector3,actorIndex=-1){
+  if(playing||preparing)return
+  const entry=doc.actors[actorIndex]
+  if(entry){
+    checkpoint();entry.audio=url;entry.audioPlayOnStart=true;selected=actorIndex;rebuild()
+    get('status').textContent=`Audio on ${entry.name}`
+    showAssetTab('content')
+    return
+  }
+  const label=name.replace(/\.[^.]+$/,'').trim().slice(0,80)||'Speaker'
+  place({...actor('Sphere',+(orbit.target.x+2).toFixed(1),+(orbit.target.z+2).toFixed(1)),color:'#9fd7ff',name:label,audio:url,audioPlayOnStart:true},point)
+  showAssetTab('content')
+}
+function useContent(item:ContentItem,point?:THREE.Vector3,actorIndex=-1){
+  if(playing||preparing)return
+  if(item.kind==='texture'&&item.map){storeImage(item.map,point,actorIndex);return}
+  if(item.kind==='audio'&&item.audio){storeAudio(item.audio,item.name,point,actorIndex);return}
+  if(!item.asset)return
+  const entry:Actor={...actor('Model',+(orbit.target.x+2).toFixed(1),+(orbit.target.z+2).toFixed(1)),color:'#ffffff',name:item.name.slice(0,100)||'Model',asset:item.asset}
+  if(item.animation)entry.animation=item.animation
+  if(item.loop===false)entry.loop=false
+  place(entry,point)
+  showAssetTab('content')
+}
+function viewHit(clientX:number,clientY:number){
+  const rect=canvas.getBoundingClientRect(),ray=new THREE.Raycaster()
+  ray.setFromCamera(new THREE.Vector2((clientX-rect.left)*2/rect.width-1,1-(clientY-rect.top)*2/rect.height),camera)
+  const hit=ray.intersectObjects([world.terrain.mesh,...objects.children.filter(object=>object.visible)],true)[0]
+  if(!hit)return
+  let node:THREE.Object3D|null=hit.object,actorIndex=-1
+  while(node){
+    const index=objects.children.indexOf(node)
+    if(index>=0){actorIndex=index;break}
+    node=node.parent
+  }
+  return {point:hit.point.clone(),actorIndex}
+}
+get('tabPrefabs').onclick=()=>showAssetTab('prefabs')
+get('tabContent').onclick=()=>showAssetTab('content')
 canvas.ondragover=event=>{
-  if(event.dataTransfer?.types.some(type=>type===prefabType||type==='Files'))event.preventDefault()
+  const types=[...event.dataTransfer?.types??[]]
+  const has=(name:string)=>types.some(type=>type.toLowerCase()===name)
+  if(has(prefabType)||has(assetType)||has('files')||has('text/plain')){
+    event.preventDefault()
+    if(event.dataTransfer)event.dataTransfer.dropEffect='copy'
+  }
 }
 canvas.ondrop=event=>{
   event.preventDefault()
   if(playing||preparing||!event.dataTransfer)return
-  const ray=new THREE.Raycaster(),rect=canvas.getBoundingClientRect()
-  ray.setFromCamera(new THREE.Vector2((event.clientX-rect.left)*2/rect.width-1,1-(event.clientY-rect.top)*2/rect.height),camera)
-  const point=ray.intersectObjects([world.terrain.mesh,...objects.children.filter(object=>object.visible)])[0]?.point
-  if(!point){get('status').textContent='Drop onto terrain or an actor';return}
+  const hit=viewHit(event.clientX,event.clientY)
+  if(!hit){get('status').textContent='Drop onto the ground or an actor';return}
   const source=event.dataTransfer.files[0]
-  if(source&&/\.glb$/i.test(source.name)){void openFile(source,point);return}
+  if(source){void openFile(source,hit.point,hit.actorIndex);return}
+  const plain=event.dataTransfer.getData('text/plain')
+  const asset=event.dataTransfer.getData(assetType)||(plain.startsWith('strata:')?plain.slice(7):'')
+  if(asset!==''&&Number.isInteger(Number(asset))){
+    const item=catalog[Number(asset)]
+    if(item)useContent(item,hit.point,item.kind==='model'?-1:hit.actorIndex)
+    return
+  }
   const kind=event.dataTransfer.getData(prefabType) as Kind
-  if(kinds.includes(kind)&&kind!=='Model')place(actor(kind),point)
+  if(kinds.includes(kind)&&kind!=='Model')place(actor(kind),hit.point)
 }
 const sharePanel=get('sharePanel')
 get('share').onclick=async()=>{
@@ -667,22 +840,38 @@ function cards(){
 const keys=new Set<string>()
 let yaw=0,pitch=0,oldGrid=false,started=0,finished=0,banner=0
 const showBanner=(html:string,ms=2200)=>{const element=get('banner');element.innerHTML=html;element.hidden=false;refresh();clearTimeout(banner);if(ms)banner=window.setTimeout(()=>element.hidden=true,ms)}
-function playHint(){return `${world.pawnKind==='third'?'Third person':'First person'} · WASD move · Space jump · Shift run · Mouse look · R restart · Esc stop`}
+function canShoot(){return world.pawnKind==='first'&&doc.actors.some(entry=>entry.visible&&((entry.behaviors??[]).includes('Target')||entry.body?.mode==='dynamic'))}
+function playHint(){
+  const person=world.pawnKind==='third'?'Third person':'First person'
+  return `${person} · WASD move · Space jump · Shift run · Mouse look${canShoot()?' · Click to shoot':''} · R restart · Esc stop`
+}
+function syncCrosshair(){get('crosshair').classList.toggle('on',playing&&!spectator&&canShoot())}
+function refreshEmbedHint(){
+  const anchor=playerAnchor(doc.actors)
+  const shoot=anchor.pawn!=='third'&&doc.actors.some(entry=>entry.visible&&((entry.behaviors??[]).includes('Target')||entry.body?.mode==='dynamic'))
+  const query=params.has('scene')?`scene=${params.get('scene')}`:`template=${params.get('template')??''}`
+  get('hint').innerHTML=`${anchor.pawn==='third'?'Third person':'First person'} · WASD · Space · Mouse${shoot?' · Click shoots':''} · R restart · <a href="${location.pathname}#${query}" target="_top">Open in Strata editor ↗</a>`
+}
 function resetPlayer(){yaw=world.placePlayer(doc.actors);pitch=0;world.present(yaw,pitch)}
 function score(){get('score').textContent=`${world.collected} / ${world.total}`}
 world.onEvent=event=>{
   score()
   if(event==='collect')get('hud').classList.add('pulse'),setTimeout(()=>get('hud').classList.remove('pulse'),250)
   if(event==='respawn'){yaw=playerAnchor(doc.actors).yaw;pitch=0}
-  if(event==='finish'){finished=performance.now();showBanner(`${icon('trophy')}<div><b>Course complete</b><span>${((finished-started)/1000).toFixed(2)}s · press R to run it again</span></div>`,0)}
+  if(event==='finish'){finished=performance.now();showBanner(`${icon('trophy')}<div><b>Level complete</b><span>${((finished-started)/1000).toFixed(2)}s · press R to run it again</span></div>`,0)}
 }
 async function resetSimulation(announce=false){
   const generation=++simGeneration
   elapsed=accumulator=0
+  started=0
   world.load(doc.actors,true,spectator)
   get('hud').hidden=spectator||!world.total
-  if(announce&&!spectator&&world.total)showBanner(`${icon('coins')}<div><b>Collect all ${world.total}</b><span>Click the view to capture the mouse</span></div>`)
+  if(announce&&!spectator&&world.total){
+    const targets=doc.actors.some(entry=>entry.visible&&entry.behaviors?.includes('Target'))
+    showBanner(`${icon('coins')}<div><b>Clear all ${world.total}</b><span>${targets?'Click targets. ':''}Click the view to capture the mouse</span></div>`)
+  }
   if(!spectator)resetPlayer()
+  syncCrosshair()
   get('status').textContent='Loading physics…'
   try{
     const simulation=await world.createSimulation(!spectator)
@@ -690,9 +879,11 @@ async function resetSimulation(announce=false){
     world.simulation?.dispose()
     world.simulation=simulation
     if(!spectator)resetPlayer()
+    syncCrosshair()
     const errors=world.startScripts(keys,!spectator)
     if(generation!==simGeneration||!playing)return
     if(!spectator&&!embed)get('hint').textContent=playHint()
+    if(embed)refreshEmbedHint()
     if(errors.length)get('status').textContent=errors[0]
     else get('status').textContent=spectator?'Simulating':'Playing'
     started=performance.now();finished=0;score()
@@ -713,9 +904,10 @@ function setPlaying(next:boolean,simulate=false){
   spectator=next&&simulate;pause(false);get('transport').hidden=!spectator
   playing=next;document.body.classList.toggle('playing',playing);keys.clear();orbit.enabled=!playing||spectator
   get('play').innerHTML=playing?`${icon('square')}Stop`:`${icon('play')}Play`
-  if(!embed)get('hint').textContent=playing?'WASD move · Space jump · Shift run · Mouse look · R restart · Esc stop':'Perspective'
+  if(!embed)get('hint').textContent=playing?'Starting play…':editHint()
   get('banner').hidden=true
   if(playing){
+    get('crosshair').classList.remove('on','hit')
     primeAudio()
     orbit.saveState();gizmo.detach();world.outline.selectedObjects=[];oldGrid=grid.visible;grid.visible=false
     if(spectator)get('hint').textContent='Simulation · Orbit to inspect · R restart · Esc discard'
@@ -724,7 +916,7 @@ function setPlaying(next:boolean,simulate=false){
   }else{
     clearPrint()
     if(document.pointerLockElement)document.exitPointerLock()
-    camera.fov=48;camera.updateProjectionMatrix();grid.visible=oldGrid;orbit.reset();rebuild()
+    camera.fov=48;camera.updateProjectionMatrix();grid.visible=oldGrid;orbit.reset();rebuild();syncCrosshair()
   }
   refresh()
 }
@@ -745,8 +937,22 @@ get('bake').onclick=()=>{
 }
 let start:THREE.Vector2|null=null
 canvas.onpointerdown=event=>{
-  if(spectator||brush.active)return
-  if(playing){if(!document.pointerLockElement)canvas.requestPointerLock?.()?.catch?.(()=>{});canvas.setPointerCapture(event.pointerId)}
+  if(brush.active)return
+  if(playing){
+    if(spectator)return
+    const locked=document.pointerLockElement===canvas
+    if(event.button===0&&locked){
+      const shot=world.shoot()
+      if(shot.result!=='miss'){
+        const mark=get('crosshair')
+        mark.classList.add('hit')
+        window.setTimeout(()=>mark.classList.remove('hit'),140)
+        get('status').textContent=shot.result==='target'?`Hit ${shot.name}`:`Pushed ${shot.name}`
+      }
+    }else if(!locked)canvas.requestPointerLock?.()?.catch(()=>{})
+    canvas.setPointerCapture(event.pointerId)
+    return
+  }
   start=gizmo.axis||event.button!==0?null:new THREE.Vector2(event.clientX,event.clientY)
 }
 canvas.onpointermove=event=>{if(playing&&!spectator&&(event.buttons||document.pointerLockElement===canvas)){yaw-=event.movementX*.0032;pitch=THREE.MathUtils.clamp(pitch-event.movementY*.0032,-1.5,1.5)}}
@@ -775,7 +981,28 @@ window.onkeydown=event=>{
     if(!event.repeat&&!embed&&(key==='escape'||key==='p'))setPlaying(false)
     return
   }
-  const shortcuts:Record<string,string>=event.ctrlKey||event.metaKey?{s:'save',z:event.shiftKey?'redo':'undo',y:'redo',d:'duplicate'}:{q:'select',w:'translate',e:'rotate',r:'scale',f:'focus',g:'snap',t:'sculpt',p:'play',delete:'delete',backspace:'delete',tab:'expand',escape:brush.active?'sculpt':'world'}
+  if(event.ctrlKey||event.metaKey){
+    const command:Record<string,()=>void>={
+      s:()=>get('save').click(),
+      z:()=>get(event.shiftKey?'redo':'undo').click(),
+      y:()=>get('redo').click(),
+      d:()=>{if(doc.actors[selected])duplicate();else get('status').textContent='Select an actor to duplicate'},
+    }
+    const action=command[key]
+    if(!action)return
+    event.preventDefault()
+    if(!event.repeat)action()
+    return
+  }
+  if(key==='delete'||key==='backspace'){
+    event.preventDefault()
+    if(!event.repeat){
+      if(doc.actors[selected])remove()
+      else get('status').textContent='Select an actor to delete'
+    }
+    return
+  }
+  const shortcuts:Record<string,string>={q:'select',w:'translate',e:'rotate',r:'scale',f:'focus',g:'snap',t:'sculpt',p:'play',tab:'expand',escape:brush.active?'sculpt':'world'}
   if(shortcuts[key]){event.preventDefault();if(!event.repeat)get(shortcuts[key])?.click()}
 }
 window.onkeyup=event=>keys.delete(event.key.toLowerCase())
@@ -785,7 +1012,7 @@ if(embed){
   document.body.classList.add('embed')
   get('start').hidden=false
   get('start').onclick=()=>{get('start').hidden=true;setPlaying(true);canvas.requestPointerLock?.()?.catch?.(()=>{})}
-  get('hint').innerHTML=`WASD · Space · Mouse · R restart · <a href="${location.pathname}#${params.has('scene')?'scene='+params.get('scene'):'template='+(params.get('template')??'')}" target="_top">Open in Strata editor ↗</a>`
+  refreshEmbedHint()
 }
 const quality=get<HTMLSelectElement>('quality')
 let autoQuality=true
@@ -799,7 +1026,7 @@ void prepareScene(async()=>{
     doc=await decode(raw);saved=shared?'':JSON.stringify(doc);displayTime=doc.settings.time
   }
   get('status').textContent=shared?'Shared scene loaded':world.software?'Software GPU detected: Low quality':'Ready'
-},shared?'Could not read shared scene':'Local scene unavailable').then(rebuild)
+},shared?'Could not read shared scene':'Local scene unavailable').then(()=>{rebuild();if(embed)refreshEmbedHint()})
 let last=performance.now(),sample=last,frames=0,slow=0
 const forward=new THREE.Vector3(),up=new THREE.Vector3(0,1,0)
 function tick(){
@@ -823,7 +1050,7 @@ renderer.setAnimationLoop(now=>{
       while(accumulator>=1/60){tick();accumulator-=1/60}
       world.present(yaw,pitch)
     }
-    if(world.total&&!finished)get('clock').textContent=((now-started)/1000).toFixed(1)+'s'
+    if(world.total&&started&&!finished)get('clock').textContent=((now-started)/1000).toFixed(1)+'s'
     score()
   }else orbit.update()
   last=now;frames++

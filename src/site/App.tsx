@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { ArrowRight, Box, Boxes, Globe, Link2, MousePointerClick, Play, Puzzle, Gauge, Sun, Undo2, Check, X } from 'lucide-react'
+import { ArrowRight, Box, Boxes, Globe, Link2, MousePointerClick, Play, Puzzle, Gauge, Sun, Undo2, Check, X, Workflow, Crosshair, PersonStanding, FileCode } from 'lucide-react'
 import { DitherCountUp } from 'dither-kit/DitherCountUp'
 import { DitherTicker } from 'dither-kit/DitherTicker'
 import { HeroBackground } from '@/components/hero-background'
@@ -44,6 +44,7 @@ function Nav() {
         </a>
         <div className="hidden items-center gap-7 text-sm text-muted-foreground md:flex">
           <a className="transition hover:text-foreground" href="#features">Features</a>
+          <a className="transition hover:text-foreground" href="#templates">Templates</a>
           <a className="transition hover:text-foreground" href="#compare">Compare</a>
           <a className="transition hover:text-foreground" href="#share">Share</a>
           <a className="transition hover:text-foreground" href="#start">Get started</a>
@@ -115,15 +116,18 @@ function Hero() {
   )
 }
 
-const tickerItems = ['Physical sky', 'Time of day', 'Bloom', 'Selection outlines', 'Soft shadows', 'Animated water', 'Behaviors', 'Play-in-editor', 'Jump pads', 'Collectibles', 'Hazards', 'Undo / redo', 'Grid snapping', 'Share links', 'Embeddable player', 'Adaptive quality', 'MIT']
+const tickerItems = ['Physical sky', 'Blueprints', 'Project templates', 'Content browser', 'HTML export', 'Third person', 'Hitscan targets', 'Play-in-editor', 'Jump pads', 'Collectibles', 'Undo / redo', 'Share links', 'Adaptive quality', 'MIT']
 
 const features = [
   { icon: Gauge, title: 'Rigid-body simulation', body: 'Roll a ball down a ramp into a stack of crates. Set mass, friction and bounce, then pause, step one frame or keep the resulting transforms.', glow: 'top-right' as const },
   { icon: Globe, title: 'Sculpt the ground', body: 'Raise a ridge, smooth a slope or flatten a building site. The terrain you paint becomes the surface you walk on.', glow: 'top-right' as const },
   { icon: Box, title: 'Bring your own models', body: 'Drop a self-contained GLB onto the ground, choose an animation clip and preview it in the scene. Export JSON to take the model with you.', glow: 'top-right' as const },
-  { icon: Boxes, title: 'A real editor', body: 'Outliner, inspector, move/rotate/scale gizmos, grid snapping, 100-step undo, duplicate, frame selection and an asset browser with live-rendered prefabs.', glow: 'top-right' as const },
-  { icon: Play, title: 'Play-in-editor', body: 'Press P and you are in the level: first-person movement, mouse look, jumping, gravity, collision and moving platforms. Press Esc and you are back where you were.', glow: 'top-right' as const },
-  { icon: Puzzle, title: 'Behaviors, not boilerplate', body: 'Tick Spin, Bob, Collectible, JumpPad or Hazard on any actor. Strata runs the game loop, keeps score, times the run and calls the finish.', glow: 'top-right' as const },
+  { icon: Boxes, title: 'A real editor', body: 'Outliner, inspector, move/rotate/scale gizmos, grid snapping, 100-step undo, duplicate, frame selection, a prefab browser, and a content browser that lists the models, textures, and audio already in the scene.', glow: 'top-right' as const },
+  { icon: Play, title: 'Play-in-editor', body: 'Press P and you are in the level. A Player Start chooses first or third person. Mouse look, jumping, gravity, collision, and moving platforms are included. Press Esc and you are back where you were.', glow: 'top-right' as const },
+  { icon: Puzzle, title: 'Behaviors, not boilerplate', body: 'Tick Spin, Bob, Collectible, JumpPad, Hazard, or Target on any actor. Touch picks up collectibles. A click in first person clears targets. Strata keeps score, times the run, and calls the finish.', glow: 'top-right' as const },
+  { icon: Workflow, title: 'Blueprint graphs', body: 'Each actor can store a node graph: On Start, On Tick, On Key, and On Collision, then Move, Rotate, Set Position, Apply Impulse, Play Sound, Spawn, Destroy, or Print, plus a little math. It is saved in the scene and runs in Play and in exported HTML, beside the JavaScript snippet. It is not Unreal’s Blueprint VM.', glow: 'top-right' as const },
+  { icon: Crosshair, title: 'Four projects that play', body: 'Empty, a first-person arena with six click-to-clear targets, a third-person platformer, and a physics playground. The arena and playground also include a small blueprint. There is no weapon model, ammo, or AI.', glow: 'top-right' as const },
+  { icon: FileCode, title: 'One HTML file', body: 'Export HTML inlines the runtime and the scene. The file plays with no server and no editor. Models and audio are embedded, so it can be large. It is not a desktop or console build. Share links still stop at 750,000 compressed bytes.', glow: 'top-right' as const },
   { icon: Sun, title: 'Light that moves', body: 'A physical sky with a sun you drag through the day, stars at night, fog, ACES tone mapping, soft shadows, animated water and bloom on anything emissive.', glow: 'top-right' as const },
   { icon: Link2, title: 'Scenes are links', body: 'The whole scene is compressed into the URL. Share an editable copy or a play-only link you can drop in an iframe. Nothing is uploaded anywhere.', glow: 'top-right' as const },
   { icon: Gauge, title: 'Scales to the hardware', body: 'Epic, High and Low presets. Strata spots software GPUs and lowers quality on its own when the frame rate drops, so it stays playable on a school laptop.', glow: 'top-right' as const },
@@ -152,10 +156,38 @@ function Features() {
 
 const stats = [
   { to: 0, label: 'bytes to install', suffix: '' },
-  { to: 11, label: 'prefabs in the asset browser', suffix: '' },
-  { to: 5, label: 'gameplay behaviors', suffix: '' },
+  { to: 16, label: 'prefabs in the asset browser', suffix: '' },
+  { to: 6, label: 'gameplay behaviors', suffix: '' },
   { to: 60, label: 'physics steps per simulated second', suffix: '' },
 ]
+
+const projects = [
+  { href: `${editor}#template=empty`, title: 'Empty', body: 'A Player Start on the island. Press Play and walk.', icon: Box },
+  { href: `${editor}#template=arena`, title: 'First Person Shooter arena', body: 'Six targets. Click to hitscan them. One spins from a blueprint. No weapon, ammo, or AI.', icon: Crosshair },
+  { href: `${editor}#template=platformer`, title: 'Third Person platformer', body: 'A third-person pawn, platforms, coins, a jump pad, and a hazard.', icon: PersonStanding },
+  { href: `${editor}#template=playground`, title: 'Physics playground', body: 'Dynamic crates and spheres. Push them, or click to shove them. One sphere launches from an On Start blueprint.', icon: Gauge },
+]
+
+function Templates() {
+  return (
+    <section id="templates" className="mx-auto max-w-6xl scroll-mt-24 px-6 pb-8">
+      <ScrambleText as="p" trigger="in-view" mode="glyphs" className="font-mono text-sm text-primary">// new project</ScrambleText>
+      <h2 className="mt-4 max-w-3xl text-4xl font-semibold tracking-[-0.03em] text-balance sm:text-5xl">Start from a scene that already plays.</h2>
+      <p className="mt-5 max-w-2xl text-lg leading-relaxed text-muted-foreground">
+        Beacon Island, the Sky Course, and Physics Lab stay in the menu. These four are the new-project set. Each one runs when you press Play.
+      </p>
+      <div className="mt-10 grid gap-4 sm:grid-cols-2">
+        {projects.map(({ href, title, body, icon: Icon }) => (
+          <a key={title} href={href} className="rounded-2xl border border-white/8 bg-card p-6 transition hover:border-primary/40">
+            <Icon className="size-5 text-primary" />
+            <h3 className="mt-4 text-lg font-semibold tracking-tight">{title}</h3>
+            <p className="mt-2 text-[15px] leading-relaxed text-muted-foreground">{body}</p>
+          </a>
+        ))}
+      </div>
+    </section>
+  )
+}
 
 function Stats() {
   return (
@@ -180,6 +212,8 @@ const rows: [string, string | boolean, string | boolean][] = [
   ['Time to first scene', 'Seconds', 'Minutes to hours'],
   ['Share a level', 'Copy a link', 'Package and upload a build'],
   ['Embed a playable level in a web page', true, false],
+  ['Blueprint graphs on actors', 'Events, actions, and math. Runs in Play and in exported HTML', 'Full Blueprint virtual machine'],
+  ['Standalone export', 'One HTML file with the runtime inlined', 'Cooked game build'],
   ['Read the whole engine source in one sitting', true, false],
   ['Nanite, Lumen, MetaHumans, AAA scale', false, true],
 ]
@@ -233,13 +267,13 @@ function Share() {
         <ScrambleText as="p" trigger="in-view" mode="glyphs" className="font-mono text-sm text-primary">// #play&amp;scene=xZlNjxpHEIb_…</ScrambleText>
         <h2 className="mt-4 max-w-xl text-4xl font-semibold tracking-[-0.03em] text-balance sm:text-5xl">Share a playable link.</h2>
         <p className="mt-5 max-w-lg text-lg leading-relaxed text-muted-foreground">
-          Strata compresses small scenes into the URL fragment. Send an editable copy or a play-only link. For larger scenes with embedded models, export a JSON file.
+          Strata compresses small scenes into the URL fragment. Send an editable copy or a play-only link. Larger scenes, and anything you want to play without the editor, can be a JSON file or one standalone HTML file. The HTML file inlines the runtime and the scene. It is not a native build, and share links still stop at 750,000 compressed bytes.
         </p>
         <ul className="mt-8 grid max-w-lg gap-3 text-[15px] text-foreground/85">
           <li className="flex gap-3"><Link2 className="mt-0.5 size-4 shrink-0 text-primary" /> Editor links open a full, editable copy</li>
           <li className="flex gap-3"><MousePointerClick className="mt-0.5 size-4 shrink-0 text-primary" /> Play links hide the editor and go straight to the game</li>
           <li className="flex gap-3"><Globe className="mt-0.5 size-4 shrink-0 text-primary" /> Drop either into an iframe on any site, like the one at the top of this page</li>
-          <li className="flex gap-3"><Undo2 className="mt-0.5 size-4 shrink-0 text-primary" /> Export and import plain JSON when you want files</li>
+          <li className="flex gap-3"><Undo2 className="mt-0.5 size-4 shrink-0 text-primary" /> Export JSON, or one HTML file that plays on its own</li>
         </ul>
       </div>
     </section>
@@ -258,7 +292,7 @@ const script: TerminalStep[] = [
   { kind: 'wait', duration: 2600 },
 ]
 
-const shortcuts: [string, string][] = [['Q', 'Select'], ['W', 'Move'], ['E', 'Rotate'], ['R', 'Scale'], ['G', 'Toggle grid snapping'], ['F', 'Frame selection'], ['P', 'Play / stop'], ['Mod+Z', 'Undo'], ['Mod+D', 'Duplicate'], ['Mod+S', 'Save locally'], ['Tab', 'Maximise viewport']]
+const shortcuts: [string, string][] = [['W', 'Move'], ['E', 'Rotate'], ['R', 'Scale'], ['F', 'Frame selection'], ['Mod+Z', 'Undo'], ['Mod+Y', 'Redo'], ['Mod+D', 'Duplicate'], ['Delete', 'Delete actor'], ['P', 'Play / stop']]
 
 function Start() {
   return (
@@ -332,6 +366,7 @@ export function App() {
           <DitherTicker items={tickerItems} speed={40} gap={40} ariaLabel="Strata features" />
         </div>
         <Features />
+        <Templates />
         <Stats />
         <Compare />
         <Share />

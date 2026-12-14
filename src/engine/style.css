@@ -18,7 +18,7 @@ button.active,.chosen{background:#25453f;color:var(--mint)}
 #play{background:var(--mint);color:#102c26;font-weight:650;padding:8px 18px}
 #play:hover{filter:brightness(1.1)}
 .playing #play{background:#ff948a;color:#431c19}
-main{display:grid;grid-template-columns:215px minmax(0,1fr) 250px;grid-template-rows:minmax(0,1fr) 163px;gap:2px;background:#0d0f12}
+main{display:grid;grid-template-columns:215px minmax(0,1fr) 250px;grid-template-rows:minmax(0,1fr) 200px;gap:2px;background:#0d0f12}
 aside,#assets,#details,#outliner{background:var(--panel);min-height:0;min-width:0;overflow:auto}
 h2,h3{margin:0;font-size:13px;font-weight:600;gap:9px;padding:0 14px;height:41px;border-bottom:1px solid var(--edge)}
 h2 svg,.root svg,.project,.actions,.search,footer{color:var(--dim)}
@@ -41,7 +41,7 @@ input:focus,.search:focus-within{border-color:var(--mint)}
 #canvas{position:absolute;inset:0}
 #canvas canvas{display:block;width:100%;height:100%;touch-action:none}
 #tools,#hint,#fps{position:absolute;z-index:1}
-#tools{top:13px;left:13px;right:13px;justify-content:space-between;pointer-events:none;gap:5px}
+#tools{top:13px;left:13px;right:13px;justify-content:space-between;pointer-events:none;gap:5px;flex-wrap:wrap}
 .cluster,#hint,#fps{background:#14191fe8;border:1px solid #ffffff21;box-shadow:0 2px 6px #0002;border-radius:7px;color:#e9edf2}
 .cluster{padding:3px;pointer-events:auto;gap:2px}
 .cluster button{font-size:12px;padding:6px 8px}
@@ -63,13 +63,37 @@ input::-webkit-inner-spin-button{appearance:none}
 .prop button{border:1px solid var(--edge);background:#12151a;padding:4px 8px}
 input[type=color]{padding:2px;width:76px;cursor:pointer}
 input[type=checkbox]{accent-color:var(--mint)}
-#assets{grid-column:1/-1;overflow:hidden}
-#assets h2{height:36px}
-#cards{display:flex;gap:10px;padding:10px 14px;overflow:auto}
-#cards button{flex:none;flex-direction:column;gap:0;padding:0;background:#262a31;border:1px solid #383d45;overflow:hidden}
-#cards button:hover{border-color:var(--mint);color:var(--mint)}
-#cards img{width:110px;height:76px;object-fit:contain;background:#323740}
-#cards span{font-size:12px;padding:6px}
+#assets{grid-column:1/-1;overflow:hidden;display:flex;flex-direction:column}
+#assets h2{height:auto;min-height:40px;flex-wrap:wrap;gap:8px;row-gap:4px}
+.tabs{display:flex;gap:2px}
+.tabs button{padding:4px 8px;border-radius:5px;font-size:12px}
+.tabs button.active{background:#25453f;color:var(--mint)}
+#assetActions{display:flex;gap:4px}
+#assetActions button{border:1px solid var(--edge);background:#12151a;padding:3px 7px;font-size:11px}
+#assets h2 small{font-weight:400;color:var(--dim)}
+#cards,#content{display:flex;gap:10px;padding:10px 14px;overflow:auto;min-height:0}
+#cards[hidden],#content[hidden]{display:none !important}
+#cards button,.content-card{flex:none;flex-direction:column;gap:0;padding:0;background:#262a31;border:1px solid #383d45;overflow:hidden}
+.content-card{display:flex;width:110px}
+#cards button:hover,.content-card:hover{border-color:var(--mint);color:var(--mint)}
+#cards img,.content-card img,.content-card .mark{width:110px;height:76px;object-fit:contain;background:#323740}
+.content-card img{object-fit:cover}
+.content-card .mark{display:grid;place-items:center;height:64px;color:var(--dim);font-size:11px;letter-spacing:.04em}
+#cards span,.content-card .label{font-size:12px;padding:6px}
+.content-card .label{width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;text-align:left}
+#content .empty{align-self:center;max-width:520px;margin:0}
+#crosshair{position:absolute;left:50%;top:50%;width:16px;height:16px;translate:-50% -50%;z-index:2;pointer-events:none;display:none}
+#crosshair.on{display:block}
+#crosshair::before,#crosshair::after{content:"";position:absolute;background:#fff;box-shadow:0 0 0 1px #0008}
+#crosshair::before{left:7px;top:0;width:2px;height:16px}
+#crosshair::after{top:7px;left:0;width:16px;height:2px}
+#crosshair.hit::before,#crosshair.hit::after{background:#ffb03a}
+header{min-width:0}
+nav{min-width:0;overflow:auto}
+#template{max-width:13.5rem}
+.project{display:flex;align-items:center;gap:6px;min-width:0;max-width:180px;overflow:hidden}
+#project{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+optgroup{background:#1b1e23}
 footer{font-size:11px;border-top:1px solid var(--edge)}
 .collapsed main,.wide main,.playing main{grid-template-rows:minmax(0,1fr)}
 .collapsed #assets,:is(.wide,.playing) :is(#assets,#details,#outliner),.playing :is(#tools,nav,#drawer){display:none}

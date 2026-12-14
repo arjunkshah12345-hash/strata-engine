@@ -8,20 +8,20 @@
 
 ## Features
 
-- **Editor**: outliner with search and visibility, inspector, move/rotate/scale gizmos, grid snapping, 100-step undo/redo, duplicate, frame selection, selection outlines and an asset browser with live-rendered prefabs.
-- **Play-in-editor**: first-person movement, mouse look with pointer lock, jumping, gravity, collision, running and moving platforms.
-- **Behaviors**: tick `Spin`, `Bob`, `Collectible`, `JumpPad` or `Hazard` on any actor. Strata keeps score, times the run and shows a finish banner.
+- **Editor**: outliner with search and visibility, inspector, move/rotate/scale gizmos (Q / W / E / R), grid snapping, 100-step undo/redo (Ctrl+Z, Ctrl+Y), duplicate (Ctrl+D), frame selection (F), Delete, selection outlines, a prefab browser, and a content browser for models, textures, and audio already in the scene.
+- **Play-in-editor**: first-person or third-person movement from a Player Start, mouse look with pointer lock, jumping, gravity, collision, running, and moving platforms. In first person, click to hitscan actors marked Target and to shove dynamic bodies. There is no weapon model, ammo, or AI.
+- **Behaviors**: tick `Spin`, `Bob`, `Collectible`, `JumpPad`, `Hazard`, or `Target` on any actor. Strata keeps score, times the run, and shows a finish banner when every collectible and target is cleared.
 - **Scripts**: each actor can store a JavaScript snippet with `onStart()` and `onUpdate(dt)`. Edit it in the inspector. Play runs it through `new Function` with the live transform, `keys.down("w")` and `time` in seconds.
-- **Blueprints**: each actor can also store a node graph. Events are On Start, On Tick, On Key Pressed and On Collision. Actions are Move, Rotate, Set Position, Apply Impulse, Play Sound, Spawn Actor, Destroy and Print. Math nodes are Add, Multiply, Branch, Compare, Get Time and Random. The graph is saved in the scene and runs in Play and in standalone HTML, alongside the JavaScript script.
+- **Blueprints**: each actor can also store a node graph. Events are On Start, On Tick, On Key Pressed, and On Collision. Actions are Move, Rotate, Set Position, Apply Impulse, Play Sound, Spawn Actor, Destroy, and Print. Math nodes are Add, Multiply, Branch, Compare, Get Time, and Random. The graph is saved in the scene and runs in Play and in standalone HTML, next to the JavaScript script. It is not Unreal's Blueprint virtual machine.
 - **Terrain**: raise, lower, smooth or flatten the island. Each stroke is one undo step, and actors can be placed on the surface.
 - **Physics**: Rapier bodies with static, dynamic and no-collision modes, plus mass, friction and bounce. Simulate with an orbit camera, step one frame, or keep the resulting transforms.
 - **Models**: drop in a self-contained GLB (up to 8 MiB), choose an animation clip and play it in the scene.
-- **Standalone HTML**: export one self-contained HTML file of the current scene. It embeds the runtime, so the file plays without the editor or a server.
+- **Standalone HTML**: export one HTML file with the runtime and the scene inlined. It plays without the editor or a server. Models and audio are embedded, so the file can be large. It is not a desktop or console build. Share links still stop at 750,000 compressed bytes.
 - **Rendering**: physical sky with time of day and an optional day/night cycle, stars, fog, ACES tone mapping, soft shadows, animated water, bloom and MSAA.
 - **Adaptive quality**: Epic/High/Low presets. Strata detects software GPUs and lowers quality on its own when the frame rate drops.
 - **Scenes are links**: the scene is deflated into the URL fragment. Share an editable link or a play-only link (`#play&scene=…`) that works in an iframe. Plain JSON export/import too.
-- **Templates**: Physics Lab, Beacon Island, Sky Course (a platforming course) and an empty island.
-- **11 prefabs**: Tower, Pine, Boulder, Crate, Platform, Sphere, Lamp, Spawn, Coin, Pad, Column.
+- **Templates**: Empty, First Person Shooter arena, Third Person platformer, and Physics playground are new projects and each plays. Beacon Island, Sky Course, and Physics Lab remain as samples.
+- **16 prefabs** in the asset browser, including lights, Player Start, and a particle emitter. Imported models are a separate kind and show up in the content browser.
 
 ## Run it
 
@@ -37,7 +37,7 @@ Open `/editor/#template=laboratory` and press **Simulate**. Orbit the camera as 
 
 - **Physics:** Set an actor to Static, Dynamic or No collision. Dynamic bodies have mass (kg), friction and bounce; gravity replaces Spin and Bob. Rapier uses a capsule for the player, a triangle mesh for terrain, and primitive collision proxies for actors, including boxes for imported models. Animated limbs do not drive colliders.
 - **Terrain:** Press T and drag to raise, lower, smooth or flatten the island. Flatten samples the starting height. Each stroke is undoable. Existing actors stay put; use End to ground a selection. Drag prefabs from the asset browser to place them on surfaces.
-- **Models:** Drop a self-contained GLB 2.0 file (up to 8 MiB) into the viewport or use Import GLB. Select a clip in the inspector for Play or Simulate. Export JSON for larger scenes; embedded assets count toward the 24 MiB scene limit. Browser storage quotas can be smaller. Share links are limited to 750,000 compressed bytes.
+- **Models, textures, and audio:** Drop a self-contained GLB 2.0 file (up to 8 MiB) into the viewport or use Import GLB. Select a clip in the inspector for Play or Simulate. Textures and audio uploaded onto an actor, or imported from the content browser, are stored in the scene. Drag a content card into the viewport: a model places a copy, and a texture or sound applies to the actor under the cursor or spawns a new actor on the ground. Export JSON for larger scenes; embedded assets count toward the 24 MiB scene limit. Browser storage quotas can be smaller. Share links are limited to 750,000 compressed bytes.
 
 ## Editor shortcuts
 
@@ -50,10 +50,22 @@ Open `/editor/#template=laboratory` and press **Simulate**. Orbit the camera as 
 | P | Play / stop |
 | Tab | Maximise viewport |
 | Esc | Deselect (shows World Settings) |
-| Ctrl/⌘ + S, Z, Shift+Z, D | Save, undo, redo, duplicate |
-| Delete | Delete actor |
+| Ctrl/⌘ + S, Z, Y or Shift+Z, D | Save, undo, redo, duplicate |
+| Delete or Backspace | Delete the selected actor |
 
-In Play mode: WASD or arrows to move, Space to jump, Shift to run, mouse to look, R to restart, Esc to stop.
+In Play mode: WASD or arrows to move, Space to jump, Shift to run, mouse to look, click to shoot when the scene has targets or dynamic bodies and the pawn is first person, R to restart, Esc to stop.
+
+## Templates
+
+Open one from **New project** in the editor, or use a link:
+
+| Template | Link | What Play does |
+|----------|------|----------------|
+| Empty | `#template=empty` | First-person walk from a Player Start. Nothing else is placed. |
+| First Person Shooter arena | `#template=arena` | Click to clear six targets. One target spins from an On Tick blueprint. |
+| Third Person platformer | `#template=platformer` | Third-person jumps, coins, a jump pad, a moving platform, and a hazard. |
+| Physics playground | `#template=playground` | Dynamic crates and spheres. Walk into them or click to shove them. One sphere gets an On Start impulse from a blueprint. |
+| Beacon Island, Sky Course, Physics Lab | `#template=beacon`, `#template=course`, `#template=laboratory` | The original sample scenes. Sky Course is first person. Physics Lab can be walked or simulated. |
 
 ## Layout
 
@@ -96,14 +108,15 @@ It then appears in the asset browser with a rendered thumbnail.
 }
 ```
 
-Version 0.1 files (a bare actor array) still import. An actor may include `"script"`: up to 8000 characters. Define `onStart()` and `onUpdate(dt)`. `position`, `rotation` (radians) and `scale` are the live transform, `keys.down("w")` reads the keyboard, and `time` is seconds since play started. An actor may also include `"blueprint"`: `{ "nodes": [], "wires": [] }` with up to 80 nodes and 120 wires. That graph runs in Play and in an exported HTML file, next to the script.
+Version 0.1 files (a bare actor array) still import. An actor may include `"script"`: up to 8000 characters. Define `onStart()` and `onUpdate(dt)`. `position`, `rotation` (radians) and `scale` are the live transform, `keys.down("w")` reads the keyboard, and `time` is seconds since play started. An actor may also include `"blueprint"`: `{ "nodes": [], "wires": [] }` with up to 80 nodes and 120 wires. That graph runs in Play and in an exported HTML file, next to the script. `"behaviors"` may include `Target`. In first person, a click clears it. Collectibles are still picked up by touch. Clearing every collectible and target finishes the level.
 
 ## Roadmap
 
 - Touch controls and a layout that works on a phone.
 - More than one sculpted island in a scene.
 - Shared editing for two people in one level.
-- A library of saved prefabs that survives a scene change.
+- A library of saved prefabs that survives a scene change. The content browser lists models, textures, and audio in the current scene only.
+- Weapon attachments, ammo, and AI. The arena template is hitscan targets, not a shooter kit.
 
 ## Deploy
 

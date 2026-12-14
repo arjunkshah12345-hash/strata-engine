@@ -12,7 +12,12 @@ export async function boot(scene: Scene) {
     #hud b[hidden]{display:none}
     #hint{left:13px;bottom:12px;padding:6px 9px;border-radius:7px;background:#14191fe8;border:1px solid #ffffff21}
     #banner{top:70px;left:50%;translate:-50% 0;padding:14px 22px;border-radius:12px;background:#0d1116e0;border:1px solid #ffffff2e}
-    #banner[hidden]{display:none}#banner b{display:block;font-size:16px}#banner span{color:#969faa;font-size:12px}`
+    #banner[hidden]{display:none}#banner b{display:block;font-size:16px}#banner span{color:#969faa;font-size:12px}
+    #crosshair{position:fixed;left:50%;top:50%;width:16px;height:16px;translate:-50% -50%;z-index:2;pointer-events:none;display:none}
+    #crosshair.on{display:block}
+    #crosshair::before,#crosshair::after{content:"";position:absolute;background:#fff;box-shadow:0 0 0 1px #0008}
+    #crosshair::before{left:7px;top:0;width:2px;height:16px}
+    #crosshair::after{top:7px;left:0;width:16px;height:2px}`
   document.head.append(style)
   const stage = document.createElement('div')
   stage.id = 'stage'
@@ -27,12 +32,15 @@ export async function boot(scene: Scene) {
   const banner = document.createElement('div')
   banner.id = 'banner'
   banner.hidden = true
-  document.body.append(stage, hud, hint, banner)
+  const crosshair = document.createElement('div')
+  crosshair.id = 'crosshair'
+  document.body.append(stage, hud, hint, banner, crosshair)
   document.title = scene.name
-  const controls = 'Click to look · WASD move · Space jump · Shift run · R restart'
   try {
     await prepareModels(scene.actors)
     const world = new World(stage)
+    const armed = () => world.pawnKind === 'first' && scene.actors.some(entry => entry.visible && ((entry.behaviors ?? []).includes('Target') || entry.body?.mode === 'dynamic'))
+    const controls = () => `Click to look · WASD move · Space jump · Shift run${armed() ? ' · Click to shoot' : ''} · R restart`
     if (world.software) world.setQuality(0)
     world.setTerrain(scene.terrain)
     world.apply(scene.settings)
@@ -64,7 +72,8 @@ export async function boot(scene: Scene) {
       banner.hidden = true
       showScore()
       const mode = world.pawnKind === 'third' ? 'Third person' : 'First person'
-      hint.textContent = errors[0] ? `${errors[0]} · ${controls}` : `${mode} · ${controls}`
+      crosshair.classList.toggle('on', armed())
+      hint.textContent = errors[0] ? `${errors[0]} · ${controls()}` : `${mode} · ${controls()}`
     }
     world.onEvent = event => {
       showScore()
@@ -77,7 +86,7 @@ export async function boot(scene: Scene) {
         banner.hidden = false
         banner.replaceChildren()
         const title = document.createElement('b')
-        title.textContent = 'Course complete'
+        title.textContent = 'Level complete'
         const detail = document.createElement('span')
         detail.textContent = `${((finished - started) / 1000).toFixed(2)}s · press R to run it again`
         banner.append(title, detail)
@@ -85,7 +94,12 @@ export async function boot(scene: Scene) {
     }
     void reset()
     const canvas = world.renderer.domElement
-    canvas.addEventListener('pointerdown', () => { primeAudio(); canvas.requestPointerLock?.()?.catch?.(() => {}) })
+    canvas.addEventListener('pointerdown', event => {
+      primeAudio()
+      const locked = document.pointerLockElement === canvas
+      if (event.button === 0 && locked && armed()) world.shoot()
+      else if (!locked) canvas.requestPointerLock?.()?.catch?.(() => {})
+    })
     canvas.addEventListener('pointermove', event => {
       if (document.pointerLockElement !== canvas) return
       yaw -= event.movementX * .0032

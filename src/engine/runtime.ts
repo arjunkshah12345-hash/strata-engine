@@ -21,7 +21,7 @@ import { bindBlueprints, type BlueprintSession, type SpawnResult } from './bluep
 export const kinds = ['Tower','Pine','Boulder','Crate','Platform','Sphere','Lamp','Spawn','Coin','Pad','Column','Directional','Point','Spot','Model','PlayerStart','Emitter'] as const
 export type Kind = typeof kinds[number]
 export type PawnMode = 'first' | 'third'
-export const behaviors = ['Spin','Bob','Collectible','JumpPad','Hazard'] as const
+export const behaviors = ['Spin','Bob','Collectible','JumpPad','Hazard','Target'] as const
 export type Behavior = typeof behaviors[number]
 export const behaviorHelp:Record<Behavior,string> = {
   Spin:'Turns around its up axis during play',
@@ -29,6 +29,7 @@ export const behaviorHelp:Record<Behavior,string> = {
   Collectible:'Picked up on touch; collect all to finish',
   JumpPad:'Launches the player high into the air',
   Hazard:'Sends the player back to the spawn point',
+  Target:'Cleared by a click in first person. Counts toward the finish with collectibles',
 }
 export type Actor = {kind:Kind,name:string,color:string,position:number[],rotation:number[],scale:number[],visible:boolean,behaviors?:Behavior[],asset?:string,animation?:string,loop?:boolean,body?:BodySettings,script?:string,blueprint?:Blueprint,intensity?:number,shadows?:boolean,angle?:number,metalness?:number,roughness?:number,emissive?:string,emissiveIntensity?:number,map?:string,pawn?:PawnMode,emitRate?:number,emitLife?:number,emitVelocity?:number[],emitSize?:number,audio?:string,audioPlayOnStart?:boolean,audioLoop?:boolean}
 export type Settings = {time:number,cycle:boolean,fog:number,bloom:number,exposure:number}
@@ -49,6 +50,30 @@ export function playerAnchor(entries:Actor[]){
   return {position:start?.position??[0,0,8],yaw:start?.rotation[1]??0,pawn,color:start?.color??'#6ee7b7'}
 }
 const numbered = (actors:Actor[]) => {actors.forEach((entry,index)=>entry.name+=` ${String(index+1).padStart(2,'0')}`);return actors}
+
+function spinGraph():Blueprint {
+  return {
+    nodes:[
+      {id:'tick',type:'OnTick',x:80,y:80},
+      {id:'mul',type:'Multiply',x:340,y:80,values:{a:0,b:140}},
+      {id:'rot',type:'Rotate',x:600,y:60,values:{x:0,y:0,z:0}},
+    ],
+    wires:[
+      {id:'w1',from:'tick',fromPin:'then',to:'rot',toPin:'exec'},
+      {id:'w2',from:'tick',fromPin:'dt',to:'mul',toPin:'a'},
+      {id:'w3',from:'mul',fromPin:'result',to:'rot',toPin:'y'},
+    ],
+  }
+}
+function popGraph():Blueprint {
+  return {
+    nodes:[
+      {id:'start',type:'OnStart',x:80,y:80},
+      {id:'push',type:'ApplyImpulse',x:360,y:70,values:{x:1,y:18,z:-3}},
+    ],
+    wires:[{id:'w1',from:'start',fromPin:'then',to:'push',toPin:'exec'}],
+  }
+}
 
 export function beacon():Scene {
   const actors=[actor('Tower'),actor('Spawn',0,8),actor('Crate',3,2),actor('Crate',4.2,2.3),actor('Lamp',-1.6,4.5),actor('Lamp',1.8,6.2)]
@@ -95,7 +120,77 @@ export function laboratory():Scene {
 }
 
 export function empty():Scene {
-  return {version:2,name:'Untitled',settings:defaultSettings(),actors:numbered([actor('Spawn',0,6)])}
+  const start=actor('PlayerStart',0,4,1)
+  start.pawn='first'
+  start.name='Player Start'
+  return {version:2,name:'Empty',settings:defaultSettings(),actors:[start]}
+}
+
+export function arena():Scene {
+  const start=actor('PlayerStart',0,2.8,1)
+  start.pawn='first'
+  const actors:Actor[]=[
+    start,
+    {...actor('Platform',0,0,0),scale:[2.05,.8,2.05],color:'#3d4c59'},
+    {...actor('Platform',0,-4.35,0),scale:[2.05,5,.12],color:'#2c3a46'},
+    {...actor('Platform',0,4.35,0),scale:[2.05,5,.12],color:'#2c3a46'},
+    {...actor('Platform',-4.35,0,0),scale:[.12,5,2.05],color:'#2c3a46'},
+    {...actor('Platform',4.35,0,0),scale:[.12,5,2.05],color:'#2c3a46'},
+    actor('Lamp',-3.2,3),
+    actor('Lamp',3.2,-3),
+    {...actor('Column',-2.5,-2.3,0),color:'#cfc6b4'},
+    {...actor('Column',2.8,.2,0),scale:[.7,.55,.7]},
+    {...actor('Crate',-.4,.8,0),scale:[1.1,.7,.5],color:'#6d5a48'},
+    {...actor('Sphere',-2.5,-2.3,4),color:'#ff4d3a',behaviors:['Target'],blueprint:spinGraph()},
+    {...actor('Sphere',2.7,-3.1,1.7),color:'#ffb03a',behaviors:['Target','Bob']},
+    {...actor('Sphere',.2,-1.1,2.3),color:'#ffe08a',behaviors:['Target']},
+    {...actor('Crate',-3.3,1.1,.55),scale:[.65,.65,.65],color:'#ff5d73',behaviors:['Target']},
+    {...actor('Sphere',2.8,.2,2.45),color:'#ff7a45',behaviors:['Target','Bob']},
+    {...actor('Crate',1.2,-3.2,.55),scale:[.55,.55,.55],color:'#ffd166',behaviors:['Target']},
+  ]
+  return {version:2,name:'FPS Arena',settings:{...defaultSettings(),time:18.6,fog:.012,bloom:.9},actors:numbered(actors)}
+}
+
+export function platformer():Scene {
+  const start=actor('PlayerStart',0,7.2,1)
+  start.pawn='third'
+  start.color='#7ee0ff'
+  const actors:Actor[]=[start]
+  const decks=[{x:0,z:7.2,y:0,s:1.25},{x:0,z:1.8,y:.3,s:.95},{x:2.8,z:-2,y:.85,s:.85},{x:-.2,z:-6,y:1.35,s:1}]
+  decks.forEach((deck,index)=>{
+    actors.push({...actor('Platform',deck.x,deck.z,deck.y),scale:[deck.s,1,deck.s],color:index%2?'#c9c2b2':'#8aa0b4'})
+    if(index)actors.push(actor('Coin',deck.x,deck.z,deck.y+1.35))
+  })
+  actors.push({...actor('Platform',-4.5,1.8,.9),scale:[.7,1,.7],color:'#d7e38a',behaviors:['Bob']})
+  actors.push(actor('Coin',-4.5,1.8,2.35))
+  actors.push({...actor('Platform',5.8,-3.6,1.05),scale:[.5,1,.5],color:'#ff6b57',behaviors:['Hazard','Bob']})
+  actors.push(actor('Pad',-.2,-6,1.8))
+  actors.push({...actor('Platform',0,-18,3.6),scale:[1.6,1,4.2],color:'#e9dfbe'})
+  for(let index=0;index<4;index++){
+    const angle=index/4*Math.PI*2
+    actors.push({...actor('Coin',Math.cos(angle)*1.6,-18+Math.sin(angle)*2.4,5),behaviors:['Collectible','Spin','Bob']})
+  }
+  actors.push(actor('Lamp',-2.2,6.2),actor('Column',5.2,4.5),actor('Tower',-7.2,6.5))
+  return {version:2,name:'Third Person Platformer',settings:{...defaultSettings(),time:17.2,bloom:.75},actors:numbered(actors)}
+}
+
+export function playground():Scene {
+  const start=actor('PlayerStart',0,6.6,1)
+  start.pawn='first'
+  const loose:BodySettings={...defaultBody,mode:'dynamic',mass:5,bounce:.45,friction:.4}
+  const actors:Actor[]=[start,actor('Lamp',-3.4,2.4),actor('Lamp',3.4,-1)]
+  actors.push({...actor('Platform',0,-1.2,0),scale:[2.2,.7,2.3],color:'#607888'})
+  actors.push({...actor('Platform',-2.1,-1.6,1.15),scale:[.9,1,1.55],rotation:[.46,0,0],color:'#597b90'})
+  for(let row=0;row<4;row++)for(let column=0;column<4-row;column++){
+    actors.push({...actor('Crate',2.7+(column-1.5+row*.5)*1.12,-.4,row*1.12+.5),body:{...loose,mass:3.5,bounce:.2},color:row%2?'#e8934d':'#f4c77c'})
+  }
+  for(const [index,offset] of [-1.25,0,1.25].entries()){
+    const ball:Actor={...actor('Sphere',-2.1+offset,-3.8,3.5),color:index===1?'#ffd166':'#37dbc4',body:{...loose,mass:8,bounce:.62}}
+    if(index===1)ball.blueprint=popGraph()
+    actors.push(ball)
+  }
+  actors.push({...actor('Crate',-2.1,1.5,0),scale:[2.1,.5,.28],color:'#314552'})
+  return {version:2,name:'Physics Playground',settings:{...defaultSettings(),time:16.2,bloom:.65},actors:numbered(actors)}
 }
 
 const box=new THREE.BoxGeometry(), rock=new THREE.DodecahedronGeometry(1), ball=new THREE.SphereGeometry(.5,32,16)
@@ -313,7 +408,9 @@ export class World {
   onEvent:(event:PlayEvent)=>void=()=>{}
   private shown=0
   private aimRay=new THREE.Raycaster()
+  private shotRay=new THREE.Raycaster()
   private aimDir=new THREE.Vector3()
+  private shotDir=new THREE.Vector3()
   private aimAt=new THREE.Vector3()
   private blockers:THREE.Object3D[]=[]
   constructor(host:HTMLElement){
@@ -447,7 +544,7 @@ export class World {
     this.objects.clear();this.live=[];this.collected=0;this.total=0
     for(const entry of entries){
       const object=model(entry);this.objects.add(object)
-      if(playing&&entry.visible&&(entry.behaviors??[]).includes('Collectible'))this.total++
+      if(playing&&entry.visible&&this.isGoal(entry))this.total++
       this.live.push(describeLive(entry,object,playing))
     }
     this.applyActorShadows()
@@ -515,7 +612,7 @@ export class World {
     this.objects.add(object)
     const live=describeLive(entry,object,true)
     this.live.push(live)
-    if(entry.visible&&entry.behaviors?.includes('Collectible'))this.total++
+    if(entry.visible&&this.isGoal(entry))this.total++
     this.simulation?.include(live)
     return {actor:live}
   }
@@ -523,7 +620,7 @@ export class World {
     if(actor.destroyed)return
     actor.destroyed=true
     actor.object.visible=false
-    if(!actor.collected&&actor.entry.behaviors?.includes('Collectible'))this.total=Math.max(0,this.total-1)
+    if(!actor.collected&&this.isGoal(actor.entry))this.total=Math.max(0,this.total-1)
     actor.object.removeFromParent()
     this.simulation?.remove(actor)
   }
@@ -564,7 +661,7 @@ export class World {
   }
   animate(time:number,seconds:number){
     for(const actor of this.live){
-      if(actor.destroyed)continue
+      if(actor.destroyed||actor.collected)continue
       if(actor.entry.kind==='Model'&&actor.object.visible)tickModel(actor.object,seconds)
       if(!actor.moving||!actor.entry.visible)continue
       const tags=actor.entry.behaviors!
@@ -572,6 +669,47 @@ export class World {
       if(tags.includes('Bob'))actor.object.position.y=actor.base.y+Math.sin(time*2+actor.base.x)*.35
       actor.bounds.setFromObject(actor.object)
     }
+  }
+  private isGoal(entry:Actor){
+    const tags=entry.behaviors??[]
+    return tags.includes('Collectible')||tags.includes('Target')
+  }
+  private scoreActor(actor:Live){
+    if(actor.collected||actor.destroyed||!this.isGoal(actor.entry))return
+    actor.collected=true
+    actor.object.visible=false
+    this.collected++
+    if(actor.entry.behaviors?.includes('Target'))this.simulation?.remove(actor)
+    this.onEvent(this.total>0&&this.collected>=this.total?'finish':'collect')
+  }
+  shoot(){
+    const miss={result:'miss' as const,name:''}
+    if(this.pawnKind!=='first')return miss
+    this.camera.getWorldDirection(this.shotDir)
+    this.shotRay.near=.2
+    this.shotRay.far=80
+    this.shotRay.set(this.camera.position,this.shotDir)
+    const roots:THREE.Object3D[]=[this.terrain.mesh]
+    for(const actor of this.live)if(!actor.destroyed&&!actor.collected&&actor.object.visible)roots.push(actor.object)
+    const hit=this.shotRay.intersectObjects(roots,true)[0]
+    if(!hit)return miss
+    let node:THREE.Object3D|null=hit.object
+    while(node&&node.parent!==this.objects){
+      if(node===this.terrain.mesh)return miss
+      node=node.parent
+    }
+    const actor=node?this.live.find(item=>item.object===node):undefined
+    if(!actor||actor.destroyed||actor.collected)return miss
+    if(actor.entry.behaviors?.includes('Target')){
+      this.scoreActor(actor)
+      return {result:'target' as const,name:actor.entry.name}
+    }
+    if(actor.entry.body?.mode==='dynamic'){
+      const force=9
+      this.impulseRuntime(actor,this.shotDir.x*force,this.shotDir.y*force+1.5,this.shotDir.z*force)
+      return {result:'impulse' as const,name:actor.entry.name}
+    }
+    return miss
   }
   respawn(){this.eye.copy(this.spawn);this.camera.position.copy(this.spawn);this.simulation?.reset(this.eye)}
   present(yaw:number,pitch:number){
@@ -609,10 +747,8 @@ export class World {
     for(const actor of this.live){
       if(actor.destroyed||!actor.entry.visible||!actor.object.visible||actor.collected)continue
       const tags=actor.entry.behaviors??[]
-      if(tags.includes('Collectible')&&actor.bounds.distanceToPoint(body)<.75){
-        actor.collected=true;actor.object.visible=false;this.collected++
-        this.onEvent(this.collected===this.total?'finish':'collect')
-      }else if(tags.includes('Hazard')&&actor.bounds.distanceToPoint(body)<.6){this.respawn();this.onEvent('respawn');return}
+      if(tags.includes('Collectible')&&!actor.collected&&actor.bounds.distanceToPoint(body)<.75)this.scoreActor(actor)
+      else if(tags.includes('Hazard')&&actor.bounds.distanceToPoint(body)<.6){this.respawn();this.onEvent('respawn');return}
     }
   }
   quality=2
