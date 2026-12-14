@@ -1,5 +1,6 @@
 import * as THREE from 'three'
 import { prepareModels } from './models'
+import { primeAudio } from './blueprint/effects'
 import { World, type Scene } from './runtime'
 
 export async function boot(scene: Scene) {
@@ -83,7 +84,7 @@ export async function boot(scene: Scene) {
     }
     void reset()
     const canvas = world.renderer.domElement
-    canvas.addEventListener('pointerdown', () => { canvas.requestPointerLock?.()?.catch?.(() => {}) })
+    canvas.addEventListener('pointerdown', () => { primeAudio(); canvas.requestPointerLock?.()?.catch?.(() => {}) })
     canvas.addEventListener('pointermove', event => {
       if (document.pointerLockElement !== canvas) return
       yaw -= event.movementX * .0032
@@ -92,6 +93,7 @@ export async function boot(scene: Scene) {
     window.addEventListener('keydown', event => {
       const key = event.key.toLowerCase()
       if (key === ' ' || key.startsWith('arrow')) event.preventDefault()
+      primeAudio()
       keys.add(key)
       if (!event.repeat && key === 'r') void reset()
     })
@@ -122,6 +124,7 @@ export async function boot(scene: Scene) {
         accumulator -= 1 / 60
       }
       if (!finished) clock.textContent = ((now - started) / 1000).toFixed(1) + 's'
+      showScore()
       world.render(now / 1000)
     })
   } catch (error) {

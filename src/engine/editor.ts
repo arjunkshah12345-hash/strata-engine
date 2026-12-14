@@ -3,7 +3,7 @@ import { defaultBody, validBody, type BodySettings } from './body'
 import { validTerrain, type Terrain } from './terrain'
 import { animationNames, importModel, prepareModels, releaseModelsExcept } from './models'
 import * as THREE from 'three'
-import { createIcons, Save, Play, Square, Undo2, Redo2, Download, FolderOpen, Move, RotateCw, Scaling, Focus, Box, Boxes, Eye, EyeOff, Copy, Trash2, Plus, Search, ChevronDown, Settings2, Layers, Grid3X3, Mountain, Trees, Package, Lightbulb, Flag, Circle, Castle, PanelBottom, Maximize, MousePointer2, Coins, ArrowUpFromLine, Landmark, Magnet, Share2, Globe, Puzzle, Trophy, Timer, Link, Github, X, Code, FileCode, Sun, Flashlight, Lamp } from 'lucide'
+import { createIcons, Save, Play, Square, Undo2, Redo2, Download, FolderOpen, Move, RotateCw, Scaling, Focus, Box, Boxes, Eye, EyeOff, Copy, Trash2, Plus, Search, ChevronDown, Settings2, Layers, Grid3X3, Mountain, Trees, Package, Lightbulb, Flag, Circle, Castle, PanelBottom, Maximize, MousePointer2, Coins, ArrowUpFromLine, Landmark, Magnet, Share2, Globe, Puzzle, Trophy, Timer, Link, Github, X, Code, FileCode, Sun, Flashlight, Lamp, Workflow } from 'lucide'
 import { World, actor, beacon, course, empty, laboratory, kinds, behaviors, behaviorHelp, model, defaultSettings, applyLook, isLight, lightSettings, type Actor, type Kind, type Scene, type Behavior } from './runtime'
 
 const [{OrbitControls},{TransformControls}]=await Promise.all([
@@ -12,8 +12,11 @@ const [{OrbitControls},{TransformControls}]=await Promise.all([
 ])
 import { maxScriptLength, scriptError } from './scripting'
 import { standaloneHtml } from './export-html'
+import { hasBlueprint, validBlueprint } from './blueprint/graph'
+import { blueprintOpen, closeBlueprint, openBlueprint } from './blueprint/canvas'
+import { clearPrint, primeAudio } from './blueprint/effects'
 
-const icons = { Save, Play, Square, Undo2, Redo2, Download, FolderOpen, Move, RotateCw, Scaling, Focus, Box, Boxes, Eye, EyeOff, Copy, Trash2, Plus, Search, ChevronDown, Settings2, Layers, Grid3X3, Mountain, Trees, Package, Lightbulb, Flag, Circle, Castle, PanelBottom, Maximize, MousePointer2, Coins, ArrowUpFromLine, Landmark, Magnet, Share2, Globe, Puzzle, Trophy, Timer, Link, Github, X, Code, FileCode, Sun, Flashlight, Lamp }
+const icons = { Save, Play, Square, Undo2, Redo2, Download, FolderOpen, Move, RotateCw, Scaling, Focus, Box, Boxes, Eye, EyeOff, Copy, Trash2, Plus, Search, ChevronDown, Settings2, Layers, Grid3X3, Mountain, Trees, Package, Lightbulb, Flag, Circle, Castle, PanelBottom, Maximize, MousePointer2, Coins, ArrowUpFromLine, Landmark, Magnet, Share2, Globe, Puzzle, Trophy, Timer, Link, Github, X, Code, FileCode, Sun, Flashlight, Lamp, Workflow }
 const refresh = () => createIcons({icons})
 const get = <ElementType extends HTMLElement = HTMLElement>(id:string) => document.getElementById(id) as ElementType
 const icon = (name:string) => `<i data-lucide="${name}"></i>`
@@ -59,6 +62,7 @@ const storageKey='strata.scene.v2'
 const maxSceneBytes=24*1024*1024
 const sceneLimit='Scene exceeds 24 MiB'
 const hex=/^#[\da-f]{6}$/i
+const spawnable=kinds.filter(kind=>kind!=='Model')
 function validExtras(entry:Actor){
   const unit=(value:unknown)=>value===undefined||typeof value==='number'&&value>=0&&value<=1
   if(!unit(entry.metalness)||!unit(entry.roughness))return false
@@ -80,6 +84,7 @@ async function decode(raw:string):Promise<Scene>{
   settings.time=THREE.MathUtils.clamp(settings.time,0,24);settings.fog=THREE.MathUtils.clamp(settings.fog,0,.06);settings.bloom=THREE.MathUtils.clamp(settings.bloom,0,3);settings.exposure=THREE.MathUtils.clamp(settings.exposure,.2,3)
   if(source.terrain!==undefined&&!validTerrain(source.terrain))throw Error('Invalid terrain')
   if(source.actors.some(entry=>entry.body!==undefined&&!validBody(entry.body)))throw Error('Invalid physics settings')
+  if(source.actors.some(entry=>!validBlueprint(entry.blueprint,spawnable)))throw Error('Invalid blueprint')
   await prepareModels(source.actors)
   return {version:2,name:source.name.slice(0,60)||'Untitled',terrain:source.terrain,settings,actors:source.actors.map(entry=>({...entry,behaviors:entry.behaviors??[]}))}
 }
@@ -145,7 +150,7 @@ function drawList(){
     if(!entry.name.toLowerCase().includes(search.value.toLowerCase()))return
     const row=document.createElement('div')
     row.className=`row ${index===selected?'chosen':''} ${entry.visible?'':'hidden'}`
-    row.innerHTML=`<button>${icon(symbolOf(entry.kind))}<span></span>${entry.script?.trim()?`<em title="Script">${icon('code')}</em>`:''}${entry.behaviors?.length?`<em title="${entry.behaviors.join(', ')}">${icon('puzzle')}</em>`:''}</button>${button('visibility'+index,entry.visible?'eye':'eye-off','Toggle visibility')}`
+    row.innerHTML=`<button>${icon(symbolOf(entry.kind))}<span></span>${hasBlueprint(entry.blueprint)?`<em title="Blueprint">${icon('workflow')}</em>`:''}${entry.script?.trim()?`<em title="Script">${icon('code')}</em>`:''}${entry.behaviors?.length?`<em title="${entry.behaviors.join(', ')}">${icon('puzzle')}</em>`:''}</button>${button('visibility'+index,entry.visible?'eye':'eye-off','Toggle visibility')}`
     row.querySelector('span')!.textContent=entry.name
     row.querySelector('button')!.onclick=()=>choose(index)
     row.lastElementChild!.addEventListener('click',()=>{checkpoint();entry.visible=!entry.visible;rebuild()})
@@ -187,6 +192,47 @@ function worldPanel(){
   }
   const cycle=get<HTMLInputElement>('cycle');cycle.checked=settings.cycle
   cycle.onchange=()=>{checkpoint();settings.cycle=cycle.checked;displayTime=settings.time;rebuild()}
+}
+function blueprintLabel(entry:Actor){
+  const count=entry.blueprint?.nodes.length??0
+  return count?`${count} node${count===1?'':'s'} in this graph. It runs in Play and in a standalone HTML export, alongside the script.`:'Visual script for this actor. It runs in Play and in a standalone HTML export, alongside the script below.'
+}
+function mountBlueprint(entry:Actor,fields:HTMLElement){
+  const block=document.createElement('div')
+  const heading=document.createElement('h3')
+  heading.innerHTML=`${icon('workflow')}Blueprint`
+  const open=document.createElement('button')
+  open.id='blueprintEdit'
+  open.type='button'
+  open.textContent='Open Blueprint'
+  const note=document.createElement('p')
+  note.id='blueprintNote'
+  note.className='note'
+  note.textContent=blueprintLabel(entry)
+  open.onclick=()=>{
+    if(playing)return
+    const graph=entry.blueprint??{nodes:[],wires:[]}
+    openBlueprint({
+      title:entry.name,
+      graph,
+      spawnKinds:spawnable,
+      origin:[entry.position[0],entry.position[1],entry.position[2]],
+      onCommit(){
+        if(graph.nodes.length)entry.blueprint=graph
+        else delete entry.blueprint
+        if(snapshot().json===stable.json)return
+        checkpoint()
+        stable=snapshot()
+        get('dirty').textContent=JSON.stringify(doc)===saved?'':' •'
+        get<HTMLButtonElement>('undo').disabled=!past.length
+        get<HTMLButtonElement>('redo').disabled=!future.length
+        drawList()
+        note.textContent=blueprintLabel(entry)
+      },
+    })
+  }
+  block.append(heading,open,note)
+  fields.append(block)
 }
 function choose(index:number){
   selected=doc.actors[index]?index:-1;gizmo.detach();drawList()
@@ -302,6 +348,7 @@ function choose(index:number){
       rebuild()
     }
   }))
+  mountBlueprint(entry,fields)
   const block=document.createElement('div')
   const heading=document.createElement('h3')
   heading.innerHTML=`${icon('code')}Script`
@@ -313,7 +360,7 @@ function choose(index:number){
   area.placeholder='function onStart() {\n}\n\nfunction onUpdate(dt) {\n  rotation.y += dt\n}'
   area.value=entry.script??''
   const note=document.createElement('p')
-  const help='Runs in Play. onStart() once, onUpdate(dt) each frame. position, rotation (radians), scale, keys.down("w"), time (seconds).'
+  const help='Runs in Play beside this actor\'s blueprint. onStart() once, onUpdate(dt) each frame. position, rotation (radians), scale, keys.down("w"), time (seconds).'
   const showNote=()=>{
     const problem=scriptError(area.value)
     if(problem)note.dataset.error='true'
@@ -568,7 +615,7 @@ async function resetSimulation(announce=false){
     world.simulation?.dispose()
     world.simulation=simulation
     if(!spectator)resetPlayer()
-    const errors=world.startScripts(keys)
+    const errors=world.startScripts(keys,!spectator)
     if(generation!==simGeneration||!playing)return
     if(errors.length)get('status').textContent=errors[0]
     else get('status').textContent=spectator?'Simulating':'Playing'
@@ -584,6 +631,7 @@ function pause(value:boolean){
 }
 function setPlaying(next:boolean,simulate=false){
   if(gizmo.dragging||next===playing||preparing)return
+  if(blueprintOpen())closeBlueprint()
   if(brush.active)sculpt(false)
   if(!next)simGeneration++
   spectator=next&&simulate;pause(false);get('transport').hidden=!spectator
@@ -592,11 +640,13 @@ function setPlaying(next:boolean,simulate=false){
   if(!embed)get('hint').textContent=playing?'WASD move · Space jump · Shift run · Mouse look · R restart · Esc stop':'Perspective'
   get('banner').hidden=true
   if(playing){
+    primeAudio()
     orbit.saveState();gizmo.detach();world.outline.selectedObjects=[];oldGrid=grid.visible;grid.visible=false
     if(spectator)get('hint').textContent='Simulation · Orbit to inspect · R restart · Esc discard'
     else{camera.fov=70;camera.updateProjectionMatrix()}
     void resetSimulation(true)
   }else{
+    clearPrint()
     if(document.pointerLockElement)document.exitPointerLock()
     camera.fov=48;camera.updateProjectionMatrix();grid.visible=oldGrid;orbit.reset();rebuild()
   }
@@ -635,6 +685,10 @@ canvas.onpointerup=event=>{
 canvas.ondblclick=()=>{if(!playing&&doc.actors[selected])get('focus').click()}
 window.onkeydown=event=>{
   if(preparing||brush.drawing)return
+  if(blueprintOpen()){
+    if((event.ctrlKey||event.metaKey)&&event.key.toLowerCase()==='s'){event.preventDefault();get('save').click()}
+    return
+  }
   if(event.target instanceof HTMLInputElement||event.target instanceof HTMLTextAreaElement||event.target instanceof HTMLSelectElement||gizmo.dragging)return
   const key=event.key.toLowerCase()
   if(!playing&&key==='end'&&!event.repeat){event.preventDefault();get('ground')?.click();return}
@@ -692,6 +746,7 @@ renderer.setAnimationLoop(now=>{
     accumulator+=seconds
     while(accumulator>=1/60){tick();accumulator-=1/60}
     if(world.total&&!finished)get('clock').textContent=((now-started)/1000).toFixed(1)+'s'
+    score()
   }else orbit.update()
   last=now;frames++
   world.render(now/1000)

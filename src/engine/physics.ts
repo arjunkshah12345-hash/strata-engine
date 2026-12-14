@@ -51,20 +51,7 @@ export class Simulation {
     const vertices=geometry.getAttribute('position').clone().applyMatrix4(terrain.matrixWorld)
     const indices=geometry.index?.array??Array.from({length:vertices.count},(_,index)=>index)
     this.world.createCollider(physics.ColliderDesc.trimesh(new Float32Array(vertices.array),new Uint32Array(indices)))
-    for(const actor of actors){
-      const {entry,object,solid,moving}=actor
-      const settings=entry.body??defaultBody
-      if(!solid||!entry.visible||settings.mode==='none')continue
-      const shape=shapeFor(actor)
-      if(!shape)continue
-      const descriptor=settings.mode==='dynamic'?physics.RigidBodyDesc.dynamic().setCcdEnabled(true):
-        moving?physics.RigidBodyDesc.kinematicPositionBased():physics.RigidBodyDesc.fixed()
-      const {x,y,z}=object.position
-      const body=this.world.createRigidBody(descriptor.setTranslation(x,y,z).setRotation(object.quaternion))
-      const collider=this.world.createCollider(shape.setMass(settings.mass).setFriction(settings.friction).setRestitution(settings.bounce),body)
-      if(entry.behaviors?.includes('JumpPad'))this.pads.add(collider.handle)
-      this.bodies.set(actor,body)
-    }
+    for(const actor of actors)this.include(actor)
     if(withPlayer){
       const body=this.world.createRigidBody(physics.RigidBodyDesc.kinematicPositionBased())
       this.player=this.world.createCollider(physics.ColliderDesc.capsule(.61,.29).setFriction(0),body)
@@ -121,5 +108,36 @@ export class Simulation {
     return true
   }
   flush(){this.world.propagateModifiedBodyPositionsToColliders();this.world.updateSceneQueries()}
+  include(actor:Live){
+    const {entry,object,solid,moving}=actor
+    const settings=entry.body??defaultBody
+    if(!solid||!entry.visible||settings.mode==='none'||this.bodies.has(actor))return
+    const shape=shapeFor(actor)
+    if(!shape)return
+    const descriptor=settings.mode==='dynamic'?physics.RigidBodyDesc.dynamic().setCcdEnabled(true):
+      moving?physics.RigidBodyDesc.kinematicPositionBased():physics.RigidBodyDesc.fixed()
+    const {x,y,z}=object.position
+    const body=this.world.createRigidBody(descriptor.setTranslation(x,y,z).setRotation(object.quaternion))
+    const collider=this.world.createCollider(shape.setMass(settings.mass).setFriction(settings.friction).setRestitution(settings.bounce),body)
+    if(entry.behaviors?.includes('JumpPad'))this.pads.add(collider.handle)
+    this.bodies.set(actor,body)
+    this.world.updateSceneQueries()
+  }
+  remove(actor:Live){
+    const body=this.bodies.get(actor)
+    if(!body)return
+    const handles:number[]=[]
+    for(let index=0;index<body.numColliders();index++)handles.push(body.collider(index).handle)
+    this.world.removeRigidBody(body)
+    for(const handle of handles)this.pads.delete(handle)
+    this.bodies.delete(actor)
+    this.world.updateSceneQueries()
+  }
+  impulse(actor:Live,x:number,y:number,z:number){
+    const body=this.bodies.get(actor)
+    if(!body?.isDynamic())return false
+    body.applyImpulse({x,y,z},true)
+    return true
+  }
   dispose(){this.world.free()}
 }

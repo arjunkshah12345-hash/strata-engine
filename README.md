@@ -12,6 +12,7 @@
 - **Play-in-editor**: first-person movement, mouse look with pointer lock, jumping, gravity, collision, running and moving platforms.
 - **Behaviors**: tick `Spin`, `Bob`, `Collectible`, `JumpPad` or `Hazard` on any actor. Strata keeps score, times the run and shows a finish banner.
 - **Scripts**: each actor can store a JavaScript snippet with `onStart()` and `onUpdate(dt)`. Edit it in the inspector. Play runs it through `new Function` with the live transform, `keys.down("w")` and `time` in seconds.
+- **Blueprints**: each actor can also store a node graph. Events are On Start, On Tick, On Key Pressed and On Collision. Actions are Move, Rotate, Set Position, Apply Impulse, Play Sound, Spawn Actor, Destroy and Print. Math nodes are Add, Multiply, Branch, Compare, Get Time and Random. The graph is saved in the scene and runs in Play and in standalone HTML, alongside the JavaScript script.
 - **Terrain**: raise, lower, smooth or flatten the island. Each stroke is one undo step, and actors can be placed on the surface.
 - **Physics**: Rapier bodies with static, dynamic and no-collision modes, plus mass, friction and bounce. Simulate with an orbit camera, step one frame, or keep the resulting transforms.
 - **Models**: drop in a self-contained GLB (up to 8 MiB), choose an animation clip and play it in the scene.
@@ -61,6 +62,7 @@ In Play mode: WASD or arrows to move, Space to jump, Shift to run, mouse to look
 | `src/engine/runtime.ts` | World, sky, post-processing, prefab models, templates, behaviors, scripts and player physics |
 | `src/engine/editor.ts` | Editor UI, tools, undo, persistence, share links, play mode, script inspector and HTML export |
 | `src/engine/scripting.ts` | Per-actor `onStart` / `onUpdate` sandbox |
+| `src/engine/blueprint/` | Node graph, interpreter, and canvas editor |
 | `src/engine/export-html.ts` | Standalone HTML download |
 | `src/engine/physics.ts` | Rapier simulation, body proxies and player capsule |
 | `src/engine/terrain.ts`, `src/engine/brush.ts` | Sculptable terrain mesh, surface sampling and brush controls |
@@ -94,12 +96,11 @@ It then appears in the asset browser with a rendered thumbnail.
 }
 ```
 
-Version 0.1 files (a bare actor array) still import. An actor may include `"script"`: up to 8000 characters. Define `onStart()` and `onUpdate(dt)`. `position`, `rotation` (radians) and `scale` are the live transform, `keys.down("w")` reads the keyboard, and `time` is seconds since play started.
+Version 0.1 files (a bare actor array) still import. An actor may include `"script"`: up to 8000 characters. Define `onStart()` and `onUpdate(dt)`. `position`, `rotation` (radians) and `scale` are the live transform, `keys.down("w")` reads the keyboard, and `time` is seconds since play started. An actor may also include `"blueprint"`: `{ "nodes": [], "wires": [] }` with up to 80 nodes and 120 wires. That graph runs in Play and in an exported HTML file, next to the script.
 
 ## Roadmap
 
 - Touch controls and a layout that works on a phone.
-- A visual behavior graph that writes the same script field.
 - More than one sculpted island in a scene.
 - Shared editing for two people in one level.
 - A library of saved prefabs that survives a scene change.

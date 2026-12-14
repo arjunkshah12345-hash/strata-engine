@@ -12,6 +12,8 @@ import { defaultBody, type BodySettings } from './body'
 import type { Simulation } from './physics'
 import { instantiateModel, tickModel } from './models'
 import { bindScripts, type ScriptSession } from './scripting'
+import { hasBlueprint, type Blueprint } from './blueprint/graph'
+import { bindBlueprints, type BlueprintSession, type SpawnResult } from './blueprint/interpret'
 
 export const kinds = ['Tower','Pine','Boulder','Crate','Platform','Sphere','Lamp','Spawn','Coin','Pad','Column','Directional','Point','Spot','Model'] as const
 export type Kind = typeof kinds[number]
@@ -24,7 +26,7 @@ export const behaviorHelp:Record<Behavior,string> = {
   JumpPad:'Launches the player high into the air',
   Hazard:'Sends the player back to the spawn point',
 }
-export type Actor = {kind:Kind,name:string,color:string,position:number[],rotation:number[],scale:number[],visible:boolean,behaviors?:Behavior[],asset?:string,animation?:string,body?:BodySettings,script?:string,intensity?:number,shadows?:boolean,angle?:number,metalness?:number,roughness?:number,emissive?:string,emissiveIntensity?:number,map?:string}
+export type Actor = {kind:Kind,name:string,color:string,position:number[],rotation:number[],scale:number[],visible:boolean,behaviors?:Behavior[],asset?:string,animation?:string,body?:BodySettings,script?:string,blueprint?:Blueprint,intensity?:number,shadows?:boolean,angle?:number,metalness?:number,roughness?:number,emissive?:string,emissiveIntensity?:number,map?:string}
 export type Settings = {time:number,cycle:boolean,fog:number,bloom:number,exposure:number}
 export type Scene = {version:2,name:string,settings:Settings,actors:Actor[],terrain?:Terrain}
 export const defaultSettings = ():Settings => ({time:15.5,cycle:false,fog:.0085,bloom:.55,exposure:1})
@@ -242,8 +244,15 @@ export function model(entry:Actor){
 
 const smooth=(low:number,high:number,value:number)=>THREE.MathUtils.smoothstep(value,low,high)
 const mix=(a:string,b:string,amount:number)=>new THREE.Color(a).lerp(new THREE.Color(b),amount)
-export type Live = {entry:Actor,object:THREE.Group,base:THREE.Vector3,bounds:THREE.Box3,collected:boolean,moving:boolean,solid:boolean}
+export type Live = {entry:Actor,object:THREE.Group,base:THREE.Vector3,bounds:THREE.Box3,collected:boolean,moving:boolean,solid:boolean,destroyed?:boolean}
 export type PlayEvent = 'collect'|'pad'|'respawn'|'finish'
+function describeLive(entry:Actor,object:THREE.Group,playing:boolean):Live{
+  const tags=entry.behaviors??[]
+  if(entry.kind==='Spawn'&&playing)object.visible=false
+  const solid=!isLight(entry.kind)&&entry.kind!=='Spawn'&&!tags.includes('Collectible')&&entry.kind!=='Coin'&&!tags.includes('Hazard')
+  const moving=(!solid||entry.body?.mode!=='dynamic')&&(tags.includes('Spin')||tags.includes('Bob'))
+  return {entry,object,base:object.position.clone(),bounds:new THREE.Box3().setFromObject(object),collected:false,moving,solid}
+}
 
 export class World {
   scene=new THREE.Scene()
@@ -264,7 +273,10 @@ export class World {
   vegetation:THREE.InstancedMesh[]=[]
   simulation?:Simulation
   scriptSession?:ScriptSession
+  blueprintSession?:BlueprintSession
   scriptTime=0
+  private spawnedActors=0
+  private playBounds=new THREE.Box3()
   collected=0
   total=0
   spawn=new THREE.Vector3(0,1.7,8)
@@ -386,17 +398,14 @@ export class World {
   }
   load(entries:Actor[],playing=false,spectator=false){
     void spectator
-    this.simulation?.dispose();this.simulation=undefined;this.scriptSession=undefined
+    this.simulation?.dispose();this.simulation=undefined;this.scriptSession=undefined;this.blueprintSession=undefined
+    this.spawnedActors=0
     this.releaseActors()
     this.objects.clear();this.live=[];this.collected=0;this.total=0
     for(const entry of entries){
       const object=model(entry);this.objects.add(object)
-      const tags=entry.behaviors??[]
-      if(entry.kind==='Spawn'&&playing)object.visible=false
-      const solid=!isLight(entry.kind)&&entry.kind!=='Spawn'&&!tags.includes('Collectible')&&entry.kind!=='Coin'&&!tags.includes('Hazard')
-      if(playing&&entry.visible&&tags.includes('Collectible'))this.total++
-      const moving=(!solid||entry.body?.mode!=='dynamic')&&(tags.includes('Spin')||tags.includes('Bob'))
-      this.live.push({entry,object,base:object.position.clone(),bounds:new THREE.Box3().setFromObject(object),collected:false,moving,solid})
+      if(playing&&entry.visible&&(entry.behaviors??[]).includes('Collectible'))this.total++
+      this.live.push(describeLive(entry,object,playing))
     }
     this.applyActorShadows()
     retainMaps(entries)
@@ -420,33 +429,83 @@ export class World {
     return spawn?.rotation[1]??0
   }
   private scriptHosts(){
-    return this.live.map(actor=>({name:actor.entry.name,script:actor.entry.script,position:actor.object.position,rotation:actor.object.rotation,scale:actor.object.scale}))
+    return this.live.map(actor=>({name:actor.entry.name,script:actor.entry.script,position:actor.object.position,rotation:actor.object.rotation,scale:actor.object.scale,active:()=>!actor.destroyed}))
   }
-  private applyScripts(){
+  private syncDriven(){
     let moved=false
     for(const actor of this.live){
-      if(!actor.entry.script?.trim())continue
+      if(actor.destroyed||(!actor.entry.script?.trim()&&!hasBlueprint(actor.entry.blueprint)))continue
       actor.bounds.setFromObject(actor.object)
       if(this.simulation?.follow(actor))moved=true
     }
     if(moved)this.simulation?.flush()
   }
-  startScripts(keys:ReadonlySet<string>){
+  private playerBounds(active:boolean){
+    if(!active)return null
+    const eye=this.camera.position
+    this.playBounds.min.set(eye.x-.34,eye.y-1.62,eye.z-.34)
+    this.playBounds.max.set(eye.x+.34,eye.y+.12,eye.z+.34)
+    return this.playBounds
+  }
+  private spawnRuntime(kind:string,x:number,y:number,z:number):SpawnResult{
+    if(!kinds.includes(kind as Kind)||kind==='Model')return {error:`unknown prefab ${kind}`}
+    if(this.live.length>=500||this.spawnedActors>=48)return {}
+    const entry=actor(kind as Kind,x,z,y)
+    this.spawnedActors++
+    entry.name=`${kind} spawned ${this.spawnedActors}`
+    let object:THREE.Group
+    try{object=model(entry)}catch{this.spawnedActors--;return {error:`could not spawn ${kind}`}}
+    this.objects.add(object)
+    const live=describeLive(entry,object,true)
+    this.live.push(live)
+    if(entry.visible&&entry.behaviors?.includes('Collectible'))this.total++
+    this.simulation?.include(live)
+    return {actor:live}
+  }
+  private destroyRuntime(actor:Live){
+    if(actor.destroyed)return
+    actor.destroyed=true
+    actor.object.visible=false
+    if(!actor.collected&&actor.entry.behaviors?.includes('Collectible'))this.total=Math.max(0,this.total-1)
+    actor.object.removeFromParent()
+    this.simulation?.remove(actor)
+  }
+  private impulseRuntime(actor:Live,x:number,y:number,z:number){
+    if(this.simulation?.impulse(actor,x,y,z))return
+    const scale=.2/(actor.entry.body?.mass||defaultBody.mass)
+    actor.object.position.x+=x*scale
+    actor.object.position.y+=y*scale
+    actor.object.position.z+=z*scale
+  }
+  startScripts(keys:ReadonlySet<string>,withPlayer=true){
     this.scriptTime=0
     this.scriptSession=bindScripts(this.scriptHosts(),keys,()=>this.scriptTime)
-    this.applyScripts()
-    return this.scriptSession.errors
+    this.blueprintSession=bindBlueprints({
+      actors:this.live,
+      time:()=>this.scriptTime,
+      keys,
+      playerBox:()=>this.playerBounds(withPlayer),
+      spawn:(kind,x,y,z)=>this.spawnRuntime(kind,x,y,z),
+      destroy:actor=>{const live=this.live.find(item=>item===actor);if(live)this.destroyRuntime(live)},
+      impulse:(actor,x,y,z)=>{const live=this.live.find(item=>item===actor);if(live)this.impulseRuntime(live,x,y,z)},
+    })
+    this.syncDriven()
+    return [...this.scriptSession.errors,...this.blueprintSession.errors]
   }
   runScripts(time:number,dt:number){
     this.scriptTime=time
-    const before=this.scriptSession?.errors.length??0
+    const scriptBefore=this.scriptSession?.errors.length??0
+    const blueprintBefore=this.blueprintSession?.errors.length??0
     this.scriptSession?.update(dt)
-    this.applyScripts()
-    const errors=this.scriptSession?.errors
-    return errors&&errors.length>before?errors[errors.length-1]:''
+    this.blueprintSession?.tick(dt)
+    this.syncDriven()
+    const scriptError=this.scriptSession&&this.scriptSession.errors.length>scriptBefore?this.scriptSession.errors[this.scriptSession.errors.length-1]:''
+    const blueprintError=this.blueprintSession&&this.blueprintSession.errors.length>blueprintBefore?this.blueprintSession.errors[this.blueprintSession.errors.length-1]:''
+    return blueprintError||scriptError||''
   }
   animate(time:number,seconds:number){
     for(const actor of this.live){
+      if(actor.destroyed)continue
       if(actor.entry.kind==='Model'&&actor.object.visible)tickModel(actor.object,seconds)
       if(!actor.moving||!actor.entry.visible)continue
       const tags=actor.entry.behaviors!
@@ -464,7 +523,7 @@ export class World {
     if(point.y<.6){this.respawn();this.onEvent('respawn');return}
     const body=new THREE.Vector3(point.x,point.y-.9,point.z)
     for(const actor of this.live){
-      if(!actor.entry.visible||actor.collected)continue
+      if(actor.destroyed||!actor.entry.visible||!actor.object.visible||actor.collected)continue
       const tags=actor.entry.behaviors??[]
       if(tags.includes('Collectible')&&actor.bounds.distanceToPoint(body)<.75){
         actor.collected=true;actor.object.visible=false;this.collected++

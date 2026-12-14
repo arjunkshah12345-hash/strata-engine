@@ -2,7 +2,7 @@ export const maxScriptLength = 8000
 
 export type Vec3 = { x: number, y: number, z: number }
 export type ScriptKeys = { down(key: string): boolean }
-export type ScriptHost = { name: string, script?: string, position: Vec3, rotation: Vec3, scale: Vec3 }
+export type ScriptHost = { name: string, script?: string, position: Vec3, rotation: Vec3, scale: Vec3, active?: () => boolean }
 export type ScriptSession = { errors: string[], update(dt: number): void }
 
 const blocked = ['globalThis', 'window', 'document', 'self', 'global', 'fetch', 'XMLHttpRequest', 'WebSocket', 'Function']
@@ -61,7 +61,7 @@ export function scriptError(source: string) {
 
 export function bindScripts(hosts: ScriptHost[], pressed: ReadonlySet<string>, now: () => number): ScriptSession {
   const keys = keysFor(pressed)
-  const updates: { name: string, update(dt: number): void }[] = []
+  const updates: { name: string, update(dt: number): void, active?: () => boolean }[] = []
   const errors: string[] = []
   for (const host of hosts) {
     const source = host.script?.trim()
@@ -76,7 +76,7 @@ export function bindScripts(hosts: ScriptHost[], pressed: ReadonlySet<string>, n
     try {
       const handlers = instantiate(source, api)
       handlers.onStart?.()
-      if (handlers.onUpdate) updates.push({ name: host.name, update: handlers.onUpdate })
+      if (handlers.onUpdate) updates.push({ name: host.name, update: handlers.onUpdate, active: host.active })
     } catch (error) {
       errors.push(`${host.name}: ${message(error)}`)
     }
@@ -85,6 +85,11 @@ export function bindScripts(hosts: ScriptHost[], pressed: ReadonlySet<string>, n
     errors,
     update(dt: number) {
       for (let index = 0; index < updates.length; index++) {
+        if (updates[index].active && !updates[index].active?.()) {
+          updates.splice(index, 1)
+          index--
+          continue
+        }
         try { updates[index].update(dt) }
         catch (error) {
           errors.push(`${updates[index].name}: ${message(error)}`)
