@@ -11,12 +11,16 @@ import { TerrainSurface, type Terrain } from './terrain'
 import { defaultBody, type BodySettings } from './body'
 import type { Simulation } from './physics'
 import { instantiateModel, tickModel } from './models'
+import { beginActorAudio, bindListener, playActorSound, retainAudio, stopActorAudio } from './audio'
+import { disposeCharacter, makeCharacter } from './pawn'
+import { createEmitter, tickEmitters } from './particles'
 import { bindScripts, type ScriptSession } from './scripting'
 import { hasBlueprint, type Blueprint } from './blueprint/graph'
 import { bindBlueprints, type BlueprintSession, type SpawnResult } from './blueprint/interpret'
 
-export const kinds = ['Tower','Pine','Boulder','Crate','Platform','Sphere','Lamp','Spawn','Coin','Pad','Column','Directional','Point','Spot','Model'] as const
+export const kinds = ['Tower','Pine','Boulder','Crate','Platform','Sphere','Lamp','Spawn','Coin','Pad','Column','Directional','Point','Spot','Model','PlayerStart','Emitter'] as const
 export type Kind = typeof kinds[number]
+export type PawnMode = 'first' | 'third'
 export const behaviors = ['Spin','Bob','Collectible','JumpPad','Hazard'] as const
 export type Behavior = typeof behaviors[number]
 export const behaviorHelp:Record<Behavior,string> = {
@@ -26,15 +30,23 @@ export const behaviorHelp:Record<Behavior,string> = {
   JumpPad:'Launches the player high into the air',
   Hazard:'Sends the player back to the spawn point',
 }
-export type Actor = {kind:Kind,name:string,color:string,position:number[],rotation:number[],scale:number[],visible:boolean,behaviors?:Behavior[],asset?:string,animation?:string,body?:BodySettings,script?:string,blueprint?:Blueprint,intensity?:number,shadows?:boolean,angle?:number,metalness?:number,roughness?:number,emissive?:string,emissiveIntensity?:number,map?:string}
+export type Actor = {kind:Kind,name:string,color:string,position:number[],rotation:number[],scale:number[],visible:boolean,behaviors?:Behavior[],asset?:string,animation?:string,loop?:boolean,body?:BodySettings,script?:string,blueprint?:Blueprint,intensity?:number,shadows?:boolean,angle?:number,metalness?:number,roughness?:number,emissive?:string,emissiveIntensity?:number,map?:string,pawn?:PawnMode,emitRate?:number,emitLife?:number,emitVelocity?:number[],emitSize?:number,audio?:string,audioPlayOnStart?:boolean,audioLoop?:boolean}
 export type Settings = {time:number,cycle:boolean,fog:number,bloom:number,exposure:number}
 export type Scene = {version:2,name:string,settings:Settings,actors:Actor[],terrain?:Terrain}
 export const defaultSettings = ():Settings => ({time:15.5,cycle:false,fog:.0085,bloom:.55,exposure:1})
 
-const colors = ['#e9dfbe','#386b51','#85878a','#b47846','#acaaa2','#e89447','#ffb957','#53dcaf','#ffc83d','#38e2c4','#cfc6b4','#ffd27a','#fff1c9','#ffb25a','#ffffff']
+const colors = ['#e9dfbe','#386b51','#85878a','#b47846','#acaaa2','#e89447','#ffb957','#53dcaf','#ffc83d','#38e2c4','#cfc6b4','#ffd27a','#fff1c9','#ffb25a','#ffffff','#6ee7b7','#ffd166']
 const defaults:Partial<Record<Kind,Behavior[]>> = {Coin:['Collectible','Spin'],Pad:['JumpPad']}
 export function actor(kind:Kind, x=0, z=0, y=0):Actor {
-  return {kind,name:kind,color:colors[kinds.indexOf(kind)],position:[x,y,z],rotation:[0,0,0],scale:[1,1,1],visible:true,behaviors:[...defaults[kind]??[]]}
+  const entry:Actor = {kind,name:kind,color:colors[kinds.indexOf(kind)],position:[x,y,z],rotation:[0,0,0],scale:[1,1,1],visible:true,behaviors:[...defaults[kind]??[]]}
+  if(kind==='PlayerStart'){entry.name='Player Start';entry.pawn='first'}
+  if(kind==='Emitter'){entry.emitRate=24;entry.emitLife=1.6;entry.emitVelocity=[0,3,0];entry.emitSize=.16}
+  return entry
+}
+export function playerAnchor(entries:Actor[]){
+  const start=entries.find(entry=>entry.visible&&entry.kind==='PlayerStart')??entries.find(entry=>entry.visible&&entry.kind==='Spawn')
+  const pawn:PawnMode=start?.kind==='PlayerStart'&&start.pawn==='third'?'third':'first'
+  return {position:start?.position??[0,0,8],yaw:start?.rotation[1]??0,pawn,color:start?.color??'#6ee7b7'}
 }
 const numbered = (actors:Actor[]) => {actors.forEach((entry,index)=>entry.name+=` ${String(index+1).padStart(2,'0')}`);return actors}
 
@@ -196,6 +208,21 @@ export function model(entry:Actor){
       const light=new THREE.PointLight(color,14,9,1.6);light.position.y=2;root.add(light);break
     }
     case 'Spawn': mesh(root,cone,color,0,.65,0,.32,.9,.32).rotation.x=Math.PI;break
+    case 'PlayerStart': {
+      mesh(root,disc,color,0,.05,0,.62,.08,.62)
+      const arrow=mesh(root,cone,'#1b2430',0,.2,-.42,.16,.5,.16)
+      arrow.rotation.x=Math.PI/2
+      mesh(root,cylinder,color,0,.72,0,.16,.7,.16)
+      mesh(root,ball,color,0,1.22,0,.26,.26,.26)
+      break
+    }
+    case 'Emitter': {
+      mesh(root,cylinder,dark,0,.08,0,.18,.16,.18)
+      const nozzle=mesh(root,cone,color,0,.34,0,.14,.36,.14)
+      nozzle.castShadow=false
+      root.add(createEmitter(entry))
+      break
+    }
     case 'Coin': {
       const coin=mesh(root,disc,color,0,0,0,.42,.09,.42,.55);coin.rotation.x=Math.PI/2
       mesh(root,disc,'#fff1b0',0,0,0,.26,.12,.26,2.3).rotation.x=Math.PI/2;break
@@ -248,8 +275,8 @@ export type Live = {entry:Actor,object:THREE.Group,base:THREE.Vector3,bounds:THR
 export type PlayEvent = 'collect'|'pad'|'respawn'|'finish'
 function describeLive(entry:Actor,object:THREE.Group,playing:boolean):Live{
   const tags=entry.behaviors??[]
-  if(entry.kind==='Spawn'&&playing)object.visible=false
-  const solid=!isLight(entry.kind)&&entry.kind!=='Spawn'&&!tags.includes('Collectible')&&entry.kind!=='Coin'&&!tags.includes('Hazard')
+  if((entry.kind==='Spawn'||entry.kind==='PlayerStart')&&playing)object.visible=false
+  const solid=!isLight(entry.kind)&&entry.kind!=='Spawn'&&entry.kind!=='PlayerStart'&&entry.kind!=='Emitter'&&!tags.includes('Collectible')&&entry.kind!=='Coin'&&!tags.includes('Hazard')
   const moving=(!solid||entry.body?.mode!=='dynamic')&&(tags.includes('Spin')||tags.includes('Bob'))
   return {entry,object,base:object.position.clone(),bounds:new THREE.Box3().setFromObject(object),collected:false,moving,solid}
 }
@@ -280,10 +307,19 @@ export class World {
   collected=0
   total=0
   spawn=new THREE.Vector3(0,1.7,8)
+  eye=new THREE.Vector3()
+  pawnKind:PawnMode='first'
+  pawn?:THREE.Group
   onEvent:(event:PlayEvent)=>void=()=>{}
+  private shown=0
+  private aimRay=new THREE.Raycaster()
+  private aimDir=new THREE.Vector3()
+  private aimAt=new THREE.Vector3()
+  private blockers:THREE.Object3D[]=[]
   constructor(host:HTMLElement){
     const {scene,renderer,camera}=this
     this.host=host
+    bindListener(camera)
     renderer.setPixelRatio(Math.min(devicePixelRatio,2));renderer.shadowMap.enabled=true;renderer.shadowMap.type=THREE.PCFSoftShadowMap
     renderer.toneMapping=THREE.ACESFilmicToneMapping
     try{
@@ -383,6 +419,11 @@ export class World {
   private releaseActors(){
     this.objects.traverse(object=>{
       if(object instanceof THREE.Light&&object.shadow?.map){object.shadow.map.dispose();object.shadow.map=null}
+      if(object instanceof THREE.Points&&object.userData.emitter){
+        object.geometry.dispose()
+        const material=object.material
+        if(!Array.isArray(material))material.dispose()
+      }
       if(!(object instanceof THREE.Mesh))return
       for(const material of [object.material].flat())if(material?.userData?.owned)material.dispose()
     })
@@ -400,6 +441,8 @@ export class World {
     void spectator
     this.simulation?.dispose();this.simulation=undefined;this.scriptSession=undefined;this.blueprintSession=undefined
     this.spawnedActors=0
+    this.clearPawn()
+    stopActorAudio(this.objects)
     this.releaseActors()
     this.objects.clear();this.live=[];this.collected=0;this.total=0
     for(const entry of entries){
@@ -409,6 +452,7 @@ export class World {
     }
     this.applyActorShadows()
     retainMaps(entries)
+    retainAudio(new Set(entries.flatMap(entry=>entry.audio?[entry.audio]:[])))
   }
   async createSimulation(withPlayer:boolean){
     const actors=this.live.slice(),terrain=this.terrain.mesh
@@ -416,8 +460,9 @@ export class World {
     return createSimulation(actors,terrain,withPlayer)
   }
   placePlayer(entries:Actor[]){
-    const spawn=entries.find(entry=>entry.visible&&entry.kind==='Spawn')
-    this.spawn.fromArray(spawn?.position??[0,0,8])
+    const anchor=playerAnchor(entries)
+    this.pawnKind=anchor.pawn
+    this.spawn.fromArray(anchor.position)
     this.spawn.y+=1.7
     this.spawn.y=Math.max(this.spawn.y,this.terrain.height(this.spawn.x,this.spawn.z)+1.72)
     for(const {bounds,solid,entry} of this.live){
@@ -425,8 +470,20 @@ export class World {
       const {x,y,z}=this.spawn
       if(x>=bounds.min.x&&x<=bounds.max.x&&z>=bounds.min.z&&z<=bounds.max.z&&bounds.min.y<y&&bounds.max.y>y-1.7)this.spawn.y=bounds.max.y+1.72
     }
+    this.mountPawn(anchor.color)
     this.respawn()
-    return spawn?.rotation[1]??0
+    return anchor.yaw
+  }
+  private mountPawn(color:string){
+    this.clearPawn()
+    if(this.pawnKind!=='third')return
+    this.pawn=makeCharacter(color)
+    this.scene.add(this.pawn)
+  }
+  private clearPawn(){
+    if(!this.pawn)return
+    disposeCharacter(this.pawn)
+    this.pawn=undefined
   }
   private scriptHosts(){
     return this.live.map(actor=>({name:actor.entry.name,script:actor.entry.script,position:actor.object.position,rotation:actor.object.rotation,scale:actor.object.scale,active:()=>!actor.destroyed}))
@@ -442,13 +499,13 @@ export class World {
   }
   private playerBounds(active:boolean){
     if(!active)return null
-    const eye=this.camera.position
+    const eye=this.eye
     this.playBounds.min.set(eye.x-.34,eye.y-1.62,eye.z-.34)
     this.playBounds.max.set(eye.x+.34,eye.y+.12,eye.z+.34)
     return this.playBounds
   }
   private spawnRuntime(kind:string,x:number,y:number,z:number):SpawnResult{
-    if(!kinds.includes(kind as Kind)||kind==='Model')return {error:`unknown prefab ${kind}`}
+    if(!kinds.includes(kind as Kind)||kind==='Model'||kind==='PlayerStart')return {error:`unknown prefab ${kind}`}
     if(this.live.length>=500||this.spawnedActors>=48)return {}
     const entry=actor(kind as Kind,x,z,y)
     this.spawnedActors++
@@ -479,6 +536,7 @@ export class World {
   }
   startScripts(keys:ReadonlySet<string>,withPlayer=true){
     this.scriptTime=0
+    beginActorAudio(this.live)
     this.scriptSession=bindScripts(this.scriptHosts(),keys,()=>this.scriptTime)
     this.blueprintSession=bindBlueprints({
       actors:this.live,
@@ -488,6 +546,7 @@ export class World {
       spawn:(kind,x,y,z)=>this.spawnRuntime(kind,x,y,z),
       destroy:actor=>{const live=this.live.find(item=>item===actor);if(live)this.destroyRuntime(live)},
       impulse:(actor,x,y,z)=>{const live=this.live.find(item=>item===actor);if(live)this.impulseRuntime(live,x,y,z)},
+      playClip:actor=>{if(actor.entry.audio)playActorSound(actor.object,actor.entry.audio,false)},
     })
     this.syncDriven()
     return [...this.scriptSession.errors,...this.blueprintSession.errors]
@@ -514,9 +573,34 @@ export class World {
       actor.bounds.setFromObject(actor.object)
     }
   }
-  respawn(){this.camera.position.copy(this.spawn);this.simulation?.reset(this.camera.position)}
+  respawn(){this.eye.copy(this.spawn);this.camera.position.copy(this.spawn);this.simulation?.reset(this.eye)}
+  present(yaw:number,pitch:number){
+    if(this.pawnKind!=='third'||!this.pawn){
+      this.camera.position.copy(this.eye)
+      this.camera.rotation.set(pitch,yaw,0,'YXZ')
+      return
+    }
+    this.pawn.position.set(this.eye.x,this.eye.y-1.7,this.eye.z)
+    this.pawn.rotation.set(0,yaw,0)
+    this.camera.rotation.set(pitch,yaw,0,'YXZ')
+    this.camera.getWorldDirection(this.aimDir)
+    this.aimDir.multiplyScalar(-1)
+    this.aimAt.copy(this.eye)
+    this.aimAt.y-=.12
+    const distance=3.6
+    this.aimRay.near=.3
+    this.aimRay.far=distance
+    this.aimRay.set(this.aimAt,this.aimDir)
+    this.blockers.length=0
+    this.blockers.push(this.terrain.mesh)
+    for(const actor of this.live)if(actor.solid&&!actor.destroyed&&actor.object.visible)this.blockers.push(actor.object)
+    const hit=this.aimRay.intersectObjects(this.blockers,true)[0]
+    const span=hit?Math.max(.6,hit.distance-.3):distance
+    this.camera.position.copy(this.aimAt).addScaledVector(this.aimDir,span)
+    this.camera.lookAt(this.aimAt)
+  }
   step(delta:THREE.Vector3,jump:boolean,spectator=false){
-    const point=this.camera.position
+    const point=this.eye
     if(this.simulation?.move(point,delta,jump))this.onEvent('pad')
     this.simulation?.advance()
     if(spectator)return
@@ -548,6 +632,9 @@ export class World {
     return /swiftshader|llvmpipe|software/i.test(String(info?gl.getParameter(info.UNMASKED_RENDERER_WEBGL):''))
   }
   render(time:number){
+    const dt=this.shown?Math.min(.05,Math.max(0,time-this.shown)):0
+    this.shown=time
+    tickEmitters(this.objects,dt)
     this.clock.value=time
     this.renderer.info.reset()
     if(this.quality===0)this.renderer.render(this.scene,this.camera)

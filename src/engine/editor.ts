@@ -3,8 +3,8 @@ import { defaultBody, validBody, type BodySettings } from './body'
 import { validTerrain, type Terrain } from './terrain'
 import { animationNames, importModel, prepareModels, releaseModelsExcept } from './models'
 import * as THREE from 'three'
-import { createIcons, Save, Play, Square, Undo2, Redo2, Download, FolderOpen, Move, RotateCw, Scaling, Focus, Box, Boxes, Eye, EyeOff, Copy, Trash2, Plus, Search, ChevronDown, Settings2, Layers, Grid3X3, Mountain, Trees, Package, Lightbulb, Flag, Circle, Castle, PanelBottom, Maximize, MousePointer2, Coins, ArrowUpFromLine, Landmark, Magnet, Share2, Globe, Puzzle, Trophy, Timer, Link, Github, X, Code, FileCode, Sun, Flashlight, Lamp, Workflow } from 'lucide'
-import { World, actor, beacon, course, empty, laboratory, kinds, behaviors, behaviorHelp, model, defaultSettings, applyLook, isLight, lightSettings, type Actor, type Kind, type Scene, type Behavior } from './runtime'
+import { createIcons, Save, Play, Square, Undo2, Redo2, Download, FolderOpen, Move, RotateCw, Scaling, Focus, Box, Boxes, Eye, EyeOff, Copy, Trash2, Plus, Search, ChevronDown, Settings2, Layers, Grid3X3, Mountain, Trees, Package, Lightbulb, Flag, Circle, Castle, PanelBottom, Maximize, MousePointer2, Coins, ArrowUpFromLine, Landmark, Magnet, Share2, Globe, Puzzle, Trophy, Timer, Link, Github, X, Code, FileCode, Sun, Flashlight, Lamp, Workflow, PersonStanding, Sparkles, Volume2 } from 'lucide'
+import { World, actor, beacon, course, empty, laboratory, kinds, behaviors, behaviorHelp, model, defaultSettings, applyLook, isLight, lightSettings, playerAnchor, type Actor, type Kind, type Scene, type Behavior } from './runtime'
 
 const [{OrbitControls},{TransformControls}]=await Promise.all([
   import('three/examples/jsm/controls/OrbitControls.js'),
@@ -16,13 +16,14 @@ import { hasBlueprint, validBlueprint } from './blueprint/graph'
 import { blueprintOpen, closeBlueprint, openBlueprint } from './blueprint/canvas'
 import { clearPrint, primeAudio } from './blueprint/effects'
 
-const icons = { Save, Play, Square, Undo2, Redo2, Download, FolderOpen, Move, RotateCw, Scaling, Focus, Box, Boxes, Eye, EyeOff, Copy, Trash2, Plus, Search, ChevronDown, Settings2, Layers, Grid3X3, Mountain, Trees, Package, Lightbulb, Flag, Circle, Castle, PanelBottom, Maximize, MousePointer2, Coins, ArrowUpFromLine, Landmark, Magnet, Share2, Globe, Puzzle, Trophy, Timer, Link, Github, X, Code, FileCode, Sun, Flashlight, Lamp, Workflow }
+const icons = { Save, Play, Square, Undo2, Redo2, Download, FolderOpen, Move, RotateCw, Scaling, Focus, Box, Boxes, Eye, EyeOff, Copy, Trash2, Plus, Search, ChevronDown, Settings2, Layers, Grid3X3, Mountain, Trees, Package, Lightbulb, Flag, Circle, Castle, PanelBottom, Maximize, MousePointer2, Coins, ArrowUpFromLine, Landmark, Magnet, Share2, Globe, Puzzle, Trophy, Timer, Link, Github, X, Code, FileCode, Sun, Flashlight, Lamp, Workflow, PersonStanding, Sparkles, Volume2 }
 const refresh = () => createIcons({icons})
 const get = <ElementType extends HTMLElement = HTMLElement>(id:string) => document.getElementById(id) as ElementType
 const icon = (name:string) => `<i data-lucide="${name}"></i>`
 const button = (id:string, symbol:string, title:string, label='') => `<button id="${id}" title="${title}" aria-label="${title}">${icon(symbol)}${label}</button>`
 const symbols = ['castle','trees','mountain','package','box','circle','lightbulb','flag','coins','arrow-up-from-line','landmark','sun','lamp','flashlight']
-const symbolOf = (kind:Kind) => kind==='Model'?'box':symbols[kinds.indexOf(kind)]
+const extraSymbols:Partial<Record<Kind,string>> = {Model:'box',PlayerStart:'person-standing',Emitter:'sparkles'}
+const symbolOf = (kind:Kind) => extraSymbols[kind]??symbols[kinds.indexOf(kind)]
 const templates:Record<string,()=>Scene> = {beacon,course,empty,laboratory}
 const repo = 'https://github.com/arjunkshah12345-hash/strata-engine'
 document.body.innerHTML = `
@@ -62,7 +63,8 @@ const storageKey='strata.scene.v2'
 const maxSceneBytes=24*1024*1024
 const sceneLimit='Scene exceeds 24 MiB'
 const hex=/^#[\da-f]{6}$/i
-const spawnable=kinds.filter(kind=>kind!=='Model')
+const spawnable=kinds.filter(kind=>kind!=='Model'&&kind!=='PlayerStart')
+const ranged=(value:unknown,min:number,max:number)=>typeof value==='number'&&Number.isFinite(value)&&value>=min&&value<=max
 function validExtras(entry:Actor){
   const unit=(value:unknown)=>value===undefined||typeof value==='number'&&value>=0&&value<=1
   if(!unit(entry.metalness)||!unit(entry.roughness))return false
@@ -72,6 +74,18 @@ function validExtras(entry:Actor){
   if(entry.shadows!==undefined&&typeof entry.shadows!=='boolean')return false
   if(entry.angle!==undefined&&!(typeof entry.angle==='number'&&entry.angle>=5&&entry.angle<=70))return false
   if(entry.map!==undefined&&(typeof entry.map!=='string'||entry.map.length>1_700_000||!/^data:image\/(?:png|jpe?g|webp|gif);base64,/i.test(entry.map)))return false
+  if(entry.loop!==undefined&&typeof entry.loop!=='boolean')return false
+  if(entry.pawn!==undefined&&entry.pawn!=='first'&&entry.pawn!=='third')return false
+  if(entry.emitRate!==undefined&&!ranged(entry.emitRate,0,80))return false
+  if(entry.emitLife!==undefined&&!ranged(entry.emitLife,.05,8))return false
+  if(entry.emitSize!==undefined&&!ranged(entry.emitSize,.02,1.5))return false
+  if(entry.emitVelocity!==undefined&&!(Array.isArray(entry.emitVelocity)&&entry.emitVelocity.length===3&&entry.emitVelocity.every(value=>ranged(value,-40,40))))return false
+  if(entry.audioPlayOnStart!==undefined&&typeof entry.audioPlayOnStart!=='boolean')return false
+  if(entry.audioLoop!==undefined&&typeof entry.audioLoop!=='boolean')return false
+  if(entry.audio!==undefined&&(typeof entry.audio!=='string'||entry.audio.length>2_100_000||!/^data:audio\/[-+.\w]+;base64,/i.test(entry.audio)))return false
+  if(entry.kind!=='Model'&&entry.loop!==undefined)return false
+  if(entry.kind!=='PlayerStart'&&entry.pawn!==undefined)return false
+  if(entry.kind!=='Emitter'&&(entry.emitRate!==undefined||entry.emitLife!==undefined||entry.emitSize!==undefined||entry.emitVelocity!==undefined))return false
   return true
 }
 const validActor=(entry:Actor)=>entry&&kinds.includes(entry.kind)&&typeof entry.name==='string'&&entry.name.length<=100&&typeof entry.visible==='boolean'&&typeof entry.color==='string'&&hex.test(entry.color)&&[entry.position,entry.rotation,entry.scale].every(values=>Array.isArray(values)&&values.length===3&&values.every(value=>Number.isFinite(value)&&Math.abs(value)<=10000))&&(entry.behaviors===undefined||Array.isArray(entry.behaviors)&&entry.behaviors.every(tag=>behaviors.includes(tag)))&&(entry.script===undefined||typeof entry.script==='string'&&entry.script.length<=maxScriptLength)&&validExtras(entry)
@@ -115,7 +129,7 @@ displayTime=doc.settings.time
 saved=JSON.stringify(doc)
 function snapshot(){
   const assets:string[]=[]
-  const json=JSON.stringify({doc,selected},(key,value)=>(key==='asset'||key==='map')&&typeof value==='string'?assets.push(value)-1:value)
+  const json=JSON.stringify({doc,selected},(key,value)=>(key==='asset'||key==='map'||key==='audio')&&typeof value==='string'?assets.push(value)-1:value)
   return {json,assets}
 }
 type Snapshot=ReturnType<typeof snapshot>
@@ -137,7 +151,7 @@ function restore(source:Snapshot[],target:Snapshot[]){
   if(!source.length||playing)return
   target.push(snapshot())
   const {json,assets}=source.pop()!
-  const state=JSON.parse(json,(key,value)=>(key==='asset'||key==='map')&&typeof value==='number'?assets[value]:value)
+  const state=JSON.parse(json,(key,value)=>(key==='asset'||key==='map'||key==='audio')&&typeof value==='number'?assets[value]:value)
   doc=state.doc;selected=state.selected;displayTime=doc.settings.time;rebuild()
 }
 const search=get<HTMLInputElement>('search')
@@ -180,7 +194,8 @@ const range=(id:string,label:string,min:number,max:number,step:number)=>`<label 
 function worldPanel(){
   get('panelTitle').textContent='World Settings'
   const fields=get('fields'), settings=doc.settings
-  fields.innerHTML=`<div class="title">${icon('globe')}<input id="sceneName" maxlength="60" aria-label="Scene name"></div><h3>${icon('chevron-down')}Sky &amp; Light</h3>${range('time','Time of day',0,24,.05)}<label class="prop">Day/night cycle <input type="checkbox" id="cycle"></label>${range('exposure','Exposure',.2,2.5,.05)}<h3>${icon('chevron-down')}Atmosphere &amp; Post</h3>${range('fog','Fog density',0,.05,.001)}${range('bloom','Bloom',0,2.5,.05)}<h3>${icon('chevron-down')}Game Rules</h3><p class="note">Give actors the <b>Collectible</b> behavior to make a course. Players win when every collectible is picked up. Hazards and falls send them back to the Spawn.</p><p class="note">${doc.actors.filter(entry=>entry.behaviors?.includes('Collectible')).length} collectibles · ${doc.actors.filter(entry=>entry.kind==='Spawn').length?'spawn set':'<b>no Spawn</b>: add one from the asset browser'}</p>`
+  const started=doc.actors.some(entry=>entry.visible&&(entry.kind==='PlayerStart'||entry.kind==='Spawn'))
+  fields.innerHTML=`<div class="title">${icon('globe')}<input id="sceneName" maxlength="60" aria-label="Scene name"></div><h3>${icon('chevron-down')}Sky &amp; Light</h3>${range('time','Time of day',0,24,.05)}<label class="prop">Day/night cycle <input type="checkbox" id="cycle"></label>${range('exposure','Exposure',.2,2.5,.05)}<h3>${icon('chevron-down')}Atmosphere &amp; Post</h3>${range('fog','Fog density',0,.05,.001)}${range('bloom','Bloom',0,2.5,.05)}<h3>${icon('chevron-down')}Game Rules</h3><p class="note">Give actors the <b>Collectible</b> behavior to make a course. Players win when every collectible is picked up. Hazards and falls send them back to the Player Start, or to Spawn if the scene has no Player Start.</p><p class="note">${doc.actors.filter(entry=>entry.behaviors?.includes('Collectible')).length} collectibles · ${started?'player start set':'<b>no Player Start</b>: add one, or a Spawn, from the asset browser'}</p>`
   const name=get<HTMLInputElement>('sceneName');name.value=doc.name
   name.onchange=()=>{checkpoint();doc.name=name.value.trim()||'Untitled';rebuild()}
   const format=(id:string,value:number)=>id==='time'?`${String(Math.floor(value)%24).padStart(2,'0')}:${String(Math.floor(value%1*60)).padStart(2,'0')}`:id==='fog'?value.toFixed(3):value.toFixed(2)
@@ -234,6 +249,35 @@ function mountBlueprint(entry:Actor,fields:HTMLElement){
   block.append(heading,open,note)
   fields.append(block)
 }
+function mountAudio(entry:Actor,fields:HTMLElement){
+  const block=document.createElement('div')
+  block.innerHTML=`<h3>${icon('volume-2')}Audio</h3><label class="prop">File <span><button type="button" id="pickAudio">Upload</button><button type="button" id="clearAudio">Clear</button></span></label><p class="note" id="audioNote"></p><label class="prop">Play on start <input type="checkbox" id="audioStart"></label><label class="prop">Loop <input type="checkbox" id="audioLoop"></label><p class="note">The file is stored in the scene and played from this actor. Play on start runs when Play begins. A blueprint Play Sound node plays it too, or a tone when there is no file.</p><input id="audioFile" type="file" accept="audio/*,.mp3,.wav,.ogg,.webm,.m4a" hidden>`
+  fields.append(block)
+  const note=block.querySelector('#audioNote') as HTMLElement
+  note.textContent=entry.audio?'Audio stored in the scene':'MP3, WAV, OGG, or WebM, up to 1.5 MiB'
+  const start=block.querySelector('#audioStart') as HTMLInputElement
+  const loop=block.querySelector('#audioLoop') as HTMLInputElement
+  start.checked=entry.audioPlayOnStart!==false
+  loop.checked=entry.audioLoop===true
+  start.onchange=()=>{checkpoint();entry.audioPlayOnStart=start.checked;rebuild()}
+  loop.onchange=()=>{checkpoint();entry.audioLoop=loop.checked;rebuild()}
+  ;(block.querySelector('#pickAudio') as HTMLButtonElement).onclick=()=>(block.querySelector('#audioFile') as HTMLInputElement).click()
+  ;(block.querySelector('#clearAudio') as HTMLButtonElement).onclick=()=>{if(!entry.audio)return;checkpoint();delete entry.audio;rebuild()}
+  ;(block.querySelector('#audioFile') as HTMLInputElement).onchange=()=>{
+    const input=block.querySelector('#audioFile') as HTMLInputElement
+    const file=input.files?.[0]
+    input.value=''
+    if(!file)return
+    if(file.size>1_500_000){get('status').textContent='Audio exceeds 1.5 MiB';return}
+    const reader=new FileReader()
+    reader.onload=()=>{
+      const url=String(reader.result??'')
+      if(!/^data:audio\/[-+.\w]+;base64,/i.test(url)||url.length>2_100_000){get('status').textContent='Use an MP3, WAV, OGG, or WebM file';return}
+      checkpoint();entry.audio=url;rebuild();get('status').textContent='Audio stored on this actor'
+    }
+    reader.readAsDataURL(file)
+  }
+}
 function choose(index:number){
   selected=doc.actors[index]?index:-1;gizmo.detach();drawList()
   const entry=doc.actors[selected], fields=get('fields')
@@ -245,7 +289,9 @@ function choose(index:number){
   const lit=isLight(entry.kind)
   const appearance=`<h3>${icon('chevron-down')}Appearance</h3><label class="prop">Base color <input type="color" id="color"></label><label class="prop">Visible <input type="checkbox" id="visible"></label><h3>${icon('chevron-down')}Material</h3>${range('metalness','Metalness',0,1,.01)}${range('roughness','Roughness',0,1,.01)}<label class="prop">Emissive color <input type="color" id="emissive"></label>${range('glow','Emissive',0,8,.05)}<label class="prop">Texture <span><button type="button" id="pickMap">Upload</button><button type="button" id="clearMap">Clear</button></span></label><p class="note" id="mapNote"></p><input id="mapFile" type="file" accept="image/png,image/jpeg,image/webp,image/gif" hidden>`
   const lighting=lit?`<h3>${icon('chevron-down')}Light</h3>${range('intensity','Intensity',0,40,.1)}<label class="prop">Shadows <input type="checkbox" id="shadows"></label>${entry.kind==='Spot'?range('angle','Cone',5,70,1):''}<p class="note">Color tints the light. Rotate a spot or sun to aim it.</p>`:''
-  fields.innerHTML=`<div class="title">${icon(symbolOf(entry.kind))}<input id="name" maxlength="100" aria-label="Actor name"></div><div class="actions">${button('duplicate','copy','Duplicate (Ctrl+D)','Duplicate')}${button('delete','trash-2','Delete actor (Del)','Delete')}<span class="spacer"></span><small>${entry.kind}</small></div><h3>${icon('chevron-down')}Transform</h3>${transforms.map(key=>`<fieldset><legend>${key}${key==='rotation'?' (°)':''}</legend>${['X','Y','Z'].map((axis,num)=>`<label>${axis}<input aria-label="${key} ${axis}" type="number" step="${key==='rotation'?5:.1}" id="${key}${num}"></label>`).join('')}</fieldset>`).join('')}${appearance}${lighting}<h3>${icon('chevron-down')}Behaviors</h3><div class="chips">${behaviors.map(tag=>`<label class="chip" title="${behaviorHelp[tag]}"><input type="checkbox" value="${tag}" ${tags.includes(tag)?'checked':''}>${tag}</label>`).join('')}</div><p class="note">Behaviors run in Play mode. Hover one for details.</p>`
+  const pawnFields=entry.kind==='PlayerStart'?`<h3>${icon('chevron-down')}Pawn</h3><label class="prop">Controller <select id="pawn" aria-label="Character controller"><option value="first">First person</option><option value="third">Third person</option></select></label><p class="note">Play spawns this pawn at the marker. WASD moves, the mouse looks with pointer lock, and Space jumps. A Rapier capsule handles collision.</p>`:''
+  const emitterFields=entry.kind==='Emitter'?`<h3>${icon('chevron-down')}Particles</h3>${range('emitRate','Rate',0,80,1)}${range('emitLife','Lifetime',.1,8,.1)}${range('emitSize','Size',.02,1,.01)}<fieldset><legend>Velocity</legend>${['X','Y','Z'].map((axis,num)=>`<label>${axis}<input aria-label="Velocity ${axis}" type="number" step="0.1" id="emitV${num}"></label>`).join('')}</fieldset><p class="note">Particles per second, lifetime in seconds, size in meters, and local velocity in meters per second. Color is the base color.</p>`:''
+  fields.innerHTML=`<div class="title">${icon(symbolOf(entry.kind))}<input id="name" maxlength="100" aria-label="Actor name"></div><div class="actions">${button('duplicate','copy','Duplicate (Ctrl+D)','Duplicate')}${button('delete','trash-2','Delete actor (Del)','Delete')}<span class="spacer"></span><small>${entry.kind}</small></div><h3>${icon('chevron-down')}Transform</h3>${transforms.map(key=>`<fieldset><legend>${key}${key==='rotation'?' (°)':''}</legend>${['X','Y','Z'].map((axis,num)=>`<label>${axis}<input aria-label="${key} ${axis}" type="number" step="${key==='rotation'?5:.1}" id="${key}${num}"></label>`).join('')}</fieldset>`).join('')}${appearance}${lighting}${pawnFields}${emitterFields}<h3>${icon('chevron-down')}Behaviors</h3><div class="chips">${behaviors.map(tag=>`<label class="chip" title="${behaviorHelp[tag]}"><input type="checkbox" value="${tag}" ${tags.includes(tag)?'checked':''}>${tag}</label>`).join('')}</div><p class="note">Behaviors run in Play mode. Hover one for details.</p>`
   const name=get<HTMLInputElement>('name');name.value=entry.name
   name.onchange=()=>{checkpoint();entry.name=name.value.trim()||entry.kind;rebuild()}
   const color=get<HTMLInputElement>('color');color.value=entry.color
@@ -260,7 +306,16 @@ function choose(index:number){
     const row=document.createElement('label')
     row.className='prop'
     row.append('Animation',select)
-    color.closest('label')!.after(row)
+    const loopRow=document.createElement('label')
+    loopRow.className='prop'
+    const loop=document.createElement('input')
+    loop.type='checkbox'
+    loop.id='animLoop'
+    loop.checked=entry.loop!==false
+    loop.disabled=!entry.animation
+    loop.onchange=()=>{checkpoint();entry.loop=loop.checked;rebuild()}
+    loopRow.append('Loop',loop)
+    color.closest('label')!.after(row,loopRow)
   }
   color.onchange=()=>{checkpoint();entry.color=color.value;rebuild()}
   const look=()=>{const group=objects.children[selected];if(group)applyLook(group,entry)}
@@ -314,7 +369,24 @@ function choose(index:number){
   }
   const visible=get<HTMLInputElement>('visible');visible.checked=entry.visible
   visible.onchange=()=>{checkpoint();entry.visible=visible.checked;rebuild()}
-  if(!['Spawn','Coin','Directional','Point','Spot'].includes(entry.kind)&&!tags.includes('Collectible')&&!tags.includes('Hazard')){
+  if(entry.kind==='PlayerStart'){
+    const picker=get<HTMLSelectElement>('pawn')
+    picker.value=entry.pawn==='third'?'third':'first'
+    picker.onchange=()=>{checkpoint();entry.pawn=picker.value==='third'?'third':'first';rebuild()}
+  }
+  if(entry.kind==='Emitter'){
+    const velocity=entry.emitVelocity??=[0,3,0]
+    slider('emitRate',entry.emitRate??24,value=>{entry.emitRate=value},0)
+    slider('emitLife',entry.emitLife??1.6,value=>{entry.emitLife=value},1)
+    slider('emitSize',entry.emitSize??.16,value=>{entry.emitSize=value})
+    for(const index of [0,1,2]){
+      const input=get<HTMLInputElement>('emitV'+index)
+      input.value=String(velocity[index])
+      input.oninput=()=>{if(Number.isFinite(input.valueAsNumber))velocity[index]=Math.min(40,Math.max(-40,input.valueAsNumber))}
+      input.onchange=()=>{checkpoint();if(Number.isFinite(input.valueAsNumber))velocity[index]=Math.min(40,Math.max(-40,input.valueAsNumber));rebuild()}
+    }
+  }
+  if(!['Spawn','PlayerStart','Emitter','Coin','Directional','Point','Spot'].includes(entry.kind)&&!tags.includes('Collectible')&&!tags.includes('Hazard')){
     const body=entry.body??defaultBody
     const dynamic=body.mode==='dynamic'
     fields.insertAdjacentHTML('beforeend',`<h3>Physics</h3><label class="prop">Body <select id="bodyMode"><option value="static">Static</option><option value="dynamic">Dynamic</option><option value="none">No collision</option></select></label>${dynamic?range('mass','Mass (kg)',.1,100,.1):''}${body.mode!=='none'?range('friction','Friction',0,1,.01)+range('bounce','Bounce',0,1,.01):''}${dynamic?'<p class="note">Gravity drives this actor instead of Spin or Bob. Simulate to preview.</p>':''}`)
@@ -348,6 +420,7 @@ function choose(index:number){
       rebuild()
     }
   }))
+  mountAudio(entry,fields)
   mountBlueprint(entry,fields)
   const block=document.createElement('div')
   const heading=document.createElement('h3')
@@ -581,7 +654,8 @@ function cards(){
     const sphere=new THREE.Box3().setFromObject(object).getBoundingSphere(new THREE.Sphere())
     lens.position.copy(sphere.center).addScaledVector(new THREE.Vector3(1,.65,1.5).normalize(),sphere.radius*3.4);lens.lookAt(sphere.center)
     preview.render(stage,lens);stage.remove(object)
-    const card=document.createElement('button');card.title=`Add ${kind}`;card.innerHTML=`<img alt="" src="${preview.domElement.toDataURL()}"><span>${kind}</span>`
+    const label=kind==='PlayerStart'?'Player Start':kind
+    const card=document.createElement('button');card.title=`Add ${label}`;card.innerHTML=`<img alt="" src="${preview.domElement.toDataURL()}"><span>${label}</span>`
     card.draggable=true;card.querySelector('img')!.draggable=false
     card.ondragstart=event=>event.dataTransfer?.setData(prefabType,kind)
     card.onclick=()=>place(actor(kind,+(orbit.target.x+2).toFixed(1),+(orbit.target.z+2).toFixed(1)))
@@ -593,12 +667,13 @@ function cards(){
 const keys=new Set<string>()
 let yaw=0,pitch=0,oldGrid=false,started=0,finished=0,banner=0
 const showBanner=(html:string,ms=2200)=>{const element=get('banner');element.innerHTML=html;element.hidden=false;refresh();clearTimeout(banner);if(ms)banner=window.setTimeout(()=>element.hidden=true,ms)}
-function resetPlayer(){yaw=world.placePlayer(doc.actors);pitch=0}
+function playHint(){return `${world.pawnKind==='third'?'Third person':'First person'} · WASD move · Space jump · Shift run · Mouse look · R restart · Esc stop`}
+function resetPlayer(){yaw=world.placePlayer(doc.actors);pitch=0;world.present(yaw,pitch)}
 function score(){get('score').textContent=`${world.collected} / ${world.total}`}
 world.onEvent=event=>{
   score()
   if(event==='collect')get('hud').classList.add('pulse'),setTimeout(()=>get('hud').classList.remove('pulse'),250)
-  if(event==='respawn'){const spawn=doc.actors.find(entry=>entry.visible&&entry.kind==='Spawn');yaw=spawn?.rotation[1]??0;pitch=0}
+  if(event==='respawn'){yaw=playerAnchor(doc.actors).yaw;pitch=0}
   if(event==='finish'){finished=performance.now();showBanner(`${icon('trophy')}<div><b>Course complete</b><span>${((finished-started)/1000).toFixed(2)}s · press R to run it again</span></div>`,0)}
 }
 async function resetSimulation(announce=false){
@@ -617,6 +692,7 @@ async function resetSimulation(announce=false){
     if(!spectator)resetPlayer()
     const errors=world.startScripts(keys,!spectator)
     if(generation!==simGeneration||!playing)return
+    if(!spectator&&!embed)get('hint').textContent=playHint()
     if(errors.length)get('status').textContent=errors[0]
     else get('status').textContent=spectator?'Simulating':'Playing'
     started=performance.now();finished=0;score()
@@ -742,9 +818,11 @@ renderer.setAnimationLoop(now=>{
   if(doc.settings.cycle){displayTime=(displayTime+seconds*.25)%24;world.apply({...doc.settings,time:displayTime});if(!playing&&selected<0&&!(document.activeElement instanceof HTMLInputElement)){const input=document.getElementById('time') as HTMLInputElement|null;if(input)input.value=String(displayTime)}}
   if(playing){
     if(spectator)orbit.update()
-    else camera.rotation.set(pitch,yaw,0,'YXZ')
-    accumulator+=seconds
-    while(accumulator>=1/60){tick();accumulator-=1/60}
+    else{
+      accumulator+=seconds
+      while(accumulator>=1/60){tick();accumulator-=1/60}
+      world.present(yaw,pitch)
+    }
     if(world.total&&!finished)get('clock').textContent=((now-started)/1000).toFixed(1)+'s'
     score()
   }else orbit.update()

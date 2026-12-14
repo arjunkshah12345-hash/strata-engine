@@ -1,3 +1,5 @@
+import { resumePositional } from '../audio'
+
 let audio: AudioContext | undefined
 let styled = false
 
@@ -39,6 +41,7 @@ export function primeAudio() {
   try {
     const Ctx = window.AudioContext || (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext
     if (!Ctx) return
+    resumePositional()
     audio ??= new Ctx()
     if (audio.state === 'suspended') void audio.resume()
   } catch { /* the browser blocked audio */ }

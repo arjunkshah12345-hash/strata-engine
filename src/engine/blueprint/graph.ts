@@ -96,7 +96,7 @@ export const catalog: NodeSpec[] = [
     pins: [execIn(), execOut(), input('x', 'X', 'number', 0), input('y', 'Y', 'number', 8), input('z', 'Z', 'number', 0)],
   },
   {
-    type: 'PlaySound', title: 'Play Sound', category: 'action', blurb: 'Plays a short tone',
+    type: 'PlaySound', title: 'Play Sound', category: 'action', blurb: 'Plays this actor\'s audio file, or a short tone if it has none',
     pins: [execIn(), execOut(), input('pitch', 'Hz', 'number', 440), input('duration', 'Seconds', 'number', 0.15)],
   },
   {

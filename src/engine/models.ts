@@ -44,7 +44,10 @@ async function prepare(asset:string){
   if(bounds.isEmpty()||!Number.isFinite(bounds.getSize(new THREE.Vector3()).length()))throw Error('GLB has no usable geometry')
   scene.traverse(object=>{
     if(!object.name)object.name=object.uuid
-    if(object instanceof THREE.Mesh)object.castShadow=object.receiveShadow=true
+    if(object instanceof THREE.Mesh){
+      object.castShadow=object.receiveShadow=true
+      if(object instanceof THREE.SkinnedMesh)object.frustumCulled=false
+    }
   })
   const clips=new Map<string,THREE.AnimationClip>()
   animations.forEach((clip,index)=>{
@@ -102,12 +105,17 @@ export function instantiateModel(entry:Actor):THREE.Group{
   const clip=model.clips.get(entry.animation??'')
   if(clip){
     const mixer=new THREE.AnimationMixer(instance)
-    mixer.clipAction(clip).play()
+    const action=mixer.clipAction(clip)
+    if(entry.loop===false){
+      action.setLoop(THREE.LoopOnce,1)
+      action.clampWhenFinished=true
+    }else action.setLoop(THREE.LoopRepeat,Infinity)
+    action.play()
     mixers.set(instance,mixer)
   }
   return instance
 }
 
 export function tickModel(root:THREE.Group,delta:number){
-  for(const child of root.children)mixers.get(child)?.update(delta)
+  root.traverse(object=>mixers.get(object)?.update(delta))
 }

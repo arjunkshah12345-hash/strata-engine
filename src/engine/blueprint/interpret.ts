@@ -10,6 +10,7 @@ export type BlueprintActor = {
     behaviors?: readonly string[]
     blueprint?: Blueprint
     body?: { mass: number, mode: string }
+    audio?: string
   }
   object: THREE.Object3D
   bounds: THREE.Box3
@@ -28,6 +29,7 @@ export type BlueprintApi = {
   impulse: (actor: BlueprintActor, x: number, y: number, z: number) => void
   print?: (text: string) => void
   sound?: (frequency: number, duration: number) => void
+  playClip?: (actor: BlueprintActor) => void
 }
 
 export type BlueprintSession = { errors: string[], tick(dt: number): void }
@@ -211,7 +213,12 @@ export function bindBlueprints(api: BlueprintApi): BlueprintSession {
         follow('then')
         break
       case 'PlaySound':
-        tone(Math.min(4000, Math.max(40, asNumber(read('pitch')))), Math.min(1.5, Math.max(0.02, asNumber(read('duration')))))
+        if (actor.entry.audio) {
+          if (sounds < 4) {
+            sounds++
+            api.playClip?.(actor)
+          }
+        } else tone(Math.min(4000, Math.max(40, asNumber(read('pitch')))), Math.min(1.5, Math.max(0.02, asNumber(read('duration')))))
         follow('then')
         break
       case 'SpawnActor': {

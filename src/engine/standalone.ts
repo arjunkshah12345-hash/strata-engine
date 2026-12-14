@@ -1,7 +1,7 @@
 import * as THREE from 'three'
 import { prepareModels } from './models'
 import { primeAudio } from './blueprint/effects'
-import { World, type Scene } from './runtime'
+import { World, playerAnchor, type Scene } from './runtime'
 
 export async function boot(scene: Scene) {
   const style = document.createElement('style')
@@ -56,19 +56,20 @@ export async function boot(scene: Scene) {
       world.simulation = simulation
       yaw = world.placePlayer(scene.actors)
       pitch = 0
+      world.present(yaw, pitch)
       const errors = world.startScripts(keys)
       started = performance.now()
       finished = 0
       elapsed = accumulator = 0
       banner.hidden = true
       showScore()
-      hint.textContent = errors[0] ? `${errors[0]} · ${controls}` : controls
+      const mode = world.pawnKind === 'third' ? 'Third person' : 'First person'
+      hint.textContent = errors[0] ? `${errors[0]} · ${controls}` : `${mode} · ${controls}`
     }
     world.onEvent = event => {
       showScore()
       if (event === 'respawn') {
-        const spawn = scene.actors.find(entry => entry.visible && entry.kind === 'Spawn')
-        yaw = spawn?.rotation[1] ?? 0
+        yaw = playerAnchor(scene.actors).yaw
         pitch = 0
       }
       if (event === 'finish') {
@@ -107,7 +108,6 @@ export async function boot(scene: Scene) {
         display = (display + seconds * .25) % 24
         world.apply({ ...scene.settings, time: display })
       }
-      world.camera.rotation.set(pitch, yaw, 0, 'YXZ')
       accumulator += seconds
       while (accumulator >= 1 / 60) {
         elapsed += 1 / 60
@@ -123,6 +123,7 @@ export async function boot(scene: Scene) {
         world.step(forward.applyAxisAngle(up, yaw), keys.has(' '), false)
         accumulator -= 1 / 60
       }
+      world.present(yaw, pitch)
       if (!finished) clock.textContent = ((now - started) / 1000).toFixed(1) + 's'
       showScore()
       world.render(now / 1000)
