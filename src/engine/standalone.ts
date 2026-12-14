@@ -138,7 +138,7 @@ export async function boot(scene: Scene) {
         accumulator -= 1 / 60
       }
       world.present(yaw, pitch)
-      if (!finished) clock.textContent = ((now - started) / 1000).toFixed(1) + 's'
+      if (started && !finished) clock.textContent = ((now - started) / 1000).toFixed(1) + 's'
       showScore()
       world.render(now / 1000)
     })

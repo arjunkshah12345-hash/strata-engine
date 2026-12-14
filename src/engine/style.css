@@ -181,6 +181,7 @@ textarea:focus{outline:none;border-color:var(--mint)}
 .bp-side input{width:58px;padding:2px 4px;font-size:11px}
 .bp-side input[type=text]{width:72px}
 .bp-pin{width:14px;height:14px;min-width:14px;padding:0;border:2px solid #0c0e11;box-sizing:border-box;cursor:crosshair}
+.bp-pin.armed{outline:2px solid var(--mint);outline-offset:2px}
 .bp-pin[data-kind="exec"]{border-radius:2px;background:#e8eef2}
 .bp-pin[data-kind="number"]{border-radius:99px;background:#7bdea0}
 .bp-pin[data-kind="bool"]{border-radius:99px;background:#ff6b6b}

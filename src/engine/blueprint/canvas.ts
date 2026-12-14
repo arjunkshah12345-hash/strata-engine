@@ -77,7 +77,7 @@ function ensure() {
   titleEl = root.querySelector('#bpTitle')!
   countEl = root.querySelector('#bpCount')!
   const hint = root.querySelector<HTMLElement>('#bpHint')!
-  const help = 'Drag pins to wire. Drag a title to move a node. Drag the grid to pan. Scroll to zoom. Move adds meters; multiply dt for a per-second rate. Rotate is degrees. Spawn, destroy, and impulses last until you stop play.'
+  const help = 'Drag a pin onto another, or click one pin and then the next. Drag a title to move a node. Drag the grid to pan. Scroll to zoom. Move adds meters; multiply dt for a per-second rate. Rotate is degrees. Spawn, destroy, and impulses last until you stop play.'
   hint.textContent = help
   hint.title = help
   root.querySelector<HTMLButtonElement>('#bpDone')!.onclick = () => closeBlueprint()
@@ -291,14 +291,18 @@ function finishDrag(event: PointerEvent) {
   const source = drag
   drag = null
   const hit = document.elementFromPoint(event.clientX, event.clientY)?.closest('.bp-pin')
-  if (hit instanceof HTMLElement && hit.dataset.node && hit.dataset.pin) {
-    const connected = tryConnect(source, { nodeId: hit.dataset.node, pin: hit.dataset.pin })
-    if (!connected) drawWires()
-  } else {
-    if (source.moved < 5) armed = { nodeId: source.nodeId, pin: source.pin }
-    else armed = null
-    drawWires()
+  const target = hit instanceof HTMLElement && hit.dataset.node && hit.dataset.pin
+    ? { nodeId: hit.dataset.node, pin: hit.dataset.pin }
+    : null
+  const same = !!target && target.nodeId === source.nodeId && target.pin === source.pin
+  if (target && !same) {
+    if (!tryConnect(source, target)) drawWires()
+    mark()
+    return
   }
+  armed = source.moved < 5 ? { nodeId: source.nodeId, pin: source.pin } : null
+  drawWires()
+  mark()
 }
 
 function startPin(event: PointerEvent, ref: PinRef) {
@@ -551,6 +555,7 @@ function drawWires(cursor?: PointerEvent) {
 
 function mark() {
   nodesEl.querySelectorAll<HTMLElement>('.bp-node').forEach(node => node.classList.toggle('selected', node.dataset.id === selectedNode))
+  nodesEl.querySelectorAll<HTMLElement>('.bp-pin').forEach(pin => pin.classList.toggle('armed', !!armed && pin.dataset.node === armed.nodeId && pin.dataset.pin === armed.pin))
   svg.querySelectorAll('path').forEach(path => path.classList.toggle('selected', !!selectedWire && path.getAttribute('data-wire') === selectedWire))
 }
 

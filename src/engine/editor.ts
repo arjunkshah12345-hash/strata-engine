@@ -122,6 +122,7 @@ async function unpack(code:string){
 }
 
 const params=new URLSearchParams(location.hash.slice(1)||location.search.slice(1))
+window.addEventListener('hashchange',()=>location.reload())
 const embed=params.has('play')
 let doc:Scene=beacon(), selected=-1, playing=false, saved='', mode='translate', snapping=false, displayTime=doc.settings.time
 let frameOnRebuild=params.has('template')&&!params.get('scene')
@@ -794,7 +795,8 @@ canvas.ondrop=event=>{
     if(item)useContent(item,hit.point,item.kind==='model'?-1:hit.actorIndex)
     return
   }
-  const kind=event.dataTransfer.getData(prefabType) as Kind
+  const dropped=event.dataTransfer.getData(prefabType)
+  const kind=(dropped||(plain.startsWith('prefab:')?plain.slice(7):'')) as Kind
   if(kinds.includes(kind)&&kind!=='Model')place(actor(kind),hit.point)
 }
 const sharePanel=get('sharePanel')
@@ -830,7 +832,7 @@ function cards(){
     const label=kind==='PlayerStart'?'Player Start':kind
     const card=document.createElement('button');card.title=`Add ${label}`;card.innerHTML=`<img alt="" src="${preview.domElement.toDataURL()}"><span>${label}</span>`
     card.draggable=true;card.querySelector('img')!.draggable=false
-    card.ondragstart=event=>event.dataTransfer?.setData(prefabType,kind)
+    card.ondragstart=event=>{event.dataTransfer?.setData(prefabType,kind);event.dataTransfer?.setData('text/plain',`prefab:${kind}`)}
     card.onclick=()=>place(actor(kind,+(orbit.target.x+2).toFixed(1),+(orbit.target.z+2).toFixed(1)))
     get('cards').append(card)
   })
@@ -1042,14 +1044,26 @@ function tick(){
 renderer.setAnimationLoop(now=>{
   const seconds=paused?0:THREE.MathUtils.clamp((now-last)/1000,0,.1)
   if(brush.drawing)brush.paint(seconds)
-  if(doc.settings.cycle){displayTime=(displayTime+seconds*.25)%24;world.apply({...doc.settings,time:displayTime});if(!playing&&selected<0&&!(document.activeElement instanceof HTMLInputElement)){const input=document.getElementById('time') as HTMLInputElement|null;if(input)input.value=String(displayTime)}}
-  if(playing){
-    if(spectator)orbit.update()
-    else{
-      accumulator+=seconds
-      while(accumulator>=1/60){tick();accumulator-=1/60}
-      world.present(yaw,pitch)
+  if(doc.settings.cycle&&seconds>0&&!(document.activeElement instanceof HTMLInputElement&&document.activeElement.id==='time')){
+    displayTime=(displayTime+seconds*.25)%24
+    doc.settings.time=displayTime
+    world.apply({...doc.settings,time:displayTime})
+    if(!playing&&selected<0){
+      const input=document.getElementById('time') as HTMLInputElement|null
+      const out=document.getElementById('timeOut')
+      if(input)input.value=String(displayTime)
+      if(out){
+        const hours=Math.floor(displayTime)%24, minutes=Math.floor(displayTime%1*60)
+        out.textContent=`${String(hours).padStart(2,'0')}:${String(minutes).padStart(2,'0')}`
+      }
     }
+    if(!playing)get('dirty').textContent=' •'
+  }
+  if(playing){
+    accumulator+=seconds
+    while(accumulator>=1/60){tick();accumulator-=1/60}
+    if(spectator)orbit.update()
+    else world.present(yaw,pitch)
     if(world.total&&started&&!finished)get('clock').textContent=((now-started)/1000).toFixed(1)+'s'
     score()
   }else orbit.update()
