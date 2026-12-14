@@ -1,0 +1,132 @@
+import * as THREE from 'three'
+import { prepareModels } from './models'
+import { World, type Scene } from './runtime'
+
+export async function boot(scene: Scene) {
+  const style = document.createElement('style')
+  style.textContent = `html,body{margin:0;height:100%;background:#101215;color:#e8eef2;font:13px/1.4 Inter,system-ui,sans-serif;overflow:hidden}
+    #stage{position:fixed;inset:0}#stage canvas{display:block;width:100%;height:100%;touch-action:none}
+    #hud,#hint,#banner{position:fixed;z-index:2;pointer-events:none}
+    #hud{top:14px;left:50%;translate:-50% 0;display:flex;gap:16px;padding:8px 16px;border-radius:99px;background:#0d1116cc;border:1px solid #ffffff26;font-variant-numeric:tabular-nums}
+    #hud b[hidden]{display:none}
+    #hint{left:13px;bottom:12px;padding:6px 9px;border-radius:7px;background:#14191fe8;border:1px solid #ffffff21}
+    #banner{top:70px;left:50%;translate:-50% 0;padding:14px 22px;border-radius:12px;background:#0d1116e0;border:1px solid #ffffff2e}
+    #banner[hidden]{display:none}#banner b{display:block;font-size:16px}#banner span{color:#969faa;font-size:12px}`
+  document.head.append(style)
+  const stage = document.createElement('div')
+  stage.id = 'stage'
+  const hud = document.createElement('div')
+  hud.id = 'hud'
+  const score = document.createElement('b')
+  const clock = document.createElement('b')
+  clock.textContent = '0.0s'
+  hud.append(score, clock)
+  const hint = document.createElement('div')
+  hint.id = 'hint'
+  const banner = document.createElement('div')
+  banner.id = 'banner'
+  banner.hidden = true
+  document.body.append(stage, hud, hint, banner)
+  document.title = scene.name
+  const controls = 'Click to look · WASD move · Space jump · Shift run · R restart'
+  try {
+    await prepareModels(scene.actors)
+    const world = new World(stage)
+    if (world.software) world.setQuality(0)
+    world.setTerrain(scene.terrain)
+    world.apply(scene.settings)
+    world.camera.fov = 70
+    world.camera.updateProjectionMatrix()
+    const keys = new Set<string>()
+    const up = new THREE.Vector3(0, 1, 0)
+    const forward = new THREE.Vector3()
+    let yaw = 0, pitch = 0, elapsed = 0, accumulator = 0, finished = 0, started = 0, generation = 0
+    let display = scene.settings.time
+    const showScore = () => {
+      score.hidden = !world.total
+      score.textContent = world.total ? `${world.collected} / ${world.total}` : ''
+    }
+    const reset = async () => {
+      const ticket = ++generation
+      world.load(scene.actors, true, false)
+      const simulation = await world.createSimulation(true)
+      if (ticket !== generation) { simulation.dispose(); return }
+      world.simulation?.dispose()
+      world.simulation = simulation
+      yaw = world.placePlayer(scene.actors)
+      pitch = 0
+      const errors = world.startScripts(keys)
+      started = performance.now()
+      finished = 0
+      elapsed = accumulator = 0
+      banner.hidden = true
+      showScore()
+      hint.textContent = errors[0] ? `${errors[0]} · ${controls}` : controls
+    }
+    world.onEvent = event => {
+      showScore()
+      if (event === 'respawn') {
+        const spawn = scene.actors.find(entry => entry.visible && entry.kind === 'Spawn')
+        yaw = spawn?.rotation[1] ?? 0
+        pitch = 0
+      }
+      if (event === 'finish') {
+        finished = performance.now()
+        banner.hidden = false
+        banner.replaceChildren()
+        const title = document.createElement('b')
+        title.textContent = 'Course complete'
+        const detail = document.createElement('span')
+        detail.textContent = `${((finished - started) / 1000).toFixed(2)}s · press R to run it again`
+        banner.append(title, detail)
+      }
+    }
+    void reset()
+    const canvas = world.renderer.domElement
+    canvas.addEventListener('pointerdown', () => { canvas.requestPointerLock?.()?.catch?.(() => {}) })
+    canvas.addEventListener('pointermove', event => {
+      if (document.pointerLockElement !== canvas) return
+      yaw -= event.movementX * .0032
+      pitch = THREE.MathUtils.clamp(pitch - event.movementY * .0032, -1.5, 1.5)
+    })
+    window.addEventListener('keydown', event => {
+      const key = event.key.toLowerCase()
+      if (key === ' ' || key.startsWith('arrow')) event.preventDefault()
+      keys.add(key)
+      if (!event.repeat && key === 'r') void reset()
+    })
+    window.addEventListener('keyup', event => keys.delete(event.key.toLowerCase()))
+    window.addEventListener('blur', () => keys.clear())
+    let last = performance.now()
+    world.renderer.setAnimationLoop(now => {
+      const seconds = THREE.MathUtils.clamp((now - last) / 1000, 0, .1)
+      last = now
+      if (scene.settings.cycle) {
+        display = (display + seconds * .25) % 24
+        world.apply({ ...scene.settings, time: display })
+      }
+      world.camera.rotation.set(pitch, yaw, 0, 'YXZ')
+      accumulator += seconds
+      while (accumulator >= 1 / 60) {
+        elapsed += 1 / 60
+        const speed = keys.has('shift') ? 1.7 : 1
+        forward.set(
+          +(keys.has('d') || keys.has('arrowright')) - +(keys.has('a') || keys.has('arrowleft')),
+          0,
+          +(keys.has('s') || keys.has('arrowdown')) - +(keys.has('w') || keys.has('arrowup')),
+        ).normalize().multiplyScalar(5.2 * speed / 60)
+        world.animate(elapsed, 1 / 60)
+        const problem = world.runScripts(elapsed, 1 / 60)
+        if (problem) hint.textContent = problem
+        world.step(forward.applyAxisAngle(up, yaw), keys.has(' '), false)
+        accumulator -= 1 / 60
+      }
+      if (!finished) clock.textContent = ((now - started) / 1000).toFixed(1) + 's'
+      world.render(now / 1000)
+    })
+  } catch (error) {
+    hint.textContent = error instanceof Error ? error.message : 'Could not start the scene'
+  }
+}
+
+;(globalThis as { __strataBoot?: (scene: Scene) => Promise<void> }).__strataBoot = boot

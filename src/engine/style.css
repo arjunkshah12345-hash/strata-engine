@@ -59,6 +59,8 @@ fieldset label:nth-of-type(3){color:#75b4ff}
 fieldset input{width:100%;padding:6px 3px;color:#e1e6ed;font:12px system-ui;background:none;border-color:transparent;appearance:textfield}
 input::-webkit-inner-spin-button{appearance:none}
 .prop{justify-content:space-between;margin:14px;color:#bdc4cd;font-size:12px}
+.prop span{display:flex;gap:6px}
+.prop button{border:1px solid var(--edge);background:#12151a;padding:4px 8px}
 input[type=color]{padding:2px;width:76px;cursor:pointer}
 input[type=checkbox]{accent-color:var(--mint)}
 #assets{grid-column:1/-1;overflow:hidden}
@@ -110,3 +112,13 @@ input[type=range]{width:100%;padding:0;border:none;background:none;accent-color:
 .embed{grid-template-rows:minmax(0,1fr)}.embed main{grid-template-columns:1fr;grid-template-rows:minmax(0,1fr)}
 .embed #hint{pointer-events:auto}.embed #hint a{color:var(--mint)}
 footer select{padding:2px 6px;margin:0;font-size:11px}
+#brush{position:absolute;top:62px;left:13px;z-index:2;max-width:calc(100% - 26px);flex-wrap:wrap;gap:10px;padding:8px;font-size:12px}
+#brush label{display:flex;align-items:center;gap:5px}
+#brush input{width:76px;accent-color:var(--mint)}
+#brush output{min-width:34px}
+#brush button,#bake{color:var(--mint)}
+textarea{display:block;width:calc(100% - 28px);margin:8px 14px 0;min-height:132px;resize:vertical;font:12px/1.45 ui-monospace,SFMono-Regular,monospace;background:#12151a;border:1px solid var(--edge);border-radius:5px;padding:8px;color:#e7ecf2}
+textarea:focus{outline:none;border-color:var(--mint)}
+.note[data-error]{color:#ff948a}
+#brush[hidden],#transport[hidden],.playing #simulate{display:none}
+@media(max-width:1050px){#simulate svg,.repo{display:none}header{gap:4px}.project{max-width:112px}}

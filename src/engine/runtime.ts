@@ -5,8 +5,15 @@ import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js'
 import { OutlinePass } from 'three/examples/jsm/postprocessing/OutlinePass.js'
 import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js'
 import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js'
+import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js'
 
-export const kinds = ['Tower','Pine','Boulder','Crate','Platform','Sphere','Lamp','Spawn','Coin','Pad','Column'] as const
+import { TerrainSurface, type Terrain } from './terrain'
+import { defaultBody, type BodySettings } from './body'
+import type { Simulation } from './physics'
+import { instantiateModel, tickModel } from './models'
+import { bindScripts, type ScriptSession } from './scripting'
+
+export const kinds = ['Tower','Pine','Boulder','Crate','Platform','Sphere','Lamp','Spawn','Coin','Pad','Column','Directional','Point','Spot','Model'] as const
 export type Kind = typeof kinds[number]
 export const behaviors = ['Spin','Bob','Collectible','JumpPad','Hazard'] as const
 export type Behavior = typeof behaviors[number]
@@ -17,12 +24,12 @@ export const behaviorHelp:Record<Behavior,string> = {
   JumpPad:'Launches the player high into the air',
   Hazard:'Sends the player back to the spawn point',
 }
-export type Actor = {kind:Kind,name:string,color:string,position:number[],rotation:number[],scale:number[],visible:boolean,behaviors?:Behavior[]}
+export type Actor = {kind:Kind,name:string,color:string,position:number[],rotation:number[],scale:number[],visible:boolean,behaviors?:Behavior[],asset?:string,animation?:string,body?:BodySettings,script?:string,intensity?:number,shadows?:boolean,angle?:number,metalness?:number,roughness?:number,emissive?:string,emissiveIntensity?:number,map?:string}
 export type Settings = {time:number,cycle:boolean,fog:number,bloom:number,exposure:number}
-export type Scene = {version:2,name:string,settings:Settings,actors:Actor[]}
+export type Scene = {version:2,name:string,settings:Settings,actors:Actor[],terrain?:Terrain}
 export const defaultSettings = ():Settings => ({time:15.5,cycle:false,fog:.0085,bloom:.55,exposure:1})
 
-const colors = ['#e9dfbe','#386b51','#85878a','#b47846','#acaaa2','#e89447','#ffb957','#53dcaf','#ffc83d','#38e2c4','#cfc6b4']
+const colors = ['#e9dfbe','#386b51','#85878a','#b47846','#acaaa2','#e89447','#ffb957','#53dcaf','#ffc83d','#38e2c4','#cfc6b4','#ffd27a','#fff1c9','#ffb25a','#ffffff']
 const defaults:Partial<Record<Kind,Behavior[]>> = {Coin:['Collectible','Spin'],Pad:['JumpPad']}
 export function actor(kind:Kind, x=0, z=0, y=0):Actor {
   return {kind,name:kind,color:colors[kinds.indexOf(kind)],position:[x,y,z],rotation:[0,0,0],scale:[1,1,1],visible:true,behaviors:[...defaults[kind]??[]]}
@@ -62,11 +69,23 @@ export function course():Scene {
   return {version:2,name:'Sky Course',settings:{...defaultSettings(),time:17.4,bloom:.8},actors:numbered(actors)}
 }
 
+export function laboratory():Scene {
+  const actors=[actor('Spawn',0,8),actor('Lamp',-4,3),actor('Lamp',4,3)]
+  const body:BodySettings={...defaultBody,mode:'dynamic'}
+  for(let row=0;row<5;row++)for(let column=0;column<5-row;column++){
+    actors.push({...actor('Crate',(column-2+row*.5)*1.13,1,row*1.13+.02),body:{...body},color:row%2?'#e8934d':'#f4c77c'})
+  }
+  actors.push({...actor('Platform',0,-4,1.5),scale:[1.1,1,1.5],rotation:[.46,0,0],color:'#597b90'})
+  for(const offset of [-1.35,0,1.35])actors.push({...actor('Sphere',offset,-6,4.5),color:'#37dbc4',body:{...body,mass:15,bounce:.42}})
+  return {version:2,name:'Physics Lab',settings:{...defaultSettings(),time:16.5},actors:numbered(actors)}
+}
+
 export function empty():Scene {
   return {version:2,name:'Untitled',settings:defaultSettings(),actors:numbered([actor('Spawn',0,6)])}
 }
 
 const box=new THREE.BoxGeometry(), rock=new THREE.DodecahedronGeometry(1), ball=new THREE.SphereGeometry(.5,32,16)
+const crateEdges=new THREE.EdgesGeometry(box),crateInk=new THREE.LineBasicMaterial({color:'#263842'})
 const cylinder=new THREE.CylinderGeometry(1,1,1,16), cone=new THREE.ConeGeometry(1,1,9), disc=new THREE.CylinderGeometry(1,1,1,28)
 const paints=new Map<string,THREE.MeshStandardMaterial>()
 export const glow=new THREE.MeshStandardMaterial({color:'#ffcf69',emissive:'#ff9911',emissiveIntensity:1.2,flatShading:true})
@@ -81,9 +100,66 @@ function mesh(parent:THREE.Object3D,shape:THREE.BufferGeometry,color:string|THRE
   parent.add(object);return object
 }
 
+export function isLight(kind:Kind){return kind==='Directional'||kind==='Point'||kind==='Spot'}
+export function lightSettings(entry:Actor){
+  const spot=entry.kind==='Spot', directional=entry.kind==='Directional'
+  return {intensity:entry.intensity??(directional?2.5:spot?20:14),shadows:entry.shadows??(directional||spot),angle:entry.angle??32}
+}
+const textures=new Map<string,THREE.Texture>()
+function mapTexture(url:string){
+  let texture=textures.get(url)
+  if(!texture){
+    texture=new THREE.TextureLoader().load(url)
+    texture.colorSpace=THREE.SRGBColorSpace
+    textures.set(url,texture)
+  }
+  return texture
+}
+export function retainMaps(entries:Actor[]){
+  const keep=new Set(entries.flatMap(entry=>entry.map?[entry.map]:[]))
+  for(const [url,texture] of textures)if(!keep.has(url)){texture.dispose();textures.delete(url)}
+}
+export function applyLook(root:THREE.Object3D,entry:Actor){
+  const custom=entry.metalness!==undefined||entry.roughness!==undefined||entry.emissive!==undefined||entry.emissiveIntensity!==undefined||!!entry.map
+  const tint=new THREE.Color(entry.color)
+  const recolor=entry.kind==='Model'&&tint.getHex()!==0xffffff
+  if(!custom&&!recolor)return
+  root.traverse(object=>{
+    if(!(object instanceof THREE.Mesh))return
+    const sources=Array.isArray(object.material)?object.material:[object.material]
+    let changed=false
+    const next=sources.map(material=>{
+      if(!(material instanceof THREE.MeshStandardMaterial))return material
+      if(entry.kind!=='Model'&&!material.userData.owned&&material.color.getHex()!==tint.getHex())return material
+      const unique=material.userData.owned?material:material.clone()
+      if(unique!==material)unique.userData.owned=true
+      if(entry.kind!=='Model'||recolor)unique.color.copy(tint)
+      if(entry.metalness!==undefined)unique.metalness=entry.metalness
+      if(entry.roughness!==undefined)unique.roughness=entry.roughness
+      if(entry.emissive!==undefined)unique.emissive.set(entry.emissive)
+      if(entry.emissiveIntensity!==undefined)unique.emissiveIntensity=entry.emissiveIntensity
+      if(entry.map){unique.map=mapTexture(entry.map);unique.flatShading=false}
+      changed=true
+      return unique
+    })
+    if(changed)object.material=Array.isArray(object.material)?next:next[0]
+  })
+}
+function markLight<T extends THREE.DirectionalLight|THREE.PointLight|THREE.SpotLight>(light:T,intensity:number,shadows:boolean){
+  light.intensity=intensity
+  light.userData.actor=true
+  light.userData.shadows=shadows
+  light.castShadow=shadows
+  const size=light instanceof THREE.PointLight?512:1024
+  light.shadow.mapSize.set(size,size)
+  light.shadow.normalBias=.04
+  return light
+}
+
 export function model(entry:Actor){
   const root=new THREE.Group(), color=entry.color, dark='#263842', red='#c84b32'
   switch(entry.kind){
+    case 'Model': root.add(instantiateModel(entry));break
     case 'Tower': {
       mesh(root,cylinder,dark,0,.22,0,2,.44,2)
       for(let tier=0;tier<4;tier++){
@@ -110,7 +186,7 @@ export function model(entry:Actor){
     case 'Boulder': mesh(root,rock,color,0,.36,0,1,.79,.91).rotation.y=entry.position[0];break
     case 'Crate':
       mesh(root,box,color,0,.55,0,1.1,1.1,1.1)
-      root.add(new THREE.LineSegments(new THREE.EdgesGeometry(box),new THREE.LineBasicMaterial({color:dark})).translateY(.55));root.children[1].scale.setScalar(1.11);break
+      root.add(new THREE.LineSegments(crateEdges,crateInk).translateY(.55));root.children[1].scale.setScalar(1.11);break
     case 'Platform': mesh(root,box,color,0,.2,0,4,.4,4);mesh(root,box,dark,0,.02,0,4.08,.06,4.08);break
     case 'Sphere': mesh(root,ball,color,0,.5,0,1,1,1);break
     case 'Lamp': {
@@ -131,14 +207,42 @@ export function model(entry:Actor){
       mesh(root,box,color,0,.15,0,1.1,.3,1.1)
       mesh(root,cylinder,color,0,1.75,0,.38,2.9,.38)
       mesh(root,box,color,0,3.3,0,1.05,.25,1.05);break
+    case 'Directional': {
+      const settings=lightSettings(entry)
+      const sun=mesh(root,ball,color,0,.4,0,.34,.34,.34,2);sun.castShadow=false
+      const ray=mesh(root,cone,color,0,.95,0,.12,.5,.12,1);ray.rotation.x=Math.PI;ray.castShadow=false
+      const sunLight=markLight(new THREE.DirectionalLight(color,settings.intensity),settings.intensity,settings.shadows)
+      sunLight.position.set(0,12,0)
+      sunLight.target.position.set(0,0,0)
+      Object.assign(sunLight.shadow.camera,{left:-18,right:18,top:18,bottom:-18,near:.5,far:40})
+      root.add(sunLight,sunLight.target);break
+    }
+    case 'Point': {
+      const settings=lightSettings(entry)
+      const bulb=mesh(root,ball,color,0,.4,0,.32,.32,.32,2.4);bulb.castShadow=false
+      const point=markLight(new THREE.PointLight(color,settings.intensity,16,1.6),settings.intensity,settings.shadows)
+      point.position.y=.4
+      root.add(point);break
+    }
+    case 'Spot': {
+      const settings=lightSettings(entry)
+      const housing=mesh(root,ball,color,0,.72,0,.2,.2,.2,2);housing.castShadow=false
+      const beam=mesh(root,cone,color,0,.4,0,.26,.46,.26,1);beam.rotation.x=Math.PI;beam.castShadow=false
+      const spread=THREE.MathUtils.clamp(settings.angle/32,.45,1.8);beam.scale.x*=spread;beam.scale.z*=spread
+      const spot=markLight(new THREE.SpotLight(color,settings.intensity,18,THREE.MathUtils.degToRad(settings.angle),.45,1.6),settings.intensity,settings.shadows)
+      spot.position.set(0,.72,0)
+      spot.target.position.set(0,-.2,0)
+      root.add(spot,spot.target);break
+    }
   }
+  applyLook(root,entry)
   root.position.fromArray(entry.position);root.rotation.set(...entry.rotation as [number,number,number]);root.scale.fromArray(entry.scale);root.visible=entry.visible
   return root
 }
 
 const smooth=(low:number,high:number,value:number)=>THREE.MathUtils.smoothstep(value,low,high)
 const mix=(a:string,b:string,amount:number)=>new THREE.Color(a).lerp(new THREE.Color(b),amount)
-type Live = {entry:Actor,object:THREE.Object3D,base:THREE.Vector3,bounds:THREE.Box3,collected:boolean,moving:boolean,solid:boolean}
+export type Live = {entry:Actor,object:THREE.Group,base:THREE.Vector3,bounds:THREE.Box3,collected:boolean,moving:boolean,solid:boolean}
 export type PlayEvent = 'collect'|'pad'|'respawn'|'finish'
 
 export class World {
@@ -156,7 +260,11 @@ export class World {
   clock={value:0}
   settings=defaultSettings()
   live:Live[]=[]
-  velocity=0
+  terrain=new TerrainSurface()
+  vegetation:THREE.InstancedMesh[]=[]
+  simulation?:Simulation
+  scriptSession?:ScriptSession
+  scriptTime=0
   collected=0
   total=0
   spawn=new THREE.Vector3(0,1.7,8)
@@ -166,6 +274,11 @@ export class World {
     this.host=host
     renderer.setPixelRatio(Math.min(devicePixelRatio,2));renderer.shadowMap.enabled=true;renderer.shadowMap.type=THREE.PCFSoftShadowMap
     renderer.toneMapping=THREE.ACESFilmicToneMapping
+    try{
+      const pmrem=new THREE.PMREMGenerator(renderer)
+      scene.environment=pmrem.fromScene(new RoomEnvironment(),.04).texture
+      pmrem.dispose()
+    }catch{/* materials still render if the reflection probe cannot be built */}
     host.append(renderer.domElement)
     const target=new THREE.WebGLRenderTarget(1,1,{type:THREE.HalfFloatType,samples:4})
     this.composer=new EffectComposer(renderer,target)
@@ -190,7 +303,7 @@ export class World {
     scene.add(this.objects,this.hemi,this.sun,this.sun.target)
     this.sun.castShadow=true
     Object.assign(this.sun.shadow.camera,{left:-24,right:24,top:24,bottom:-24,near:1,far:120});this.sun.shadow.mapSize.set(2048,2048);this.sun.shadow.normalBias=.03
-    mesh(scene,cylinder,'#93ad56',0,-.6,0,11,1.2,11)
+    scene.add(this.terrain.mesh)
     mesh(scene,cylinder,'#7d6a4f',0,-1.7,0,10.4,1.2,10.4)
     const water=new THREE.MeshStandardMaterial({color:'#2a8aa3',roughness:.12,metalness:.15,flatShading:true})
     water.onBeforeCompile=shader=>{
@@ -223,6 +336,7 @@ export class World {
       const instanced=new THREE.InstancedMesh(shape,paint(color),matrices.length)
       matrices.forEach((matrix,index)=>instanced.setMatrixAt(index,matrix))
       instanced.castShadow=shadow;instanced.receiveShadow=true;scene.add(instanced)
+      if(shape===cone||color==='#d3b679')this.vegetation.push(instanced)
     }
     this.apply(this.settings)
   }
@@ -242,19 +356,98 @@ export class World {
     glow.emissiveIntensity=1.6+6*(1-day)
     this.bloom.strength=settings.bloom
   }
-  load(entries:Actor[],playing=false){
+  setTerrain(data?:Terrain){
+    this.terrain.set(data)
+    const matrix=new THREE.Matrix4()
+    for(const batch of this.vegetation){
+      for(let index=0;index<batch.count;index++){
+        batch.getMatrixAt(index,matrix)
+        matrix.elements[13]=(batch.geometry===cone?.1:.008)+this.terrain.height(matrix.elements[12],matrix.elements[14])
+        batch.setMatrixAt(index,matrix)
+      }
+      batch.instanceMatrix.needsUpdate=true;batch.computeBoundingSphere()
+    }
+  }
+  private releaseActors(){
+    this.objects.traverse(object=>{
+      if(object instanceof THREE.Light&&object.shadow?.map){object.shadow.map.dispose();object.shadow.map=null}
+      if(!(object instanceof THREE.Mesh))return
+      for(const material of [object.material].flat())if(material?.userData?.owned)material.dispose()
+    })
+  }
+  applyActorShadows(){
+    this.objects.traverse(object=>{
+      if(!(object instanceof THREE.DirectionalLight||object instanceof THREE.PointLight||object instanceof THREE.SpotLight)||!object.userData.actor)return
+      const enabled=this.quality>0&&!!object.userData.shadows
+      if(object.castShadow===enabled)return
+      object.castShadow=enabled
+      if(!enabled&&object.shadow.map){object.shadow.map.dispose();object.shadow.map=null}
+    })
+  }
+  load(entries:Actor[],playing=false,spectator=false){
+    void spectator
+    this.simulation?.dispose();this.simulation=undefined;this.scriptSession=undefined
+    this.releaseActors()
     this.objects.clear();this.live=[];this.collected=0;this.total=0
     for(const entry of entries){
       const object=model(entry);this.objects.add(object)
       const tags=entry.behaviors??[]
       if(entry.kind==='Spawn'&&playing)object.visible=false
-      const solid=entry.kind!=='Spawn'&&!tags.includes('Collectible')&&entry.kind!=='Coin'&&!tags.includes('Hazard')
+      const solid=!isLight(entry.kind)&&entry.kind!=='Spawn'&&!tags.includes('Collectible')&&entry.kind!=='Coin'&&!tags.includes('Hazard')
       if(playing&&entry.visible&&tags.includes('Collectible'))this.total++
-      this.live.push({entry,object,base:object.position.clone(),bounds:new THREE.Box3().setFromObject(object),collected:false,moving:tags.includes('Spin')||tags.includes('Bob'),solid})
+      const moving=(!solid||entry.body?.mode!=='dynamic')&&(tags.includes('Spin')||tags.includes('Bob'))
+      this.live.push({entry,object,base:object.position.clone(),bounds:new THREE.Box3().setFromObject(object),collected:false,moving,solid})
     }
+    this.applyActorShadows()
+    retainMaps(entries)
+  }
+  async createSimulation(withPlayer:boolean){
+    const actors=this.live.slice(),terrain=this.terrain.mesh
+    const {createSimulation}=await import('./physics')
+    return createSimulation(actors,terrain,withPlayer)
+  }
+  placePlayer(entries:Actor[]){
+    const spawn=entries.find(entry=>entry.visible&&entry.kind==='Spawn')
+    this.spawn.fromArray(spawn?.position??[0,0,8])
+    this.spawn.y+=1.7
+    this.spawn.y=Math.max(this.spawn.y,this.terrain.height(this.spawn.x,this.spawn.z)+1.72)
+    for(const {bounds,solid,entry} of this.live){
+      if(!solid||!entry.visible||entry.body?.mode==='none'||entry.body?.mode==='dynamic')continue
+      const {x,y,z}=this.spawn
+      if(x>=bounds.min.x&&x<=bounds.max.x&&z>=bounds.min.z&&z<=bounds.max.z&&bounds.min.y<y&&bounds.max.y>y-1.7)this.spawn.y=bounds.max.y+1.72
+    }
+    this.respawn()
+    return spawn?.rotation[1]??0
+  }
+  private scriptHosts(){
+    return this.live.map(actor=>({name:actor.entry.name,script:actor.entry.script,position:actor.object.position,rotation:actor.object.rotation,scale:actor.object.scale}))
+  }
+  private applyScripts(){
+    let moved=false
+    for(const actor of this.live){
+      if(!actor.entry.script?.trim())continue
+      actor.bounds.setFromObject(actor.object)
+      if(this.simulation?.follow(actor))moved=true
+    }
+    if(moved)this.simulation?.flush()
+  }
+  startScripts(keys:ReadonlySet<string>){
+    this.scriptTime=0
+    this.scriptSession=bindScripts(this.scriptHosts(),keys,()=>this.scriptTime)
+    this.applyScripts()
+    return this.scriptSession.errors
+  }
+  runScripts(time:number,dt:number){
+    this.scriptTime=time
+    const before=this.scriptSession?.errors.length??0
+    this.scriptSession?.update(dt)
+    this.applyScripts()
+    const errors=this.scriptSession?.errors
+    return errors&&errors.length>before?errors[errors.length-1]:''
   }
   animate(time:number,seconds:number){
     for(const actor of this.live){
+      if(actor.entry.kind==='Model'&&actor.object.visible)tickModel(actor.object,seconds)
       if(!actor.moving||!actor.entry.visible)continue
       const tags=actor.entry.behaviors!
       if(tags.includes('Spin'))actor.object.rotation.y+=seconds*2
@@ -262,25 +455,13 @@ export class World {
       actor.bounds.setFromObject(actor.object)
     }
   }
-  respawn(){this.camera.position.copy(this.spawn);this.velocity=0}
-  step(delta:THREE.Vector3,seconds:number,jump:boolean){
-    this.move(delta)
-    const point=this.camera.position, feet=point.y-1.7
-    let ground=Math.hypot(point.x,point.z)<10.8?0:-Infinity, floor:Live|undefined
-    for(const actor of this.live){
-      const bounds=actor.bounds
-      if(!actor.solid||!actor.entry.visible)continue
-      if(point.x>bounds.min.x-.2&&point.x<bounds.max.x+.2&&point.z>bounds.min.z-.2&&point.z<bounds.max.z+.2&&bounds.max.y<=feet+.35&&bounds.max.y>ground){ground=bounds.max.y;floor=actor}
-    }
-    const grounded=feet<=ground+.02
-    if(grounded&&floor?.entry.behaviors?.includes('JumpPad')){this.velocity=14.5;this.onEvent('pad')}
-    else if(jump&&grounded)this.velocity=6
-    this.velocity=Math.max(-40,this.velocity-16*seconds)
-    let next=feet+this.velocity*seconds
-    if(next<=ground){next=ground;this.velocity=Math.max(0,this.velocity)}
-    point.y=next+1.7
-    if(floor&&floor.moving&&grounded)point.y=floor.bounds.max.y+1.7
-    if(next<-1.1){this.respawn();this.onEvent('respawn');return}
+  respawn(){this.camera.position.copy(this.spawn);this.simulation?.reset(this.camera.position)}
+  step(delta:THREE.Vector3,jump:boolean,spectator=false){
+    const point=this.camera.position
+    if(this.simulation?.move(point,delta,jump))this.onEvent('pad')
+    this.simulation?.advance()
+    if(spectator)return
+    if(point.y<.6){this.respawn();this.onEvent('respawn');return}
     const body=new THREE.Vector3(point.x,point.y-.9,point.z)
     for(const actor of this.live){
       if(!actor.entry.visible||actor.collected)continue
@@ -291,14 +472,6 @@ export class World {
       }else if(tags.includes('Hazard')&&actor.bounds.distanceToPoint(body)<.6){this.respawn();this.onEvent('respawn');return}
     }
   }
-  move(delta:THREE.Vector3){
-    const point=this.camera.position
-    for(const axis of ['x','z'] as const){
-      const next=point.clone();next[axis]+=delta[axis]
-      const blocked=this.live.some(({bounds,solid,entry})=>solid&&entry.visible&&bounds.max.y>point.y-1.35&&bounds.min.y<point.y+.15&&bounds.distanceToPoint(new THREE.Vector3(next.x,THREE.MathUtils.clamp(next.y,bounds.min.y,bounds.max.y),next.z))<.28)
-      if(!blocked)point.copy(next)
-    }
-  }
   quality=2
   host!:HTMLElement
   setQuality(level:number){
@@ -307,7 +480,9 @@ export class World {
     this.renderer.setPixelRatio(ratio);this.composer.setPixelRatio(ratio)
     this.renderer.setSize(this.host.clientWidth||1,this.host.clientHeight||1);this.composer.setSize(this.host.clientWidth||1,this.host.clientHeight||1)
     this.bloom.enabled=this.quality>0
+    this.sun.castShadow=this.quality>0
     this.sun.shadow.mapSize.setScalar(this.quality>1?2048:1024);this.sun.shadow.map?.dispose();this.sun.shadow.map=null
+    this.applyActorShadows()
   }
   get software(){
     const gl=this.renderer.getContext(), info=gl.getExtension('WEBGL_debug_renderer_info')
@@ -316,6 +491,7 @@ export class World {
   render(time:number){
     this.clock.value=time
     this.renderer.info.reset()
-    this.composer.render()
+    if(this.quality===0)this.renderer.render(this.scene,this.camera)
+    else this.composer.render()
   }
 }

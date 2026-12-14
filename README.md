@@ -11,10 +11,15 @@
 - **Editor**: outliner with search and visibility, inspector, move/rotate/scale gizmos, grid snapping, 100-step undo/redo, duplicate, frame selection, selection outlines and an asset browser with live-rendered prefabs.
 - **Play-in-editor**: first-person movement, mouse look with pointer lock, jumping, gravity, collision, running and moving platforms.
 - **Behaviors**: tick `Spin`, `Bob`, `Collectible`, `JumpPad` or `Hazard` on any actor. Strata keeps score, times the run and shows a finish banner.
+- **Scripts**: each actor can store a JavaScript snippet with `onStart()` and `onUpdate(dt)`. Edit it in the inspector. Play runs it through `new Function` with the live transform, `keys.down("w")` and `time` in seconds.
+- **Terrain**: raise, lower, smooth or flatten the island. Each stroke is one undo step, and actors can be placed on the surface.
+- **Physics**: Rapier bodies with static, dynamic and no-collision modes, plus mass, friction and bounce. Simulate with an orbit camera, step one frame, or keep the resulting transforms.
+- **Models**: drop in a self-contained GLB (up to 8 MiB), choose an animation clip and play it in the scene.
+- **Standalone HTML**: export one self-contained HTML file of the current scene. It embeds the runtime, so the file plays without the editor or a server.
 - **Rendering**: physical sky with time of day and an optional day/night cycle, stars, fog, ACES tone mapping, soft shadows, animated water, bloom and MSAA.
 - **Adaptive quality**: Epic/High/Low presets. Strata detects software GPUs and lowers quality on its own when the frame rate drops.
 - **Scenes are links**: the scene is deflated into the URL fragment. Share an editable link or a play-only link (`#play&scene=…`) that works in an iframe. Plain JSON export/import too.
-- **Templates**: Beacon Island, Sky Course (a platforming course) and an empty island.
+- **Templates**: Physics Lab, Beacon Island, Sky Course (a platforming course) and an empty island.
 - **11 prefabs**: Tower, Pine, Boulder, Crate, Platform, Sphere, Lamp, Spawn, Coin, Pad, Column.
 
 ## Run it
@@ -25,12 +30,21 @@ npm run dev     # site at http://localhost:5173/, editor at /editor/
 npm run build   # type-check and build both into dist/
 ```
 
+## Physics Lab and authoring
+
+Open `/editor/#template=laboratory` and press **Simulate**. Orbit the camera as the balls hit the stack. Pause, advance one 1/60-second step, or press R to reset. **Stop** discards simulation changes. **Keep transforms** copies dynamic poses back as one undoable edit, skipping bodies below −10 m.
+
+- **Physics:** Set an actor to Static, Dynamic or No collision. Dynamic bodies have mass (kg), friction and bounce; gravity replaces Spin and Bob. Rapier uses a capsule for the player, a triangle mesh for terrain, and primitive collision proxies for actors, including boxes for imported models. Animated limbs do not drive colliders.
+- **Terrain:** Press T and drag to raise, lower, smooth or flatten the island. Flatten samples the starting height. Each stroke is undoable. Existing actors stay put; use End to ground a selection. Drag prefabs from the asset browser to place them on surfaces.
+- **Models:** Drop a self-contained GLB 2.0 file (up to 8 MiB) into the viewport or use Import GLB. Select a clip in the inspector for Play or Simulate. Export JSON for larger scenes; embedded assets count toward the 24 MiB scene limit. Browser storage quotas can be smaller. Share links are limited to 750,000 compressed bytes.
+
 ## Editor shortcuts
 
 | Key | Action |
 |-----|--------|
 | Q / W / E / R | Select / Move / Rotate / Scale |
 | G | Grid snapping (0.5 m, 15°, 0.25×) |
+| T / End | Toggle terrain sculpting / place selection on terrain |
 | F or double-click | Frame selection |
 | P | Play / stop |
 | Tab | Maximise viewport |
@@ -44,8 +58,13 @@ In Play mode: WASD or arrows to move, Space to jump, Shift to run, mouse to look
 
 | Path | What |
 |------|------|
-| `src/engine/runtime.ts` | World, sky, post-processing, prefab models, templates, behaviors and player physics |
-| `src/engine/editor.ts` | Editor UI, tools, undo, persistence, share links, play mode |
+| `src/engine/runtime.ts` | World, sky, post-processing, prefab models, templates, behaviors, scripts and player physics |
+| `src/engine/editor.ts` | Editor UI, tools, undo, persistence, share links, play mode, script inspector and HTML export |
+| `src/engine/scripting.ts` | Per-actor `onStart` / `onUpdate` sandbox |
+| `src/engine/export-html.ts` | Standalone HTML download |
+| `src/engine/physics.ts` | Rapier simulation, body proxies and player capsule |
+| `src/engine/terrain.ts`, `src/engine/brush.ts` | Sculptable terrain mesh, surface sampling and brush controls |
+| `src/engine/models.ts` | GLB loading, animation and resource management |
 | `src/engine/style.css` | Editor theme |
 | `editor/index.html` | Editor entry |
 | `src/site/` | Landing page (React, Tailwind v4) |
@@ -75,7 +94,15 @@ It then appears in the asset browser with a rendered thumbnail.
 }
 ```
 
-Version 0.1 files (a bare actor array) still import.
+Version 0.1 files (a bare actor array) still import. An actor may include `"script"`: up to 8000 characters. Define `onStart()` and `onUpdate(dt)`. `position`, `rotation` (radians) and `scale` are the live transform, `keys.down("w")` reads the keyboard, and `time` is seconds since play started.
+
+## Roadmap
+
+- Touch controls and a layout that works on a phone.
+- A visual behavior graph that writes the same script field.
+- More than one sculpted island in a scene.
+- Shared editing for two people in one level.
+- A library of saved prefabs that survives a scene change.
 
 ## Deploy
 
