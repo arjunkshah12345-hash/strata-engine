@@ -4,7 +4,7 @@ import { validTerrain, type Terrain } from './terrain'
 import { animationNames, importModel, prepareModels, releaseModelsExcept } from './models'
 import * as THREE from 'three'
 import { createIcons, Save, Play, Square, Undo2, Redo2, Download, FolderOpen, Move, RotateCw, Scaling, Focus, Box, Boxes, Eye, EyeOff, Copy, Trash2, Plus, Search, ChevronDown, Settings2, Layers, Grid3X3, Mountain, Trees, Package, Lightbulb, Flag, Circle, Castle, PanelBottom, Maximize, MousePointer2, Coins, ArrowUpFromLine, Landmark, Magnet, Share2, Globe, Puzzle, Trophy, Timer, Link, Github, X, Code, FileCode, Sun, Flashlight, Lamp, Workflow, PersonStanding, Sparkles, Volume2, Image, Axis3d, Ghost, MapPin } from 'lucide'
-import { World, actor, beacon, course, empty, laboratory, arena, platformer, playground, kinds, behaviors, behaviorHelp, model, defaultSettings, normalizeSettings, applyLook, isLight, lightSettings, playerAnchor, type Actor, type Kind, type Scene, type Behavior, type Prefab, type CameraBookmark, type Level } from './runtime'
+import { World, actor, beacon, course, empty, laboratory, arena, platformer, playground, stress, kinds, behaviors, behaviorHelp, model, defaultSettings, normalizeSettings, applyLook, isLight, lightSettings, playerAnchor, type Actor, type Kind, type Scene, type Behavior, type Prefab, type CameraBookmark, type Level } from './runtime'
 import { childIndices, ensureActors, makeId, parentIndex, releaseRemoved, reparent, subtree, topmost, worldMatrix, writeLocal, linkObjects } from './hierarchy'
 
 const [{OrbitControls},{TransformControls}]=await Promise.all([
@@ -30,11 +30,11 @@ const button = (id:string, symbol:string, title:string, label='') => `<button id
 const symbols = ['castle','trees','mountain','package','box','circle','lightbulb','flag','coins','arrow-up-from-line','landmark','sun','lamp','flashlight']
 const extraSymbols:Partial<Record<Kind,string>> = {Model:'box',PlayerStart:'person-standing',Emitter:'sparkles',Enemy:'ghost',Waypoint:'map-pin'}
 const symbolOf = (kind:Kind) => extraSymbols[kind]??symbols[kinds.indexOf(kind)]
-const templates:Record<string,()=>Scene> = {empty,arena,platformer,playground,beacon,course,laboratory}
+const templates:Record<string,()=>Scene> = {empty,arena,platformer,playground,beacon,course,laboratory,stress}
 const repo = 'https://github.com/arjunkshah12345-hash/strata-engine'
 document.body.innerHTML = `
 <header><a class="brand" href="../" title="Strata home"><svg width="27" height="27" viewBox="0 0 30 30" fill="currentColor"><path d="M1 11 15 3 29 11 15 19ZM1 16l3-1.8 11 6.2 11-6.2 3 1.8-14 8ZM1 21l3-1.8 11 6.2 11-6.2 3 1.8-14 8Z"/></svg><span>STRATA</span></a><span class="divider"></span><span class="project">${icon('box')}<span id="project"></span><span id="dirty"></span></span>
-<nav><select id="template" aria-label="New project"><option value="">New project…</option><optgroup label="Projects"><option value="empty">Empty</option><option value="arena">First Person Shooter arena</option><option value="platformer">Third Person platformer</option><option value="playground">Physics playground</option></optgroup><optgroup label="Samples"><option value="beacon">Beacon Island</option><option value="course">Sky Course</option><option value="laboratory">Physics Lab</option></optgroup></select>${button('open','folder-open','Open scene file')}${button('save','save','Save locally (Ctrl+S)')}${button('export','download','Export JSON')}${button('exportHtml','file-code','Export standalone HTML','HTML')}${button('share','share-2','Share link')}<span class="divider"></span>${button('undo','undo-2','Undo (Ctrl+Z)')}${button('redo','redo-2','Redo (Ctrl+Y)')}</nav>
+<nav><select id="template" aria-label="New project"><option value="">New project…</option><optgroup label="Projects"><option value="empty">Empty</option><option value="arena">First Person Shooter arena</option><option value="platformer">Third Person platformer</option><option value="playground">Physics playground</option></optgroup><optgroup label="Samples"><option value="beacon">Beacon Island</option><option value="course">Sky Course</option><option value="laboratory">Physics Lab</option></optgroup><optgroup label="Performance"><option value="stress">Stress grid (2000)</option></optgroup></select>${button('open','folder-open','Open scene file')}${button('save','save','Save locally (Ctrl+S)')}${button('export','download','Export JSON')}${button('exportHtml','file-code','Export standalone HTML','HTML')}${button('share','share-2','Share link')}<span class="divider"></span>${button('undo','undo-2','Undo (Ctrl+Z)')}${button('redo','redo-2','Redo (Ctrl+Y)')}</nav>
 <div class="spacer"></div><a class="repo" href="${repo}" target="_blank" rel="noopener" title="Source on GitHub">${icon('github')}</a>${button('play','play','Play or stop (P)','Play')}<input id="file" type="file" accept=".json" hidden></header>
 <main><aside id="outliner"><h2>${icon('layers')}Outliner <small id="count"></small><span class="spacer"></span>${button('add','plus','Show assets')}</h2><label class="search">${icon('search')}<input id="search" placeholder="Search actors"></label><button class="root" id="world">${icon('chevron-down')}${icon('globe')}<span id="rootName"></span></button><div id="list"></div></aside>
 <section id="view"><div id="canvas"></div><div id="marquee" hidden></div><div id="tools"><div class="cluster">${button('select','mouse-pointer-2','Select (Q)')}${button('translate','move','Move (W)')}${button('rotate','rotate-cw','Rotate (E)')}${button('scale','scaling','Scale (R)')}<span class="divider"></span>${button('snap','magnet','Snap to grid (G)')}${button('space','axis-3d','World or local gizmo (X)')}</div><div class="cluster">${button('focus','focus','Frame selection (F)')}${button('grid','grid-3-x-3','Toggle grid')}${button('expand','maximize','Toggle viewport (Tab)')}</div></div>
@@ -865,6 +865,7 @@ function rebuild(){
   drawContent()
   if(frameOnRebuild&&!playing){frameOnRebuild=false;frameActors()}
   syncTerrainProbe()
+  autoQuality=!(doc.name.includes('Stress')||doc.actors.length>1500)
 }
 function place(entry:Actor,point?:THREE.Vector3){
   if(brush.active)sculpt(false)
@@ -1979,6 +1980,10 @@ renderer.setAnimationLoop(now=>{
   if(now-sample>700){
     const rate=frames*1000/(now-sample)
     get('fps').textContent=Math.round(rate)+' FPS';frames=0;sample=now
+    const view=get('view')
+    view.dataset.perfFps=String(Math.round(rate))
+    view.dataset.perfInst=String(world.perf.instances)
+    view.dataset.perfCull=String(world.perf.frustumCulled)
     slow=rate<28?slow+1:0
     if(autoQuality&&slow>=3&&now>4000&&world.quality>0&&document.visibilityState==='visible'){slow=0;world.setQuality(world.quality-1);quality.value=String(world.quality);get('status').textContent='Lowered render quality to keep the frame rate up'}
     get('stats').textContent=`${lastFrameMs.toFixed(1)} ms · ${renderer.info.render.calls} draws · ${(renderer.info.render.triangles/1000).toFixed(0)}k tris`

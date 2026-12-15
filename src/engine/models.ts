@@ -1,6 +1,7 @@
 import * as THREE from 'three'
 import { clone } from 'three/examples/jsm/utils/SkeletonUtils.js'
 import type { Actor } from './runtime'
+import { installActorLod } from './perf'
 
 const maxBytes=8*1024*1024
 const tooLarge='GLB exceeds 8 MiB'
@@ -113,6 +114,7 @@ export function instantiateModel(entry:Actor):THREE.Group{
     action.play()
     mixers.set(instance,mixer)
   }
+  installActorLod(instance)
   return instance
 }
 

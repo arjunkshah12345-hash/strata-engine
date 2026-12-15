@@ -16,6 +16,9 @@ async function loadPhysics(){
 
 export async function createSimulation(actors:Live[],terrain:THREE.Mesh,withPlayer:boolean){
   await initializePhysics()
+  if(!withPlayer&&typeof Worker!=='undefined'){
+    try{return await WorkerSimulation.create(actors,terrain)}catch{/* fall back to main-thread Rapier */}
+  }
   return new Simulation(actors,terrain,withPlayer)
 }
 
@@ -165,4 +168,106 @@ export class Simulation {
     return true
   }
   dispose(){this.world.free()}
+}
+
+class ProxyBody{constructor(readonly dynamic:boolean,readonly kinematic:boolean){}isDynamic(){return this.dynamic}isKinematic(){return this.kinematic}}
+
+export class WorkerSimulation{
+  controller={enableAutostep:()=>{},enableSnapToGround:()=>{},setApplyImpulsesToDynamicBodies:()=>{},setCharacterMass:()=>{},computeColliderMovement:()=>{},computedMovement:()=>({x:0,y:0,z:0}),computedGrounded:()=>false,numComputedCollisions:()=>0,computedCollision:()=>null}
+  player?:undefined
+  bodies=new Map<Live,ProxyBody>()
+  pads=new Set<number>()
+  grounded=false
+  pad=false
+  velocity=0
+  private worker!:Worker
+  private slot=new Map<Live,number>()
+  private dynamicOrder:Live[]=[]
+  private pendingPoses?:Float32Array
+  private ready=false
+
+  private constructor(){}
+
+  static async create(actors:Live[],terrain:THREE.Mesh){
+    const sim=new WorkerSimulation()
+    const geometry=terrain.geometry
+    terrain.updateMatrixWorld()
+    const vertices=new Float32Array(geometry.getAttribute('position').clone().applyMatrix4(terrain.matrixWorld).array)
+    const indexArray=geometry.index?.array??Array.from({length:vertices.length/3},(_,index)=>index)
+    const indices=new Uint32Array(indexArray)
+    const payload:Record<string,unknown>[]=[]
+    for(const actor of actors){
+      const {entry,object,solid,moving}=actor
+      const settings=entry.body??defaultBody
+      if(!solid||!entry.visible||settings.mode==='none')continue
+      const pose=worldPose(object)
+      const scale=object.getWorldScale(new THREE.Vector3())
+      const mode=settings.mode==='dynamic'?'dynamic':moving?'kinematic':'static'
+      const slot=payload.length
+      sim.slot.set(actor,slot)
+      sim.bodies.set(actor,new ProxyBody(mode==='dynamic',mode==='kinematic'))
+      if(mode==='dynamic')sim.dynamicOrder.push(actor)
+      payload.push({
+        kind:entry.kind,
+        scale:[scale.x,scale.y,scale.z],
+        position:[pose.position.x,pose.position.y,pose.position.z],
+        rotation:[pose.quaternion.x,pose.quaternion.y,pose.quaternion.z,pose.quaternion.w],
+        mode,mass:settings.mass,friction:settings.friction,bounce:settings.bounce,
+        pad:!!entry.behaviors?.includes('JumpPad'),
+      })
+    }
+    const worker=new Worker(new URL('./physics-step.worker.ts',import.meta.url),{type:'module'})
+    await new Promise<void>((resolve,reject)=>{
+      const timer=setTimeout(()=>reject(new Error('physics worker timeout')),12000)
+      worker.onmessage=event=>{
+        if(event.data?.type==='ready'){clearTimeout(timer);sim.ready=true;resolve()}
+        if(event.data?.type==='poses')sim.pendingPoses=event.data.buffer as Float32Array
+      }
+      worker.onerror=error=>{clearTimeout(timer);reject(error)}
+      worker.postMessage({type:'init',terrain:{vertices,indices},bodies:payload},[vertices.buffer,indices.buffer])
+    })
+    sim.worker=worker
+    return sim
+  }
+
+  reset(){this.velocity=0;this.grounded=false;this.pad=false}
+  move(){return false}
+  advance(){
+    if(!this.ready)return
+    this.applyPendingPoses()
+    const kinematic:Record<string,unknown>[]=[]
+    for(const [actor,slot] of this.slot){
+      const proxy=this.bodies.get(actor)
+      if(!proxy?.isKinematic())continue
+      const pose=worldPose(actor.object)
+      kinematic.push({
+        index:slot,
+        position:[pose.position.x,pose.position.y,pose.position.z],
+        rotation:[pose.quaternion.x,pose.quaternion.y,pose.quaternion.z,pose.quaternion.w],
+      })
+    }
+    this.worker.postMessage({type:'step',kinematic})
+  }
+  private applyPendingPoses(){
+    const buffer=this.pendingPoses
+    if(!buffer)return
+    this.dynamicOrder.forEach((actor,index)=>{
+      const base=index*7
+      writeWorldPose(actor.object,{x:buffer[base],y:buffer[base+1],z:buffer[base+2]},{x:buffer[base+3],y:buffer[base+4],z:buffer[base+5],w:buffer[base+6]})
+      actor.bounds.setFromObject(actor.object)
+    })
+    this.pendingPoses=undefined
+  }
+  follow(actor:Live){
+    if(!this.bodies.get(actor)?.isDynamic())return false
+    const pose=worldPose(actor.object)
+    actor.object.position.copy(pose.position)
+    actor.object.quaternion.copy(pose.quaternion)
+    return true
+  }
+  flush(){}
+  include(){}
+  remove(actor:Live){this.bodies.delete(actor);this.slot.delete(actor)}
+  impulse(){return false}
+  dispose(){this.worker?.terminate()}
 }

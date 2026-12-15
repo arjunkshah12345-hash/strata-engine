@@ -13,7 +13,7 @@ import { SMAAPass } from 'three/examples/jsm/postprocessing/SMAAPass.js'
 import { TerrainSurface, type Terrain } from './terrain'
 import { createLook, type Look } from './look'
 import { defaultBody, type BodySettings } from './body'
-import type { Simulation } from './physics'
+import type { Simulation, WorkerSimulation } from './physics'
 import { instantiateModel, tickModel } from './models'
 import { beginActorAudio, bindListener, playActorSound, retainAudio, stopActorAudio } from './audio'
 import { disposeCharacter, makeCharacter } from './pawn'
@@ -23,6 +23,7 @@ import { hasBlueprint, type Blueprint } from './blueprint/graph'
 import { bindBlueprints, type BlueprintSession, type SpawnResult } from './blueprint/interpret'
 import { ensureActors, linkObjects, writeWorldPosition } from './hierarchy'
 import { buildSession, isSlab, isWall, tickEnemy, type AiSession, type Box, type Point } from './ai'
+import { StaticBatcher, installActorLod, updateScenePerf, type PerfStats } from './perf'
 import type { GameVar } from './variables'
 import { VarStore } from './variables'
 import type { HudWidget } from './hud'
@@ -241,6 +242,35 @@ export function playground():Scene {
   return {version:2,name:'Physics Playground',settings:{...defaultSettings(),time:16.2,bloom:.65},actors:numbered(actors)}
 }
 
+/** 2000 static props on a grid for render stress testing (Round 13). */
+export function stress():Scene {
+  const start=actor('PlayerStart',0,0,1)
+  start.pawn='first'
+  const staticBody:BodySettings={...defaultBody,mode:'static'}
+  const actors:Actor[]=[start,actor('Lamp',0,0)]
+  const kinds:Kind[]=['Pine','Boulder','Column','Crate']
+  const side=45
+  let placed=0
+  for(let row=0;row<side&&placed<2000;row++){
+    for(let col=0;col<side&&placed<2000;col++){
+      const kind=kinds[placed%kinds.length]!
+      const x=(col-side*.5)*3.1+(row%2)*1.55
+      const z=(row-side*.5)*3.1
+      const entry:Actor={...actor(kind,x,z,0),body:{...staticBody}}
+      if(kind==='Boulder')entry.scale=[.75,.75,.75]
+      else if(kind==='Pine')entry.scale=[.85,.85,.85]
+      actors.push(entry)
+      placed++
+    }
+  }
+  return {
+    version:2,
+    name:'Stress Grid (2000)',
+    settings:{...defaultSettings(),time:15,fog:.006,bloom:.35,ssao:false,shadows:1},
+    actors:numbered(actors),
+  }
+}
+
 const box=new THREE.BoxGeometry(), rock=new THREE.DodecahedronGeometry(1), ball=new THREE.SphereGeometry(.5,32,16)
 const crateEdges=new THREE.EdgesGeometry(box),crateInk=new THREE.LineBasicMaterial({color:'#263842'})
 const cylinder=new THREE.CylinderGeometry(1,1,1,16), cone=new THREE.ConeGeometry(1,1,9), disc=new THREE.CylinderGeometry(1,1,1,28)
@@ -426,6 +456,7 @@ export function model(entry:Actor){
   }
   applyLook(root,entry)
   root.position.fromArray(entry.position);root.rotation.set(...entry.rotation as [number,number,number]);root.scale.fromArray(entry.scale);root.visible=entry.visible
+  if(entry.kind!=='Model'&&entry.kind!=='Tower'&&entry.kind!=='Enemy'&&entry.kind!=='Waypoint'&&!isLight(entry.kind))installActorLod(root)
   return root
 }
 
@@ -464,7 +495,7 @@ export class World {
   live:Live[]=[]
   terrain=new TerrainSurface()
   vegetation:THREE.InstancedMesh[]=[]
-  simulation?:Simulation
+  simulation?:Simulation|WorkerSimulation
   scriptSession?:ScriptSession
   blueprintSession?:BlueprintSession
   scriptTime=0
@@ -500,6 +531,8 @@ export class World {
   private envKey=''
   private envAt=0
   private envDirty=true
+  readonly staticBatcher=new StaticBatcher()
+  perf:PerfStats={frustumCulled:0,lodSwapped:0,instances:0}
   private viewSize=new THREE.Vector2()
   private dofSmoothed=28
   private readonly centerRay=new THREE.Raycaster()
@@ -618,6 +651,8 @@ export class World {
     }
   }
   private releaseActors(){
+    this.staticBatcher.unhide(this.live)
+    this.staticBatcher.dispose()
     this.objects.traverse(object=>{
       if(object instanceof THREE.Light&&object.shadow?.map){object.shadow.map.dispose();object.shadow.map=null}
       if(object instanceof THREE.Points&&object.userData.emitter){
@@ -679,6 +714,14 @@ export class World {
     this.applyActorShadows()
     retainMaps(entries)
     retainAudio(new Set(entries.flatMap(entry=>entry.audio?[entry.audio]:[])))
+    this.staticBatcher.rebuild(this.live,this.objects,playing)
+    if(playing){
+      for(const actor of this.live){
+        if(!actor.object.userData.batched)continue
+        actor.object.getWorldPosition(this.aiPoint)
+        actor.bounds.setFromCenterAndSize(this.aiPoint,new THREE.Vector3(.6,.6,.6))
+      }
+    }
   }
   async createSimulation(withPlayer:boolean){
     const actors=this.live.slice(),terrain=this.terrain.mesh
@@ -1085,6 +1128,7 @@ export class World {
     if(this.envDirty)this.refreshEnvironment()
     if(dt>0)this.updateAutofocus(dt)
     this.syncAoCamera()
+    this.perf=updateScenePerf(this.camera,this.live,this.quality,this.staticBatcher)
     this.renderer.info.reset()
     const view=this.renderCamera??this.camera
     if(this.quality===0&&!this.grade.enabled)this.renderer.render(this.scene,view)

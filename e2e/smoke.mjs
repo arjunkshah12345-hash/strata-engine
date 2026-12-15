@@ -723,6 +723,27 @@ async function testEditorChrome(browser) {
   }
 }
 
+async function testStressPerf(browser) {
+  const { context, page, errors } = await fresh(browser)
+  try {
+    await openEditor(page, 'template=stress')
+    await page.locator('#quality').selectOption('0')
+    await page.waitForTimeout(3200)
+    const fps = await page.evaluate(() => {
+      const fromData = Number(document.querySelector('#view')?.dataset.perfFps ?? '')
+      if (Number.isFinite(fromData) && fromData > 0) return fromData
+      const text = document.querySelector('#fps')?.textContent ?? ''
+      return Number(text.replace(/[^\d]/g, ''))
+    })
+    if (!Number.isFinite(fps) || fps < 30) throw new Error(`stress Low FPS ${fps}`)
+    const inst = Number(await page.locator('#view').getAttribute('data-perf-inst'))
+    if (!Number.isFinite(inst) || inst < 1500) throw new Error(`expected static instancing, got ${inst}`)
+    assertClean(errors, 'stress perf')
+  } finally {
+    await context.close()
+  }
+}
+
 async function testLanding(browser) {
   const { context, page, errors } = await fresh(browser)
   try {
@@ -750,6 +771,7 @@ const tests = [
   ['sky env cycle', testSkyEnv],
   ['touch controls', testTouch],
   ['editor chrome round 12', testEditorChrome],
+  ['stress scene perf (Low ≥30 FPS)', testStressPerf],
   ['landing copy', testLanding],
 ]
 

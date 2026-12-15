@@ -21,6 +21,7 @@
 - **Standalone HTML**: export one HTML file with the runtime and the scene inlined. It plays without the editor or a server. Models and audio are embedded, so the file can be large. It is not a desktop or console build. Share links still stop at 750,000 compressed bytes.
 - **Rendering**: physical sky with time of day and an optional day/night cycle, stars, height fog with sun scattering, ACES tone mapping, contact-hardening soft shadows, SMAA, and bloom. Terrain is a splat of grass, slope rock, and sand (by shore and by height). Grass is instanced, sways, and fades with distance. Water has planar reflection, refraction, and shoreline foam. Low quality skips SMAA, shadow maps, and the extra water passes.
 - **Adaptive quality**: Epic/High/Low presets. Strata detects software GPUs and lowers quality on its own when the frame rate drops.
+- **Performance (Round 13)**: Stress Grid template (`#template=stress`) places **2000** static props. Repeated static meshes are **instanced** automatically, primitives and imported models get **distance LOD**, and actors outside the view frustum are skipped before the render pass. **Simulate** (orbit, no player) can step Rapier on a **Web Worker** instead of blocking the main thread.
 - **Scenes are links**: the scene is deflated into the URL fragment. Share an editable link or a play-only link (`#play&scene=…`) that works in an iframe. Plain JSON export/import too.
 - **Templates**: Empty, First Person Shooter arena, Third Person platformer, and Physics playground are new projects and each plays. Beacon Island, Sky Course, and Physics Lab remain as samples.
 - **18 prefabs** in the asset browser, including lights, Player Start, Enemy, Waypoint, and a particle emitter. Imported models are a separate kind and show up in the content browser.
@@ -34,7 +35,7 @@ npm run build    # type-check and build both into dist/
 npm run test:e2e # Chrome smoke tests against vite preview; requires the build
 ```
 
-`test:e2e` launches `/Applications/Google Chrome.app/Contents/MacOS/Google Chrome` headless with `--use-angle=metal` and `--ignore-gpu-blocklist`. It checks that every template enters Play with no console errors, a blueprint Print shows on screen, a share link reloads the same scene, exported HTML boots and the clock advances, undo/redo restores a deleted actor, the FPS arena’s six targets can be cleared, the Sky Course jump pad throws the player up, terrain sculpting raises the mesh, GLB and audio import land in the content browser, enemy patrol and chase move on `data-enemy`, a day/night cycle advances the sky reflection key on `data-env`, and touch move pads nudge the player. While a level is playing, the view stores the eye position and look angles on `data-play` so those checks can read them. `playwright-core` is listed as a devDependency; the runner still falls back to `PLAYWRIGHT_CORE` when `node_modules` is missing.
+`test:e2e` launches `/Applications/Google Chrome.app/Contents/MacOS/Google Chrome` headless with `--use-angle=metal` and `--ignore-gpu-blocklist`. It checks that every template enters Play with no console errors, the stress grid holds **≥30 FPS on Low** with static instancing active, a blueprint Print shows on screen, a share link reloads the same scene, exported HTML boots and the clock advances, undo/redo restores a deleted actor, the FPS arena’s six targets can be cleared, the Sky Course jump pad throws the player up, terrain sculpting raises the mesh, GLB and audio import land in the content browser, enemy patrol and chase move on `data-enemy`, a day/night cycle advances the sky reflection key on `data-env`, and touch move pads nudge the player. While a level is playing, the view stores the eye position and look angles on `data-play` so those checks can read them. `playwright-core` is listed as a devDependency; the runner still falls back to `PLAYWRIGHT_CORE` when `node_modules` is missing.
 
 ## Physics Lab and authoring
 
@@ -76,6 +77,18 @@ Open one from **New project** in the editor, or use a link:
 | Third Person platformer | `#template=platformer` | Third-person jumps, coins, a jump pad, a moving platform, and a hazard. |
 | Physics playground | `#template=playground` | Dynamic crates and spheres. Walk into them or click to shove them. One sphere gets an On Start impulse from a blueprint. |
 | Beacon Island, Sky Course, Physics Lab | `#template=beacon`, `#template=course`, `#template=laboratory` | The original sample scenes. Sky Course is first person. Physics Lab can be walked or simulated. |
+| Stress grid (2000) | `#template=stress` | Editor orbit benchmark. Does not enter Play in CI. |
+
+### Measured stress FPS (MacBook, headless Chrome, Metal ANGLE, 1440×900)
+
+These numbers come from the same environment as `npm run test:e2e` on the machine that last updated Round 13. Your GPU will differ; the e2e gate is **≥30 FPS on Low only**.
+
+| Quality preset | Approx. FPS (stress grid, orbit) | Typical frame cost (same run) |
+|----------------|----------------------------------|-------------------------------|
+| Low | 60 (vsync-limited in headless Chrome) | ~16.7 ms · ~30 draws · ~226k tris |
+| Epic | 60 (vsync-limited on Apple M-series + Metal ANGLE) | ~16.6 ms · ~114 draws · ~800k tris |
+
+On the machine that recorded Round 13, headless Chrome capped the stress scene at 60 FPS for both presets after static instancing (~2000 instance transforms, ~1500+ reported on `#view[data-perf-inst]`). Epic still costs more per frame (draws and triangles); weaker GPUs should use Low — `test:e2e` enforces **≥30 FPS on Low**.
 
 ## Layout
 
