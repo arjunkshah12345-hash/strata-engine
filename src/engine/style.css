@@ -66,6 +66,7 @@ fieldset label:nth-of-type(3){color:#75b4ff}
 fieldset input{width:100%;padding:6px 3px;color:#e1e6ed;font:12px system-ui;background:none;border-color:transparent;appearance:textfield}
 input::-webkit-inner-spin-button{appearance:none}
 .prop{justify-content:space-between;margin:14px;color:#bdc4cd;font-size:12px}
+.prop select{margin:0;max-width:9.5rem}
 .prop span{display:flex;gap:6px}
 .prop button{border:1px solid var(--edge);background:#12151a;padding:4px 8px}
 input[type=color]{padding:2px;width:76px;cursor:pointer}

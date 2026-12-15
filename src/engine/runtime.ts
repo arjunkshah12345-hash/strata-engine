@@ -5,7 +5,9 @@ import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js'
 import { OutlinePass } from 'three/examples/jsm/postprocessing/OutlinePass.js'
 import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js'
 import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js'
-import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js'
+import { SSAOPass } from 'three/examples/jsm/postprocessing/SSAOPass.js'
+import { BokehPass } from 'three/examples/jsm/postprocessing/BokehPass.js'
+import { ShaderPass } from 'three/examples/jsm/postprocessing/ShaderPass.js'
 
 import { TerrainSurface, type Terrain } from './terrain'
 import { defaultBody, type BodySettings } from './body'
@@ -33,11 +35,45 @@ export const behaviorHelp:Record<Behavior,string> = {
   Target:'Cleared by a click in first person. Counts toward the finish with collectibles',
 }
 export type Actor = {kind:Kind,name:string,color:string,position:number[],rotation:number[],scale:number[],visible:boolean,behaviors?:Behavior[],asset?:string,animation?:string,loop?:boolean,body?:BodySettings,script?:string,blueprint?:Blueprint,intensity?:number,shadows?:boolean,angle?:number,metalness?:number,roughness?:number,emissive?:string,emissiveIntensity?:number,map?:string,pawn?:PawnMode,emitRate?:number,emitLife?:number,emitVelocity?:number[],emitSize?:number,audio?:string,audioPlayOnStart?:boolean,audioLoop?:boolean,id?:string,parent?:string}
-export type Settings = {time:number,cycle:boolean,fog:number,bloom:number,exposure:number}
+export type Settings = {time:number,cycle:boolean,fog:number,bloom:number,exposure:number,ssao:boolean,dof:boolean,dofFocus:number,dofAperture:number,vignette:boolean,vignetteStrength:number,grade:boolean,contrast:number,saturation:number,temperature:number,shadows:number}
 export type Prefab = {id:string,name:string,actors:Actor[]}
 export type CameraBookmark = {position:number[],target:number[]}
 export type Scene = {version:2,name:string,settings:Settings,actors:Actor[],terrain?:Terrain,prefabs?:Prefab[],bookmarks?:(CameraBookmark|null)[]}
-export const defaultSettings = ():Settings => ({time:15.5,cycle:false,fog:.0085,bloom:.55,exposure:1})
+export const defaultSettings = ():Settings => ({time:15.5,cycle:false,fog:.0085,bloom:.55,exposure:1,ssao:true,dof:false,dofFocus:28,dofAperture:.005,vignette:false,vignetteStrength:.45,grade:false,contrast:1,saturation:1,temperature:0,shadows:3})
+const settingFlags = ['cycle','ssao','dof','vignette','grade'] as const
+export function normalizeSettings(input?:Partial<Settings>):Settings {
+  const base=defaultSettings(), source=input??{}
+  const flag=(key:typeof settingFlags[number])=>typeof source[key]==='boolean'?source[key]:base[key]
+  const num=(value:unknown,min:number,max:number,fallback:number)=>typeof value==='number'&&Number.isFinite(value)?THREE.MathUtils.clamp(value,min,max):fallback
+  return {
+    time:num(source.time,0,24,base.time), cycle:flag('cycle'), fog:num(source.fog,0,.06,base.fog), bloom:num(source.bloom,0,3,base.bloom), exposure:num(source.exposure,.2,3,base.exposure),
+    ssao:flag('ssao'), dof:flag('dof'), dofFocus:num(source.dofFocus,.4,80,base.dofFocus), dofAperture:num(source.dofAperture,0,.04,base.dofAperture),
+    vignette:flag('vignette'), vignetteStrength:num(source.vignetteStrength,0,1,base.vignetteStrength), grade:flag('grade'),
+    contrast:num(source.contrast,.4,2,base.contrast), saturation:num(source.saturation,0,2,base.saturation), temperature:num(source.temperature,-1,1,base.temperature),
+    shadows:Math.round(num(source.shadows,0,3,base.shadows)),
+  }
+}
+const gradeShader={
+  name:'StrataGrade',
+  uniforms:{tDiffuse:{value:null},contrast:{value:1},saturation:{value:1},temperature:{value:0},vignette:{value:0},gradeOn:{value:0},vignetteOn:{value:0}},
+  vertexShader:'varying vec2 vUv;void main(){vUv=uv;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.0);}',
+  fragmentShader:`varying vec2 vUv;uniform sampler2D tDiffuse;uniform float contrast;uniform float saturation;uniform float temperature;uniform float vignette;uniform float gradeOn;uniform float vignetteOn;
+    void main(){
+      vec3 color=texture2D(tDiffuse,vUv).rgb;
+      if(gradeOn>.5){
+        color*=vec3(1.0+temperature*.18,1.0,1.0-temperature*.22);
+        float luma=dot(color,vec3(.2126,.7152,.0722));
+        color=mix(vec3(luma),color,saturation);
+        color=pow(max(color,0.0)/.18,vec3(contrast))*.18;
+      }
+      if(vignetteOn>.5){
+        vec2 p=vUv*2.0-1.0;
+        float edge=smoothstep(.35,1.35,dot(p*vec2(1.0,.82),p*vec2(1.0,.82)));
+        color*=mix(1.0,1.0-edge,vignette);
+      }
+      gl_FragColor=vec4(max(color,0.0),1.0);
+    }`,
+}
 
 const colors = ['#e9dfbe','#386b51','#85878a','#b47846','#acaaa2','#e89447','#ffb957','#53dcaf','#ffc83d','#38e2c4','#cfc6b4','#ffd27a','#fff1c9','#ffb25a','#ffffff','#6ee7b7','#ffd166']
 const defaults:Partial<Record<Kind,Behavior[]>> = {Coin:['Collectible','Spin'],Pad:['JumpPad']}
@@ -262,9 +298,11 @@ function markLight<T extends THREE.DirectionalLight|THREE.PointLight|THREE.SpotL
   light.userData.actor=true
   light.userData.shadows=shadows
   light.castShadow=shadows
-  const size=light instanceof THREE.PointLight?512:1024
-  light.shadow.mapSize.set(size,size)
-  light.shadow.normalBias=.04
+  light.layers.enable(2)
+  const point=light instanceof THREE.PointLight
+  light.shadow.mapSize.set(point?512:1024,point?512:1024)
+  light.shadow.bias=point?-0.006:-0.0008
+  light.shadow.normalBias=point?.08:.05
   return light
 }
 
@@ -303,7 +341,7 @@ export function model(entry:Actor){
     case 'Sphere': mesh(root,ball,color,0,.5,0,1,1,1);break
     case 'Lamp': {
       mesh(root,cylinder,dark,0,1,0,.07,2,.07);mesh(root,cylinder,dark,0,.06,0,.25,.12,.25);mesh(root,ball,color,0,2,0,.55,.55,.55,3.4).castShadow=false
-      const light=new THREE.PointLight(color,14,9,1.6);light.position.y=2;root.add(light);break
+      const light=new THREE.PointLight(color,14,9,1.6);light.position.y=2;light.layers.enable(2);root.add(light);break
     }
     case 'Spawn': mesh(root,cone,color,0,.65,0,.32,.9,.32).rotation.x=Math.PI;break
     case 'PlayerStart': {
@@ -387,6 +425,10 @@ export class World {
   composer:EffectComposer
   outline:OutlinePass
   bloom:UnrealBloomPass
+  ssao!:SSAOPass
+  dof!:BokehPass
+  grade!:ShaderPass
+  aoCamera!:THREE.PerspectiveCamera
   sky=new Sky()
   sun=new THREE.DirectionalLight(0xffe4ba,2.35)
   hemi=new THREE.HemisphereLight(0xfffaff,0xa8b1b7,1.65)
@@ -416,17 +458,28 @@ export class World {
   private shotDir=new THREE.Vector3()
   private aimAt=new THREE.Vector3()
   private blockers:THREE.Object3D[]=[]
+  private pmrem!:THREE.PMREMGenerator
+  private probe=new Sky()
+  private probeScene=new THREE.Scene()
+  private envTarget:THREE.WebGLRenderTarget|null=null
+  private envKey=''
+  private envAt=0
+  private envDirty=true
+  private viewSize=new THREE.Vector2()
   constructor(host:HTMLElement){
     const {scene,renderer,camera}=this
     this.host=host
     bindListener(camera)
     renderer.setPixelRatio(Math.min(devicePixelRatio,2));renderer.shadowMap.enabled=true;renderer.shadowMap.type=THREE.PCFSoftShadowMap
     renderer.toneMapping=THREE.ACESFilmicToneMapping
-    try{
-      const pmrem=new THREE.PMREMGenerator(renderer)
-      scene.environment=pmrem.fromScene(new RoomEnvironment(),.04).texture
-      pmrem.dispose()
-    }catch{/* materials still render if the reflection probe cannot be built */}
+    this.pmrem=new THREE.PMREMGenerator(renderer)
+    this.probe.scale.setScalar(450)
+    this.probe.material.uniforms.turbidity.value=3.2;this.probe.material.uniforms.rayleigh.value=2.4
+    this.probe.material.uniforms.mieCoefficient.value=.006;this.probe.material.uniforms.mieDirectionalG.value=.82
+    this.probeScene.add(this.probe)
+    camera.layers.enable(1);camera.layers.enable(2)
+    this.aoCamera=camera.clone()
+    this.aoCamera.layers.set(0)
     host.append(renderer.domElement)
     const target=new THREE.WebGLRenderTarget(1,1,{type:THREE.HalfFloatType,samples:4})
     this.composer=new EffectComposer(renderer,target)
@@ -434,24 +487,31 @@ export class World {
     Object.assign(this.outline,{edgeStrength:4,edgeThickness:1.2,edgeGlow:0,pulsePeriod:0})
     this.outline.visibleEdgeColor.set('#ffb03a');this.outline.hiddenEdgeColor.set('#7a5418')
     this.bloom=new UnrealBloomPass(new THREE.Vector2(1,1),.55,.45,2.2)
-    for(const pass of [new RenderPass(scene,camera),this.outline,this.bloom,new OutputPass()])this.composer.addPass(pass)
-    new ResizeObserver(()=>{
-      const width=host.clientWidth,height=host.clientHeight
-      if(!width||!height)return
-      camera.aspect=width/height;camera.updateProjectionMatrix();renderer.setSize(width,height);this.composer.setPixelRatio(renderer.getPixelRatio());this.composer.setSize(width,height)
-    }).observe(host)
-    this.sky.scale.setScalar(1800);scene.add(this.sky)
+    this.ssao=new SSAOPass(scene,this.aoCamera,1,1,16)
+    this.ssao.normalMaterial.fog=false
+    this.dof=new BokehPass(scene,camera,{focus:28,aperture:.005,maxblur:.008})
+    const depth=(this.dof as unknown as {_materialDepth?:{fog:boolean}})._materialDepth
+    if(depth)depth.fog=false
+    this.grade=new ShaderPass(gradeShader)
+    this.grade.enabled=false
+    for(const pass of [new RenderPass(scene,camera),this.ssao,this.outline,this.bloom,this.dof,this.grade,new OutputPass()])this.composer.addPass(pass)
+    new ResizeObserver(()=>{if(host.clientWidth&&host.clientHeight)this.fitFrame()}).observe(host)
+    this.sky.scale.setScalar(1800);this.sky.layers.set(1);scene.add(this.sky)
     this.sky.material.uniforms.turbidity.value=3.2;this.sky.material.uniforms.rayleigh.value=2.4
     this.sky.material.uniforms.mieCoefficient.value=.006;this.sky.material.uniforms.mieDirectionalG.value=.82
     const points=new Float32Array(2400*3)
     for(let index=0;index<2400;index++){const point=new THREE.Vector3().randomDirection();point.y=Math.abs(point.y);point.multiplyScalar(1000).toArray(points,index*3)}
     this.stars=new THREE.Points(new THREE.BufferGeometry().setAttribute('position',new THREE.BufferAttribute(points,3)),new THREE.PointsMaterial({color:'#dfe9ff',size:1.6,sizeAttenuation:false,transparent:true,fog:false,depthWrite:false}))
-    scene.add(this.stars)
+    this.stars.layers.set(1);scene.add(this.stars)
     scene.fog=new THREE.FogExp2('#b7daec',.014)
+    this.sun.layers.enable(2);this.hemi.layers.enable(2)
     scene.add(this.objects,this.hemi,this.sun,this.sun.target)
     this.sun.castShadow=true
-    Object.assign(this.sun.shadow.camera,{left:-24,right:24,top:24,bottom:-24,near:1,far:120});this.sun.shadow.mapSize.set(2048,2048);this.sun.shadow.normalBias=.03
+    Object.assign(this.sun.shadow.camera,{left:-24,right:24,top:24,bottom:-24,near:1,far:120});this.sun.shadow.mapSize.set(2048,2048)
+    this.sun.shadow.bias=-0.0005;this.sun.shadow.normalBias=.08;this.sun.shadow.radius=1.5
     scene.add(this.terrain.mesh)
+    const ground=this.terrain.mesh.material
+    if(ground instanceof THREE.MeshStandardMaterial)ground.shadowSide=THREE.BackSide
     mesh(scene,cylinder,'#7d6a4f',0,-1.7,0,10.4,1.2,10.4)
     const water=new THREE.MeshStandardMaterial({color:'#2a8aa3',roughness:.12,metalness:.15,flatShading:true})
     water.onBeforeCompile=shader=>{
@@ -461,6 +521,7 @@ export class World {
         transformed.z+=sin(p.x*.32+time*1.2)*.16+sin(p.y*.27-time*.9)*.13+sin((p.x+p.y)*.71+time*2.1)*.05;`)
     }
     const sea=new THREE.Mesh(new THREE.PlaneGeometry(420,420,140,140),water)
+    sea.layers.set(2)
     sea.rotation.x=-Math.PI/2;sea.position.y=-1.35;sea.receiveShadow=true;scene.add(sea)
     let seed=81
     const random=()=>(seed=seed*16807%2147483647)/2147483647
@@ -483,13 +544,16 @@ export class World {
     for(const {shape,color,shadow,matrices} of batches.values()){
       const instanced=new THREE.InstancedMesh(shape,paint(color),matrices.length)
       matrices.forEach((matrix,index)=>instanced.setMatrixAt(index,matrix))
-      instanced.castShadow=shadow;instanced.receiveShadow=true;scene.add(instanced)
+      instanced.castShadow=shadow;instanced.receiveShadow=true
+      if(!shadow&&shape===rock&&color!=='#d3b679')instanced.layers.set(2)
+      scene.add(instanced)
       if(shape===cone||color==='#d3b679')this.vegetation.push(instanced)
     }
     this.apply(this.settings)
+    if(host.clientWidth&&host.clientHeight)this.fitFrame()
   }
-  apply(settings:Settings){
-    this.settings=settings
+  apply(input:Settings){
+    const settings=this.settings=normalizeSettings(input)
     const hours=settings.time, phase=(hours-6)/12*Math.PI, elevation=Math.sin(phase)
     const altitude=elevation*THREE.MathUtils.degToRad(64), direction=new THREE.Vector3().setFromSphericalCoords(1,Math.PI/2-altitude,.9-phase*.55)
     this.sky.material.uniforms.sunPosition.value.copy(direction)
@@ -501,8 +565,12 @@ export class World {
     fog.color.copy(mix('#101b30','#8fbfe2',day).lerp(new THREE.Color('#f0a982'),sunset*.7));fog.density=settings.fog
     ;(this.stars.material as THREE.PointsMaterial).opacity=1-smooth(-.05,.12,elevation)
     this.renderer.toneMappingExposure=settings.exposure*(.62+.28*day)
+    this.scene.environmentIntensity=.72
     glow.emissiveIntensity=1.6+6*(1-day)
-    this.bloom.strength=settings.bloom
+    this.tunePost()
+    this.applySunShadow()
+    this.applyActorShadows()
+    this.refreshEnvironment()
   }
   setTerrain(data?:Terrain){
     this.terrain.set(data)
@@ -528,13 +596,35 @@ export class World {
       for(const material of [object.material].flat())if(material?.userData?.owned)material.dispose()
     })
   }
+  private shadowResolution(){
+    const requested=THREE.MathUtils.clamp(Math.round(this.settings.shadows),0,3)
+    if(this.quality===0||requested===0)return 0
+    const size=[0,512,1024,2048][requested]
+    return this.quality===1?Math.min(size,1024):size
+  }
+  private applySunShadow(){
+    const size=this.shadowResolution(), sun=this.sun, cast=size>0
+    if(sun.castShadow!==cast||(cast&&sun.shadow.mapSize.x!==size)){
+      sun.castShadow=cast
+      if(cast)sun.shadow.mapSize.set(size,size)
+      sun.shadow.map?.dispose();sun.shadow.map=null
+    }
+    sun.shadow.bias=-0.0005;sun.shadow.normalBias=.08;sun.shadow.radius=1.5
+  }
   applyActorShadows(){
+    const size=this.shadowResolution()
     this.objects.traverse(object=>{
       if(!(object instanceof THREE.DirectionalLight||object instanceof THREE.PointLight||object instanceof THREE.SpotLight)||!object.userData.actor)return
-      const enabled=this.quality>0&&!!object.userData.shadows
-      if(object.castShadow===enabled)return
-      object.castShadow=enabled
-      if(!enabled&&object.shadow.map){object.shadow.map.dispose();object.shadow.map=null}
+      const point=object instanceof THREE.PointLight
+      const enabled=size>0&&!!object.userData.shadows
+      const map=point?Math.min(size||512,512):Math.min(size||1024,1024)
+      if(object.castShadow!==enabled||(enabled&&object.shadow.mapSize.x!==map)){
+        object.castShadow=enabled
+        if(enabled)object.shadow.mapSize.set(map,map)
+        object.shadow.map?.dispose();object.shadow.map=null
+      }
+      object.shadow.bias=point?-0.006:-0.0008
+      object.shadow.normalBias=point?.08:.05
     })
   }
   load(entries:Actor[],playing=false,spectator=false){
@@ -768,15 +858,67 @@ export class World {
   }
   quality=2
   host!:HTMLElement
+  private fitFrame(){
+    const width=this.host.clientWidth||1, height=this.host.clientHeight||1
+    this.camera.aspect=width/height;this.camera.updateProjectionMatrix()
+    this.renderer.setSize(width,height)
+    this.composer.setPixelRatio(this.renderer.getPixelRatio());this.composer.setSize(width,height)
+    const drawing=this.renderer.getDrawingBufferSize(this.viewSize)
+    const scale=this.quality>1?1:.5
+    this.ssao.setSize(Math.max(1,Math.floor(drawing.x*scale)),Math.max(1,Math.floor(drawing.y*scale)))
+    this.syncAoCamera()
+  }
+  private syncAoCamera(){
+    const view=this.aoCamera, camera=this.camera
+    view.position.copy(camera.position);view.quaternion.copy(camera.quaternion);view.up.copy(camera.up)
+    if(view.fov!==camera.fov||view.aspect!==camera.aspect||view.near!==camera.near||view.far!==camera.far){
+      view.fov=camera.fov;view.aspect=camera.aspect;view.near=camera.near;view.far=camera.far;view.updateProjectionMatrix()
+    }
+    view.updateMatrixWorld()
+    const uniforms=this.ssao.ssaoMaterial.uniforms
+    uniforms.cameraProjectionMatrix.value.copy(view.projectionMatrix)
+    uniforms.cameraInverseProjectionMatrix.value.copy(view.projectionMatrixInverse)
+    uniforms.cameraNear.value=view.near;uniforms.cameraFar.value=view.far
+  }
+  private tunePost(){
+    const settings=this.settings, expensive=this.quality>0, span=Math.max(1,this.camera.far-this.camera.near)
+    this.ssao.kernelRadius=1.35;this.ssao.minDistance=.12/span;this.ssao.maxDistance=2.6/span
+    this.ssao.enabled=expensive&&settings.ssao
+    this.dof.enabled=expensive&&settings.dof
+    const dof=this.dof.materialBokeh.uniforms
+    dof.focus.value=settings.dofFocus;dof.aperture.value=settings.dofAperture;dof.maxblur.value=Math.min(.02,.003+settings.dofAperture)
+    this.bloom.strength=settings.bloom;this.bloom.enabled=expensive&&settings.bloom>.001
+    this.outline.enabled=expensive
+    const grade=this.grade.uniforms
+    grade.contrast.value=settings.contrast;grade.saturation.value=settings.saturation;grade.temperature.value=settings.temperature
+    grade.vignette.value=settings.vignetteStrength;grade.gradeOn.value=settings.grade?1:0;grade.vignetteOn.value=settings.vignette?1:0
+    this.grade.enabled=settings.grade||settings.vignette
+  }
+  private refreshEnvironment(force=false){
+    const source=this.sky.material.uniforms, target=this.probe.material.uniforms
+    target.turbidity.value=source.turbidity.value;target.rayleigh.value=source.rayleigh.value
+    target.mieCoefficient.value=source.mieCoefficient.value;target.mieDirectionalG.value=source.mieDirectionalG.value
+    target.sunPosition.value.copy(source.sunPosition.value)
+    const size=this.quality>1?256:128, bucket=Math.round(this.settings.time*2)/2, key=`${bucket.toFixed(1)}:${size}`
+    if(!force&&key===this.envKey&&this.scene.environment){this.envDirty=false;return}
+    const now=performance.now()
+    if(!force&&this.envKey&&(document.hidden||now-this.envAt<1200)){this.envDirty=true;return}
+    try{
+      const next=this.pmrem.fromScene(this.probeScene,.05,1,200,{size})
+      const previous=this.envTarget
+      this.envTarget=next;this.scene.environment=next.texture
+      if(previous&&previous!==next)previous.dispose()
+      this.envKey=key;this.envDirty=false;this.envAt=now
+    }catch{/* keep the last sky probe */}
+  }
   setQuality(level:number){
-    this.quality=THREE.MathUtils.clamp(level,0,2)
-    const ratio=[.55,1,Math.min(devicePixelRatio,2)][this.quality]
-    this.renderer.setPixelRatio(ratio);this.composer.setPixelRatio(ratio)
-    this.renderer.setSize(this.host.clientWidth||1,this.host.clientHeight||1);this.composer.setSize(this.host.clientWidth||1,this.host.clientHeight||1)
-    this.bloom.enabled=this.quality>0
-    this.sun.castShadow=this.quality>0
-    this.sun.shadow.mapSize.setScalar(this.quality>1?2048:1024);this.sun.shadow.map?.dispose();this.sun.shadow.map=null
+    this.quality=THREE.MathUtils.clamp(Math.round(level),0,2)
+    this.renderer.setPixelRatio([.55,1,Math.min(devicePixelRatio,2)][this.quality])
+    this.fitFrame()
+    this.tunePost()
+    this.applySunShadow()
     this.applyActorShadows()
+    this.refreshEnvironment(true)
   }
   get software(){
     const gl=this.renderer.getContext(), info=gl.getExtension('WEBGL_debug_renderer_info')
@@ -787,8 +929,10 @@ export class World {
     this.shown=time
     tickEmitters(this.objects,dt)
     this.clock.value=time
+    if(this.envDirty)this.refreshEnvironment()
+    this.syncAoCamera()
     this.renderer.info.reset()
-    if(this.quality===0)this.renderer.render(this.scene,this.camera)
+    if(this.quality===0&&!this.grade.enabled)this.renderer.render(this.scene,this.camera)
     else this.composer.render()
   }
 }

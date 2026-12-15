@@ -4,7 +4,7 @@ import { validTerrain, type Terrain } from './terrain'
 import { animationNames, importModel, prepareModels, releaseModelsExcept } from './models'
 import * as THREE from 'three'
 import { createIcons, Save, Play, Square, Undo2, Redo2, Download, FolderOpen, Move, RotateCw, Scaling, Focus, Box, Boxes, Eye, EyeOff, Copy, Trash2, Plus, Search, ChevronDown, Settings2, Layers, Grid3X3, Mountain, Trees, Package, Lightbulb, Flag, Circle, Castle, PanelBottom, Maximize, MousePointer2, Coins, ArrowUpFromLine, Landmark, Magnet, Share2, Globe, Puzzle, Trophy, Timer, Link, Github, X, Code, FileCode, Sun, Flashlight, Lamp, Workflow, PersonStanding, Sparkles, Volume2, Image, Axis3d } from 'lucide'
-import { World, actor, beacon, course, empty, laboratory, arena, platformer, playground, kinds, behaviors, behaviorHelp, model, defaultSettings, applyLook, isLight, lightSettings, playerAnchor, type Actor, type Kind, type Scene, type Behavior, type Prefab, type CameraBookmark } from './runtime'
+import { World, actor, beacon, course, empty, laboratory, arena, platformer, playground, kinds, behaviors, behaviorHelp, model, defaultSettings, normalizeSettings, applyLook, isLight, lightSettings, playerAnchor, type Actor, type Kind, type Scene, type Behavior, type Prefab, type CameraBookmark } from './runtime'
 import { childIndices, ensureActors, makeId, parentIndex, releaseRemoved, reparent, subtree, topmost, worldMatrix, writeLocal, linkObjects } from './hierarchy'
 
 const [{OrbitControls},{TransformControls}]=await Promise.all([
@@ -114,9 +114,9 @@ async function decode(raw:string):Promise<Scene>{
   if(raw.length>maxSceneBytes)throw Error(sceneLimit)
   const data=JSON.parse(raw)
   const source:Scene=Array.isArray(data)?{version:2,name:'Imported scene',settings:defaultSettings(),actors:data}:data
-  const settings={...defaultSettings(),...source.settings}
-  if(!source||!Array.isArray(source.actors)||source.actors.length>500||!source.actors.every(validActor)||typeof source.name!=='string'||!Object.values(settings).every(value=>typeof value==='boolean'||Number.isFinite(value)))throw Error('Invalid scene')
-  settings.time=THREE.MathUtils.clamp(settings.time,0,24);settings.fog=THREE.MathUtils.clamp(settings.fog,0,.06);settings.bloom=THREE.MathUtils.clamp(settings.bloom,0,3);settings.exposure=THREE.MathUtils.clamp(settings.exposure,.2,3)
+  const merged={...defaultSettings(),...source.settings}
+  if(!source||!Array.isArray(source.actors)||source.actors.length>500||!source.actors.every(validActor)||typeof source.name!=='string'||!Object.values(merged).every(value=>typeof value==='boolean'||Number.isFinite(value)))throw Error('Invalid scene')
+  const settings=normalizeSettings(merged)
   if(source.terrain!==undefined&&!validTerrain(source.terrain))throw Error('Invalid terrain')
   if(source.actors.some(entry=>entry.body!==undefined&&!validBody(entry.body)))throw Error('Invalid physics settings')
   if(source.actors.some(entry=>!validBlueprint(entry.blueprint,spawnable)))throw Error('Invalid blueprint')
@@ -344,18 +344,23 @@ function worldPanel(){
   const fields=get('fields'), settings=doc.settings
   const started=doc.actors.some(entry=>entry.visible&&(entry.kind==='PlayerStart'||entry.kind==='Spawn'))
   const goals=(tag:Behavior)=>doc.actors.filter(entry=>entry.behaviors?.includes(tag)).length
-  fields.innerHTML=`<div class="title">${icon('globe')}<input id="sceneName" maxlength="60" aria-label="Scene name"></div><h3>${icon('chevron-down')}Sky &amp; Light</h3>${range('time','Time of day',0,24,.05)}<label class="prop">Day/night cycle <input type="checkbox" id="cycle"></label>${range('exposure','Exposure',.2,2.5,.05)}<h3>${icon('chevron-down')}Atmosphere &amp; Post</h3>${range('fog','Fog density',0,.05,.001)}${range('bloom','Bloom',0,2.5,.05)}<h3>${icon('chevron-down')}Game Rules</h3><p class="note">Collectibles are picked up by touch. Targets are cleared with a click in first person. Clear every one of them to finish. Hazards and falls return you to the Player Start, or to Spawn if the scene has no Player Start. Set a Player Start to Third person to show the pawn.</p><p class="note">${goals('Collectible')} collectibles · ${goals('Target')} targets · ${started?'player start set':'<b>no Player Start</b>: add one from the asset browser'}</p>`
+  const check=(id:string,label:string)=>`<label class="prop">${label} <input type="checkbox" id="${id}"></label>`
+  fields.innerHTML=`<div class="title">${icon('globe')}<input id="sceneName" maxlength="60" aria-label="Scene name"></div><h3>${icon('chevron-down')}Sky &amp; Light</h3>${range('time','Time of day',0,24,.05)}${check('cycle','Day/night cycle')}${range('exposure','Exposure',.2,2.5,.05)}<label class="prop">Shadow quality <select id="shadowQuality" aria-label="Shadow quality"><option value="0">Off</option><option value="1">Low</option><option value="2">Medium</option><option value="3">High</option></select></label><h3>${icon('chevron-down')}Post</h3>${range('fog','Fog density',0,.05,.001)}${range('bloom','Bloom',0,2.5,.05)}${check('ssao','Ambient occlusion')}${check('dof','Depth of field')}${range('dofFocus','Focus distance',.5,60,.1)}${range('dofAperture','Aperture',0,.02,.0005)}${check('vignette','Vignette')}${range('vignetteStrength','Vignette strength',0,1,.01)}${check('grade','Color grading')}${range('contrast','Contrast',.4,2,.01)}${range('saturation','Saturation',0,2,.01)}${range('temperature','Temperature',-1,1,.01)}<p class="note">Reflections come from the sky. Render quality Low turns off shadows, ambient occlusion, depth of field, and bloom.</p><h3>${icon('chevron-down')}Game Rules</h3><p class="note">Collectibles are picked up by touch. Targets are cleared with a click in first person. Clear every one of them to finish. Hazards and falls return you to the Player Start, or to Spawn if the scene has no Player Start. Set a Player Start to Third person to show the pawn.</p><p class="note">${goals('Collectible')} collectibles · ${goals('Target')} targets · ${started?'player start set':'<b>no Player Start</b>: add one from the asset browser'}</p>`
   const name=get<HTMLInputElement>('sceneName');name.value=doc.name
   name.onchange=()=>{checkpoint();doc.name=name.value.trim()||'Untitled';rebuild()}
-  const format=(id:string,value:number)=>id==='time'?`${String(Math.floor(value)%24).padStart(2,'0')}:${String(Math.floor(value%1*60)).padStart(2,'0')}`:id==='fog'?value.toFixed(3):value.toFixed(2)
-  for(const id of ['time','exposure','fog','bloom'] as const){
+  const format=(id:string,value:number)=>id==='time'?`${String(Math.floor(value)%24).padStart(2,'0')}:${String(Math.floor(value%1*60)).padStart(2,'0')}`:id==='fog'?value.toFixed(3):id==='dofAperture'?value.toFixed(4):value.toFixed(2)
+  for(const id of ['time','exposure','fog','bloom','dofFocus','dofAperture','vignetteStrength','contrast','saturation','temperature'] as const){
     const input=get<HTMLInputElement>(id), out=get(id+'Out')
     input.value=String(settings[id]);out.textContent=format(id,settings[id])
     input.oninput=()=>{settings[id]=input.valueAsNumber;if(id==='time')displayTime=settings.time;out.textContent=format(id,settings[id]);world.apply({...settings,time:displayTime})}
     input.onchange=()=>{checkpoint();rebuild()}
   }
-  const cycle=get<HTMLInputElement>('cycle');cycle.checked=settings.cycle
-  cycle.onchange=()=>{checkpoint();settings.cycle=cycle.checked;displayTime=settings.time;rebuild()}
+  for(const id of ['cycle','ssao','dof','vignette','grade'] as const){
+    const input=get<HTMLInputElement>(id);input.checked=settings[id]
+    input.onchange=()=>{checkpoint();settings[id]=input.checked;if(id==='cycle')displayTime=settings.time;rebuild()}
+  }
+  const shadows=get<HTMLSelectElement>('shadowQuality');shadows.value=String(settings.shadows)
+  shadows.onchange=()=>{checkpoint();settings.shadows=+shadows.value;rebuild()}
 }
 function blueprintLabel(entry:Actor){
   const count=entry.blueprint?.nodes.length??0
