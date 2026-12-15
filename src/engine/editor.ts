@@ -3,8 +3,8 @@ import { defaultBody, validBody, type BodySettings } from './body'
 import { validTerrain, type Terrain } from './terrain'
 import { animationNames, importModel, prepareModels, releaseModelsExcept } from './models'
 import * as THREE from 'three'
-import { createIcons, Save, Play, Square, Undo2, Redo2, Download, FolderOpen, Move, RotateCw, Scaling, Focus, Box, Boxes, Eye, EyeOff, Copy, Trash2, Plus, Search, ChevronDown, Settings2, Layers, Grid3X3, Mountain, Trees, Package, Lightbulb, Flag, Circle, Castle, PanelBottom, Maximize, MousePointer2, Coins, ArrowUpFromLine, Landmark, Magnet, Share2, Globe, Puzzle, Trophy, Timer, Link, Github, X, Code, FileCode, Sun, Flashlight, Lamp, Workflow, PersonStanding, Sparkles, Volume2, Image, Axis3d } from 'lucide'
-import { World, actor, beacon, course, empty, laboratory, arena, platformer, playground, kinds, behaviors, behaviorHelp, model, defaultSettings, normalizeSettings, applyLook, isLight, lightSettings, playerAnchor, type Actor, type Kind, type Scene, type Behavior, type Prefab, type CameraBookmark } from './runtime'
+import { createIcons, Save, Play, Square, Undo2, Redo2, Download, FolderOpen, Move, RotateCw, Scaling, Focus, Box, Boxes, Eye, EyeOff, Copy, Trash2, Plus, Search, ChevronDown, Settings2, Layers, Grid3X3, Mountain, Trees, Package, Lightbulb, Flag, Circle, Castle, PanelBottom, Maximize, MousePointer2, Coins, ArrowUpFromLine, Landmark, Magnet, Share2, Globe, Puzzle, Trophy, Timer, Link, Github, X, Code, FileCode, Sun, Flashlight, Lamp, Workflow, PersonStanding, Sparkles, Volume2, Image, Axis3d, Ghost, MapPin } from 'lucide'
+import { World, actor, beacon, course, empty, laboratory, arena, platformer, playground, kinds, behaviors, behaviorHelp, model, defaultSettings, normalizeSettings, applyLook, isLight, lightSettings, playerAnchor, type Actor, type Kind, type Scene, type Behavior, type Prefab, type CameraBookmark, type Level } from './runtime'
 import { childIndices, ensureActors, makeId, parentIndex, releaseRemoved, reparent, subtree, topmost, worldMatrix, writeLocal, linkObjects } from './hierarchy'
 
 const [{OrbitControls},{TransformControls}]=await Promise.all([
@@ -16,14 +16,18 @@ import { standaloneHtml } from './export-html'
 import { hasBlueprint, validBlueprint } from './blueprint/graph'
 import { blueprintOpen, closeBlueprint, openBlueprint } from './blueprint/canvas'
 import { clearPrint, primeAudio } from './blueprint/effects'
+import { readHud, mountHud } from './hud'
+import { cloneLevel, levelCatalog, maxLevels, openLevelId, openLevelName, projectLevels } from './levels'
+import { readVariables } from './variables'
+import { mountEnemyPanel, mountProjectPanel, usedLevelIds } from './gameplay-ui'
 
-const icons = { Save, Play, Square, Undo2, Redo2, Download, FolderOpen, Move, RotateCw, Scaling, Focus, Box, Boxes, Eye, EyeOff, Copy, Trash2, Plus, Search, ChevronDown, Settings2, Layers, Grid3X3, Mountain, Trees, Package, Lightbulb, Flag, Circle, Castle, PanelBottom, Maximize, MousePointer2, Coins, ArrowUpFromLine, Landmark, Magnet, Share2, Globe, Puzzle, Trophy, Timer, Link, Github, X, Code, FileCode, Sun, Flashlight, Lamp, Workflow, PersonStanding, Sparkles, Volume2, Image, Axis3d }
+const icons = { Save, Play, Square, Undo2, Redo2, Download, FolderOpen, Move, RotateCw, Scaling, Focus, Box, Boxes, Eye, EyeOff, Copy, Trash2, Plus, Search, ChevronDown, Settings2, Layers, Grid3X3, Mountain, Trees, Package, Lightbulb, Flag, Circle, Castle, PanelBottom, Maximize, MousePointer2, Coins, ArrowUpFromLine, Landmark, Magnet, Share2, Globe, Puzzle, Trophy, Timer, Link, Github, X, Code, FileCode, Sun, Flashlight, Lamp, Workflow, PersonStanding, Sparkles, Volume2, Image, Axis3d, Ghost, MapPin }
 const refresh = () => createIcons({icons})
 const get = <ElementType extends HTMLElement = HTMLElement>(id:string) => document.getElementById(id) as ElementType
 const icon = (name:string) => `<i data-lucide="${name}"></i>`
 const button = (id:string, symbol:string, title:string, label='') => `<button id="${id}" title="${title}" aria-label="${title}">${icon(symbol)}${label}</button>`
 const symbols = ['castle','trees','mountain','package','box','circle','lightbulb','flag','coins','arrow-up-from-line','landmark','sun','lamp','flashlight']
-const extraSymbols:Partial<Record<Kind,string>> = {Model:'box',PlayerStart:'person-standing',Emitter:'sparkles'}
+const extraSymbols:Partial<Record<Kind,string>> = {Model:'box',PlayerStart:'person-standing',Emitter:'sparkles',Enemy:'ghost',Waypoint:'map-pin'}
 const symbolOf = (kind:Kind) => extraSymbols[kind]??symbols[kinds.indexOf(kind)]
 const templates:Record<string,()=>Scene> = {empty,arena,platformer,playground,beacon,course,laboratory}
 const repo = 'https://github.com/arjunkshah12345-hash/strata-engine'
@@ -42,6 +46,27 @@ document.body.innerHTML = `
 <div id="sharePanel" hidden><div class="sheet"><h2>${icon('link')}Share this scene<span class="spacer"></span>${button('closeShare','x','Close')}</h2><p>The whole scene is packed into the link, so nothing is uploaded anywhere.</p><label>Editor link<span><input id="editLink" readonly>${button('copyEdit','copy','Copy editor link')}</span></label><label>Play-only link (embeddable)<span><input id="playLink" readonly>${button('copyPlay','copy','Copy play link')}</span></label></div></div>`
 
 const world = new World(get('canvas'))
+const hudLayer=mountHud(get('view'),{
+  onPick(id){
+    if(playing)return
+    hudFocus=id
+    if(selection.length||selected>=0){selection=[];selected=-1;anchor=-1}
+    showSelection()
+  },
+  onBegin(){if(!playing)checkpoint()},
+  onEnd(){if(!playing)markHud()},
+})
+function markHud(){
+  stable=snapshot()
+  get('dirty').textContent=JSON.stringify(doc)===saved?'':' •'
+  get<HTMLButtonElement>('undo').disabled=!past.length
+  get<HTMLButtonElement>('redo').disabled=!future.length
+  syncHud()
+}
+function syncHud(){
+  hudLayer.sync(playing?world.widgets:doc.hud,!playing)
+  hudLayer.values(name=>playing?world.vars.get(name):doc.variables?.find(item=>item.name===name)?.value)
+}
 const {renderer,camera,scene,objects} = world
 renderer.info.autoReset = false
 const canvas = renderer.domElement
@@ -107,6 +132,11 @@ function validExtras(entry:Actor){
   if(entry.kind!=='Emitter'&&(entry.emitRate!==undefined||entry.emitLife!==undefined||entry.emitSize!==undefined||entry.emitVelocity!==undefined))return false
   const idOk=(value:unknown)=>value===undefined||typeof value==='string'&&/^[\w-]{1,40}$/.test(value)
   if(!idOk(entry.id)||!idOk(entry.parent))return false
+  if(entry.kind!=='Enemy'&&(entry.sight!==undefined||entry.speed!==undefined||entry.catchRadius!==undefined||entry.patrol!==undefined))return false
+  if(entry.sight!==undefined&&!ranged(entry.sight,.5,80))return false
+  if(entry.speed!==undefined&&!ranged(entry.speed,0,20))return false
+  if(entry.catchRadius!==undefined&&!ranged(entry.catchRadius,.2,20))return false
+  if(entry.patrol!==undefined&&!(Array.isArray(entry.patrol)&&entry.patrol.length<=24&&entry.patrol.every(id=>typeof id==='string'&&/^[\w-]{1,40}$/.test(id))))return false
   return true
 }
 const validActor=(entry:Actor)=>entry&&kinds.includes(entry.kind)&&typeof entry.name==='string'&&entry.name.length<=100&&typeof entry.visible==='boolean'&&typeof entry.color==='string'&&hex.test(entry.color)&&[entry.position,entry.rotation,entry.scale].every(values=>Array.isArray(values)&&values.length===3&&values.every(value=>Number.isFinite(value)&&Math.abs(value)<=10000))&&(entry.behaviors===undefined||Array.isArray(entry.behaviors)&&entry.behaviors.every(tag=>behaviors.includes(tag)))&&(entry.script===undefined||typeof entry.script==='string'&&entry.script.length<=maxScriptLength)&&validExtras(entry)
@@ -147,8 +177,38 @@ async function decode(raw:string):Promise<Scene>{
       return {position:mark.position.slice(0,3),target:mark.target.slice(0,3)}
     })
   }
-  await prepareModels([...actors,...prefabs?.flatMap(prefab=>prefab.actors)??[]])
-  return {version:2,name:source.name.slice(0,60)||'Untitled',terrain:source.terrain,settings,actors,prefabs,bookmarks}
+  let variables:Scene['variables'], hud:Scene['hud']
+  try{variables=readVariables(source.variables);hud=readHud(source.hud)}catch(error){throw error instanceof Error?error:Error('Invalid scene')}
+  let levelId=source.levelId
+  if(levelId!==undefined&&(typeof levelId!=='string'||!/^[\w-]{1,40}$/.test(levelId)))throw Error('Invalid levels')
+  let levelName=source.levelName
+  if(levelName!==undefined&&(typeof levelName!=='string'||!levelName.trim()||levelName.length>60))throw Error('Invalid levels')
+  levelName=levelName?.trim()
+  let levels:Level[]|undefined
+  if(source.levels!==undefined){
+    if(!Array.isArray(source.levels)||source.levels.length>maxLevels)throw Error('Invalid levels')
+    const ids=new Set<string>(levelId?[levelId]:[])
+    levels=[]
+    for(const raw of source.levels){
+      if(!raw||typeof raw!=='object')throw Error('Invalid levels')
+      const level=raw as Level
+      if(typeof level.id!=='string'||!/^[\w-]{1,40}$/.test(level.id)||ids.has(level.id))throw Error('Invalid levels')
+      if(typeof level.name!=='string'||!level.name.trim()||level.name.length>60)throw Error('Invalid levels')
+      if(!level.settings||typeof level.settings!=='object'||!Array.isArray(level.actors)||level.actors.length>500||!level.actors.every(validActor))throw Error('Invalid levels')
+      if(level.terrain!==undefined&&!validTerrain(level.terrain))throw Error('Invalid levels')
+      if(level.actors.some(entry=>entry.body!==undefined&&!validBody(entry.body)))throw Error('Invalid levels')
+      if(level.actors.some(entry=>!validBlueprint(entry.blueprint,spawnable)))throw Error('Invalid levels')
+      const nested=level.actors.map(entry=>({...entry,behaviors:entry.behaviors??[]}))
+      ensureActors(nested)
+      let levelVars:Scene['variables'], levelHud:Scene['hud']
+      try{levelVars=readVariables(level.variables);levelHud=readHud(level.hud)}catch{throw Error('Invalid levels')}
+      ids.add(level.id)
+      levels.push({id:level.id,name:level.name.trim().slice(0,60),settings:normalizeSettings({...defaultSettings(),...level.settings}),actors:nested,terrain:level.terrain,variables:levelVars,hud:levelHud})
+    }
+    if(!levels.length)levels=undefined
+  }
+  await prepareModels([...actors,...prefabs?.flatMap(prefab=>prefab.actors)??[],...levels?.flatMap(level=>level.actors)??[]])
+  return {version:2,name:source.name.slice(0,60)||'Untitled',terrain:source.terrain,settings,actors,prefabs,bookmarks,variables,hud,levelId,levelName,levels}
 }
 async function pack(text:string){
   const bytes=new Uint8Array(await new Response(new Blob([text]).stream().pipeThrough(new CompressionStream('deflate-raw'))).arrayBuffer())
@@ -172,7 +232,7 @@ async function unpack(code:string){
 const params=new URLSearchParams(location.hash.slice(1)||location.search.slice(1))
 window.addEventListener('hashchange',()=>location.reload())
 const embed=params.has('play')
-let doc:Scene=beacon(), selected=-1, selection:number[]=[], anchor=-1, playing=false, saved='', mode:'select'|'translate'|'rotate'|'scale'='translate', snapping=false, gizmoSpace:'world'|'local'='world', displayTime=doc.settings.time
+let doc:Scene=beacon(), selected=-1, selection:number[]=[], anchor=-1, playing=false, saved='', mode:'select'|'translate'|'rotate'|'scale'='translate', snapping=false, gizmoSpace:'world'|'local'='world', displayTime=doc.settings.time, hudFocus=''
 let frameOnRebuild=params.has('template')&&!params.get('scene')
 if(params.get('template')&&templates[params.get('template')!])doc=templates[params.get('template')!]()
 displayTime=doc.settings.time
@@ -188,6 +248,7 @@ let preparing=false
 function pruneModels(){
   const keep=new Set<string>()
   for(const entry of doc.actors)if(entry.asset)keep.add(entry.asset)
+  for(const level of doc.levels??[])for(const entry of level.actors)if(entry.asset)keep.add(entry.asset)
   for(const prefab of doc.prefabs??[])for(const entry of prefab.actors)if(entry.asset)keep.add(entry.asset)
   for(const state of [...past,...future])for(const asset of state.assets)keep.add(asset)
   releaseModelsExcept(keep)
@@ -361,6 +422,18 @@ function worldPanel(){
   }
   const shadows=get<HTMLSelectElement>('shadowQuality');shadows.value=String(settings.shadows)
   shadows.onchange=()=>{checkpoint();settings.shadows=+shadows.value;rebuild()}
+  mountProjectPanel(fields,{
+    scene:()=>doc,
+    hudFocus:()=>hudFocus,
+    transact(change){checkpoint();change();rebuild()},
+    status:text=>{get('status').textContent=text},
+    refresh,
+    addLevel,
+    openLevel,
+    deleteLevel,
+    selectWidget(id){hudFocus=id},
+    icon,
+  })
 }
 function blueprintLabel(entry:Actor){
   const count=entry.blueprint?.nodes.length??0
@@ -385,6 +458,8 @@ function mountBlueprint(entry:Actor,fields:HTMLElement){
       title:entry.name,
       graph,
       spawnKinds:spawnable,
+      names:(doc.variables??[]).map(item=>item.name),
+      levels:levelCatalog(doc).map(item=>item.name),
       origin:[entry.position[0],entry.position[1],entry.position[2]],
       onCommit(){
         if(graph.nodes.length)entry.blueprint=graph
@@ -573,7 +648,7 @@ function fillSingle(){
       input.onchange=()=>{checkpoint();if(Number.isFinite(input.valueAsNumber))velocity[index]=Math.min(40,Math.max(-40,input.valueAsNumber));rebuild()}
     }
   }
-  if(!['Spawn','PlayerStart','Emitter','Coin','Directional','Point','Spot'].includes(entry.kind)&&!tags.includes('Collectible')&&!tags.includes('Hazard')){
+  if(!['Spawn','PlayerStart','Emitter','Coin','Directional','Point','Spot','Enemy','Waypoint'].includes(entry.kind)&&!tags.includes('Collectible')&&!tags.includes('Hazard')){
     const body=entry.body??defaultBody
     const dynamic=body.mode==='dynamic'
     fields.insertAdjacentHTML('beforeend',`<h3>Physics</h3><label class="prop">Body <select id="bodyMode"><option value="static">Static</option><option value="dynamic">Dynamic</option><option value="none">No collision</option></select></label>${dynamic?range('mass','Mass (kg)',.1,100,.1):''}${body.mode!=='none'?range('friction','Friction',0,1,.01)+range('bounce','Bounce',0,1,.01):''}${dynamic?'<p class="note">Gravity drives this actor instead of Spin or Bob. Play and Simulate both step the physics world. In first person, click a dynamic body to shove it.</p>':''}`)
@@ -625,6 +700,7 @@ function fillSingle(){
   parentNote.textContent=parentActor?'Drag in the outliner to reparent. These numbers are local to the parent.':'Drag this actor onto another row to parent it. Children inherit that transform.'
   const parentHeading=[...fields.querySelectorAll('h3')].find(heading=>heading.textContent?.includes('Appearance'))
   parentHeading?.before(parentRow,parentNote)
+  mountEnemyPanel(fields,doc,selected,{transact(change){checkpoint();change();rebuild()},icon})
   mountAudio(entry,fields)
   mountBlueprint(entry,fields)
   const block=document.createElement('div')
@@ -638,7 +714,7 @@ function fillSingle(){
   area.placeholder='function onStart() {\n}\n\nfunction onUpdate(dt) {\n  rotation.y += dt\n}'
   area.value=entry.script??''
   const note=document.createElement('p')
-  const help='Runs in Play beside this actor\'s blueprint. onStart() once, onUpdate(dt) each frame. position, rotation (radians), scale, keys.down("w"), time (seconds).'
+  const help='Runs in Play beside this actor\'s blueprint. onStart() once, onUpdate(dt) each frame. position, rotation (radians), scale, keys.down("w"), time (seconds). vars.get("Score") and vars.set("Score", 1) use this level\'s variables.'
   const showNote=()=>{
     const problem=scriptError(area.value)
     if(problem)note.dataset.error='true'
@@ -783,6 +859,7 @@ function rebuild(){
   get<HTMLButtonElement>('redo').disabled=!future.length
   stable=snapshot()
   if(!preparing)pruneModels()
+  syncHud()
   drawContent()
   if(frameOnRebuild&&!playing){frameOnRebuild=false;frameActors()}
 }
@@ -835,6 +912,7 @@ function cloneContained(indices:number[]){
       delete copy.parent
       if(tops.includes(index))writeLocal(copy,worldMatrix(doc.actors,index))
     }
+    if(copy.patrol)copy.patrol=copy.patrol.map(id=>idMap.get(id)??id)
     return copy
   })
 }
@@ -1366,7 +1444,8 @@ function cards(){
 const keys=new Set<string>()
 let yaw=0,pitch=0,oldGrid=false,started=0,finished=0,banner=0
 const showBanner=(html:string,ms=2200)=>{const element=get('banner');element.innerHTML=html;element.hidden=false;refresh();clearTimeout(banner);if(ms)banner=window.setTimeout(()=>element.hidden=true,ms)}
-function canShoot(){return world.pawnKind==='first'&&doc.actors.some(entry=>entry.visible&&((entry.behaviors??[]).includes('Target')||entry.body?.mode==='dynamic'))}
+function playActors(){return playing&&runtimeLevel?runtimeLevel.actors:doc.actors}
+function canShoot(){return world.pawnKind==='first'&&playActors().some(entry=>entry.visible&&((entry.behaviors??[]).includes('Target')||entry.body?.mode==='dynamic'))}
 function playHint(){
   const person=world.pawnKind==='third'?'Third person':'First person'
   return `${person} · WASD move · Space jump · Shift run · Mouse look${canShoot()?' · Click to shoot':''} · R restart · Esc stop`
@@ -1378,46 +1457,135 @@ function refreshEmbedHint(){
   const query=params.has('scene')?`scene=${params.get('scene')}`:`template=${params.get('template')??''}`
   get('hint').innerHTML=`${anchor.pawn==='third'?'Third person':'First person'} · WASD · Space · Mouse${shoot?' · Click shoots':''} · R restart · <a href="${location.pathname}#${query}" target="_top">Open in Strata editor ↗</a>`
 }
-function resetPlayer(){yaw=world.placePlayer(doc.actors);pitch=0;world.present(yaw,pitch)}
+function resetPlayer(){yaw=world.placePlayer(playActors());pitch=0;world.present(yaw,pitch)}
 function score(){get('score').textContent=`${world.collected} / ${world.total}`}
 world.onEvent=event=>{
   score()
   if(event==='collect')get('hud').classList.add('pulse'),setTimeout(()=>get('hud').classList.remove('pulse'),250)
-  if(event==='respawn'){yaw=playerAnchor(doc.actors).yaw;pitch=0}
+  if(event==='respawn'){yaw=playerAnchor(playActors()).yaw;pitch=0}
   if(event==='finish'){finished=performance.now();showBanner(`${icon('trophy')}<div><b>Level complete</b><span>${((finished-started)/1000).toFixed(2)}s · press R to run it again</span></div>`,0)}
 }
-async function resetSimulation(announce=false){
+let playBook:Level[]=[]
+let runtimeLevel:Level|null=null
+let booting=false
+function snapshotOpen():Level{
+  return cloneLevel({id:openLevelId(doc),name:openLevelName(doc),settings:doc.settings,actors:doc.actors,terrain:doc.terrain,variables:doc.variables,hud:doc.hud})
+}
+function applyOpen(level:Level){
+  const fresh=cloneLevel(level)
+  doc.levelId=fresh.id
+  doc.levelName=fresh.name
+  doc.settings=fresh.settings
+  doc.actors=fresh.actors
+  if(fresh.terrain)doc.terrain=fresh.terrain
+  else delete doc.terrain
+  if(fresh.variables)doc.variables=fresh.variables
+  else delete doc.variables
+  if(fresh.hud)doc.hud=fresh.hud
+  else delete doc.hud
+  displayTime=doc.settings.time
+  selected=-1
+  selection=[]
+  anchor=-1
+  hudFocus=''
+}
+function levelNameFree(base:string){
+  const names=new Set(levelCatalog(doc).map(level=>level.name))
+  const trimmed=base.slice(0,60)
+  if(!names.has(trimmed))return trimmed
+  for(let index=2;index<100;index++){
+    const name=`${base} ${index}`.slice(0,60)
+    if(!names.has(name))return name
+  }
+  return `${base}`.slice(0,60)
+}
+function addLevel(mode:'empty'|'copy'){
+  if(playing||levelCatalog(doc).length>=maxLevels){get('status').textContent=playing?'Stop play before editing levels':`Level limit: ${maxLevels}`;return}
+  checkpoint()
+  const current=snapshotOpen()
+  const next=mode==='copy'?cloneLevel(current):cloneLevel({id:'level',name:'Level',settings:defaultSettings(),actors:[{...actor('PlayerStart',0,4,1),name:'Player Start',pawn:'first'}]})
+  next.id=makeId(usedLevelIds(doc))
+  next.name=levelNameFree(mode==='copy'?`${current.name} copy`:'Level')
+  doc.levels=[...(doc.levels??[]).filter(level=>level.id!==current.id),current]
+  applyOpen(next)
+  rebuild()
+  get('status').textContent=`Opened ${next.name}`
+}
+function openLevel(id:string){
+  if(playing||id===openLevelId(doc))return
+  const target=doc.levels?.find(level=>level.id===id)
+  if(!target)return
+  checkpoint()
+  const current=snapshotOpen()
+  doc.levels=[...(doc.levels??[]).filter(level=>level.id!==id),current]
+  applyOpen(target)
+  rebuild()
+  get('status').textContent=`Opened ${openLevelName(doc)}`
+}
+function deleteLevel(id:string){
+  if(playing||levelCatalog(doc).length<2)return
+  checkpoint()
+  if(id===openLevelId(doc)){
+    const bank=doc.levels
+    const fallback=bank?.[0]
+    if(!bank||!fallback)return
+    doc.levels=bank.slice(1)
+    if(!doc.levels.length)delete doc.levels
+    applyOpen(fallback)
+  }else{
+    doc.levels=doc.levels?.filter(level=>level.id!==id)
+    if(!doc.levels?.length)delete doc.levels
+  }
+  rebuild()
+  get('status').textContent='Deleted level'
+}
+async function bootLevel(level:Level,announce=false){
   const generation=++simGeneration
   elapsed=accumulator=0
   started=0
-  world.load(doc.actors,true,spectator)
-  get('hud').hidden=spectator||!world.total
-  if(announce&&!spectator&&world.total){
-    const targets=doc.actors.some(entry=>entry.visible&&entry.behaviors?.includes('Target'))
-    showBanner(`${icon('coins')}<div><b>Clear all ${world.total}</b><span>${targets?'Click targets. ':''}Click the view to capture the mouse</span></div>`)
-  }
-  if(!spectator)resetPlayer()
-  syncCrosshair()
-  get('status').textContent='Loading physics…'
+  runtimeLevel=level
+  booting=true
   try{
-    const simulation=await world.createSimulation(!spectator)
-    if(generation!==simGeneration||!playing){simulation.dispose();return}
-    world.simulation?.dispose()
-    world.simulation=simulation
+    try{await prepareModels(level.actors)}catch{if(generation===simGeneration)get('status').textContent='A model in this level failed to load'}
+    if(generation!==simGeneration||!playing)return
+    world.useBook(playBook,level.id)
+    world.setTerrain(level.terrain)
+    world.apply(level.settings)
+    displayTime=level.settings.time
+    world.load(level.actors,true,spectator)
+    world.mountAi()
+    get('hud').hidden=spectator||!world.total
+    if(announce&&!spectator&&world.total){
+      const targets=level.actors.some(entry=>entry.visible&&entry.behaviors?.includes('Target'))
+      showBanner(`${icon('coins')}<div><b>Clear all ${world.total}</b><span>${targets?'Click targets. ':''}Click the view to capture the mouse</span></div>`)
+    }
     if(!spectator)resetPlayer()
     syncCrosshair()
-    const errors=world.startScripts(keys,!spectator)
-    if(generation!==simGeneration||!playing)return
-    if(!spectator&&!embed)get('hint').textContent=playHint()
-    if(embed)refreshEmbedHint()
-    if(errors.length)get('status').textContent=errors[0]
-    else get('status').textContent=spectator?'Simulating':'Playing'
-    started=performance.now();finished=0;score()
-  }catch{
-    if(generation!==simGeneration)return
-    get('status').textContent='Physics failed to load. Reload to play.'
-    setPlaying(false)
-  }
+    get('status').textContent='Loading physics…'
+    try{
+      const simulation=await world.createSimulation(!spectator)
+      if(generation!==simGeneration||!playing){simulation.dispose();return}
+      world.simulation?.dispose()
+      world.simulation=simulation
+      if(!spectator)resetPlayer()
+      syncCrosshair()
+      const errors=world.startScripts(keys,!spectator)
+      if(generation!==simGeneration||!playing)return
+      if(!spectator&&!embed)get('hint').textContent=playHint()
+      if(embed)refreshEmbedHint()
+      if(errors.length)get('status').textContent=errors[0]
+      else get('status').textContent=spectator?'Simulating':`Playing ${level.name}`
+      started=performance.now();finished=0;score();syncHud()
+    }catch{
+      if(generation!==simGeneration)return
+      get('status').textContent='Physics failed to load. Reload to play.'
+      setPlaying(false)
+    }
+  }finally{if(generation===simGeneration)booting=false}
+}
+async function resetSimulation(announce=false){
+  const level=runtimeLevel??playBook.find(item=>item.id===openLevelId(doc))??playBook[0]
+  if(level)await bootLevel(level,announce)
 }
 function pause(value:boolean){
   paused=value;get('pause').textContent=paused?'Resume':'Pause';get<HTMLButtonElement>('step').disabled=!paused
@@ -1426,7 +1594,7 @@ function setPlaying(next:boolean,simulate=false){
   if(gizmo.dragging||next===playing||preparing)return
   if(blueprintOpen())closeBlueprint()
   if(brush.active)sculpt(false)
-  if(!next)simGeneration++
+  if(!next){simGeneration++;booting=false}
   spectator=next&&simulate;pause(false);get('transport').hidden=!spectator
   playing=next;document.body.classList.toggle('playing',playing);keys.clear();orbit.enabled=!playing||spectator
   get('play').innerHTML=playing?`${icon('square')}Stop`:`${icon('play')}Play`
@@ -1438,8 +1606,14 @@ function setPlaying(next:boolean,simulate=false){
     releasePivot();orbit.saveState();gizmo.detach();world.outline.selectedObjects=[];oldGrid=grid.visible;grid.visible=false
     if(spectator)get('hint').textContent='Simulation · Orbit to inspect · R restart · Esc discard'
     else{camera.fov=70;camera.updateProjectionMatrix()}
+    playBook=projectLevels(doc)
+    runtimeLevel=playBook.find(item=>item.id===openLevelId(doc))??playBook[0]??null
+    if(runtimeLevel)world.useBook(playBook,runtimeLevel.id)
+    syncHud()
     void resetSimulation(true)
   }else{
+    playBook=[]
+    runtimeLevel=null
     clearPrint()
     if(document.pointerLockElement)document.exitPointerLock()
     camera.fov=48;camera.updateProjectionMatrix();grid.visible=oldGrid;orbit.reset();rebuild();syncCrosshair()
@@ -1454,10 +1628,13 @@ get('step').onclick=()=>{if(spectator&&paused)tick()}
 get('bake').onclick=()=>{
   if(!spectator)return
   const bodies=world.live.filter(actor=>world.simulation?.bodies.get(actor)?.isDynamic()&&actor.object.position.y> -10)
-  if(bodies.length){
+  if(bodies.length&&runtimeLevel&&runtimeLevel.id===openLevelId(doc)){
     checkpoint()
+    const byId=new Map(doc.actors.flatMap(entry=>entry.id?[[entry.id,entry] as const]:[]))
     for(const {entry,object} of bodies){
-      entry.position=object.position.toArray();entry.rotation=[object.rotation.x,object.rotation.y,object.rotation.z]
+      const target=entry.id?byId.get(entry.id):undefined
+      if(!target)continue
+      target.position=object.position.toArray();target.rotation=[object.rotation.x,object.rotation.y,object.rotation.z]
     }
   }
   setPlaying(false);get('status').textContent=`Kept ${bodies.length} simulated transforms`
@@ -1630,7 +1807,7 @@ void prepareScene(async()=>{
 let last=performance.now(),sample=last,frames=0,slow=0
 const forward=new THREE.Vector3(),up=new THREE.Vector3(0,1,0)
 function tick(){
-  if(!world.simulation)return
+  if(booting||!world.simulation)return
   elapsed+=1/60
   const speed=keys.has('shift')?1.7:1
   forward.set(+(keys.has('d')||keys.has('arrowright'))-+(keys.has('a')||keys.has('arrowleft')),0,+(keys.has('s')||keys.has('arrowdown'))-+(keys.has('w')||keys.has('arrowup'))).normalize().multiplyScalar(5.2*speed/60)
@@ -1638,14 +1815,20 @@ function tick(){
   const problem=world.runScripts(elapsed,1/60)
   if(problem)get('status').textContent=problem
   world.step(forward.applyAxisAngle(up,yaw),keys.has(' '),spectator)
+  world.tickAi(1/60,spectator?null:{x:world.eye.x,y:world.eye.y-.9,z:world.eye.z})
+  world.pulseCaught(1/60)
+  hudLayer.values(name=>world.vars.get(name))
+  return world.pullLevel()
 }
 renderer.setAnimationLoop(now=>{
   const seconds=paused?0:THREE.MathUtils.clamp((now-last)/1000,0,.1)
   if(brush.drawing)brush.paint(seconds)
-  if(doc.settings.cycle&&seconds>0&&!(document.activeElement instanceof HTMLInputElement&&document.activeElement.id==='time')){
+  const sky=playing&&runtimeLevel?runtimeLevel.settings:doc.settings
+  if(sky.cycle&&seconds>0&&!(document.activeElement instanceof HTMLInputElement&&document.activeElement.id==='time')){
     displayTime=(displayTime+seconds*.25)%24
-    doc.settings.time=displayTime
-    world.apply({...doc.settings,time:displayTime})
+    sky.time=displayTime
+    if(!playing||(runtimeLevel&&openLevelId(doc)===runtimeLevel.id))doc.settings.time=displayTime
+    world.apply({...sky,time:displayTime})
     if(!playing&&selected<0){
       const input=document.getElementById('time') as HTMLInputElement|null
       const out=document.getElementById('timeOut')
@@ -1659,7 +1842,9 @@ renderer.setAnimationLoop(now=>{
   }
   if(playing){
     accumulator+=seconds
-    while(accumulator>=1/60){tick();accumulator-=1/60}
+    let next:Level|undefined
+    while(accumulator>=1/60&&!next){next=tick();accumulator-=1/60}
+    if(next)void bootLevel(next)
     if(spectator)orbit.update()
     else world.present(yaw,pitch)
     if(world.total&&started&&!finished)get('clock').textContent=((now-started)/1000).toFixed(1)+'s'

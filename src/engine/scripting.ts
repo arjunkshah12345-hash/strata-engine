@@ -2,6 +2,11 @@ export const maxScriptLength = 8000
 
 export type Vec3 = { x: number, y: number, z: number }
 export type ScriptKeys = { down(key: string): boolean }
+export type ScriptVars = {
+  get(name: string): number | boolean | string | undefined
+  set(name: string, value: unknown): boolean
+  has(name: string): boolean
+}
 export type ScriptHost = { name: string, script?: string, position: Vec3, rotation: Vec3, scale: Vec3, active?: () => boolean }
 export type ScriptSession = { errors: string[], update(dt: number): void }
 
@@ -27,7 +32,7 @@ function keysFor(pressed: ReadonlySet<string>): ScriptKeys {
   })
 }
 
-function instantiate(source: string, api: { position: Vec3, rotation: Vec3, scale: Vec3, keys: ScriptKeys, readonly time: number }) {
+function instantiate(source: string, api: { position: Vec3, rotation: Vec3, scale: Vec3, keys: ScriptKeys, vars: ScriptVars, readonly time: number }) {
   if (source.length > maxScriptLength) throw Error(`Script exceeds ${maxScriptLength} characters`)
   const run = new Function(
     'api',
@@ -35,7 +40,7 @@ function instantiate(source: string, api: { position: Vec3, rotation: Vec3, scal
     'eval',
     `const runScript = function() {
        "use strict";
-       const position = api.position, rotation = api.rotation, scale = api.scale, keys = api.keys;
+       const position = api.position, rotation = api.rotation, scale = api.scale, keys = api.keys, vars = api.vars;
        const time = { valueOf(){return api.time}, toString(){return String(api.time)}, [Symbol.toPrimitive](){return api.time} };
        ${source}
        return {
@@ -59,8 +64,32 @@ export function scriptError(source: string) {
   }
 }
 
-export function bindScripts(hosts: ScriptHost[], pressed: ReadonlySet<string>, now: () => number): ScriptSession {
+const emptyVars: ScriptVars = { get() { return undefined }, set() { return false }, has() { return false } }
+
+function scriptVars(store?: ScriptVars): ScriptVars {
+  if (!store) return emptyVars
+  const api = {
+    get: (name: string) => store.get(String(name)),
+    set: (name: string, value: unknown) => store.set(String(name), value),
+    has: (name: string) => store.has(String(name)),
+  }
+  return new Proxy(api, {
+    get(target, prop) {
+      if (prop === 'get' || prop === 'set' || prop === 'has') return target[prop]
+      if (typeof prop !== 'string' || prop === 'then') return undefined
+      return store.get(prop)
+    },
+    set(_target, prop, value) {
+      if (typeof prop !== 'string' || prop === 'get' || prop === 'set' || prop === 'has') return false
+      store.set(prop, value)
+      return true
+    },
+  })
+}
+
+export function bindScripts(hosts: ScriptHost[], pressed: ReadonlySet<string>, now: () => number, vars?: ScriptVars): ScriptSession {
   const keys = keysFor(pressed)
+  const shared = scriptVars(vars)
   const updates: { name: string, update(dt: number): void, active?: () => boolean }[] = []
   const errors: string[] = []
   for (const host of hosts) {
@@ -71,6 +100,7 @@ export function bindScripts(hosts: ScriptHost[], pressed: ReadonlySet<string>, n
       rotation: host.rotation,
       scale: host.scale,
       keys,
+      vars: shared,
       get time() { return now() },
     }
     try {

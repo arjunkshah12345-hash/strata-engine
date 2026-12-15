@@ -1,7 +1,9 @@
 import * as THREE from 'three'
 import { prepareModels } from './models'
 import { primeAudio } from './blueprint/effects'
-import { World, playerAnchor, type Scene } from './runtime'
+import { mountHud } from './hud'
+import { openLevelId, projectLevels } from './levels'
+import { World, playerAnchor, type Level, type Scene } from './runtime'
 
 export async function boot(scene: Scene) {
   const style = document.createElement('style')
@@ -35,11 +37,14 @@ export async function boot(scene: Scene) {
   const crosshair = document.createElement('div')
   crosshair.id = 'crosshair'
   document.body.append(stage, hud, hint, banner, crosshair)
+  const layer = mountHud(stage)
   document.title = scene.name
+  const book = projectLevels(scene)
+  let current: Level = book.find(level => level.id === openLevelId(scene)) ?? book[0]
   try {
-    await prepareModels(scene.actors)
+    await prepareModels(book.flatMap(level => level.actors))
     const world = new World(stage)
-    const armed = () => world.pawnKind === 'first' && scene.actors.some(entry => entry.visible && ((entry.behaviors ?? []).includes('Target') || entry.body?.mode === 'dynamic'))
+    const armed = () => world.pawnKind === 'first' && current.actors.some(entry => entry.visible && ((entry.behaviors ?? []).includes('Target') || entry.body?.mode === 'dynamic'))
     const controls = () => `Click to look · WASD move · Space jump · Shift run${armed() ? ' · Click to shoot' : ''} · R restart`
     if (world.software) world.setQuality(0)
     world.setTerrain(scene.terrain)
@@ -50,19 +55,25 @@ export async function boot(scene: Scene) {
     const up = new THREE.Vector3(0, 1, 0)
     const forward = new THREE.Vector3()
     let yaw = 0, pitch = 0, elapsed = 0, accumulator = 0, finished = 0, started = 0, generation = 0
-    let display = scene.settings.time
+    let display = current.settings.time
     const showScore = () => {
       score.hidden = !world.total
       score.textContent = world.total ? `${world.collected} / ${world.total}` : ''
     }
     const reset = async () => {
       const ticket = ++generation
-      world.load(scene.actors, true, false)
+      world.useBook(book, current.id)
+      world.setTerrain(current.terrain)
+      world.apply(current.settings)
+      display = current.settings.time
+      world.load(current.actors, true, false)
+      world.mountAi()
+      layer.sync(world.widgets, false)
       const simulation = await world.createSimulation(true)
       if (ticket !== generation) { simulation.dispose(); return }
       world.simulation?.dispose()
       world.simulation = simulation
-      yaw = world.placePlayer(scene.actors)
+      yaw = world.placePlayer(current.actors)
       pitch = 0
       world.present(yaw, pitch)
       const errors = world.startScripts(keys)
@@ -78,7 +89,7 @@ export async function boot(scene: Scene) {
     world.onEvent = event => {
       showScore()
       if (event === 'respawn') {
-        yaw = playerAnchor(scene.actors).yaw
+        yaw = playerAnchor(current.actors).yaw
         pitch = 0
       }
       if (event === 'finish') {
@@ -118,12 +129,14 @@ export async function boot(scene: Scene) {
     world.renderer.setAnimationLoop(now => {
       const seconds = THREE.MathUtils.clamp((now - last) / 1000, 0, .1)
       last = now
-      if (scene.settings.cycle) {
+      if (current.settings.cycle) {
         display = (display + seconds * .25) % 24
-        world.apply({ ...scene.settings, time: display })
+        current.settings.time = display
+        world.apply({ ...current.settings, time: display })
       }
       accumulator += seconds
-      while (accumulator >= 1 / 60) {
+      let swap: Level | undefined
+      while (accumulator >= 1 / 60 && !swap) {
         elapsed += 1 / 60
         const speed = keys.has('shift') ? 1.7 : 1
         forward.set(
@@ -135,7 +148,15 @@ export async function boot(scene: Scene) {
         const problem = world.runScripts(elapsed, 1 / 60)
         if (problem) hint.textContent = problem
         world.step(forward.applyAxisAngle(up, yaw), keys.has(' '), false)
+        world.tickAi(1 / 60, { x: world.eye.x, y: world.eye.y - .9, z: world.eye.z })
+        world.pulseCaught(1 / 60)
+        layer.values(name => world.vars.get(name))
+        swap = world.pullLevel()
         accumulator -= 1 / 60
+      }
+      if (swap) {
+        current = swap
+        void reset()
       }
       world.present(yaw, pitch)
       if (started && !finished) clock.textContent = ((now - started) / 1000).toFixed(1) + 's'

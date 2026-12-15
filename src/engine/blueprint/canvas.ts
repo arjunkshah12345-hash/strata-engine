@@ -8,6 +8,8 @@ export type BlueprintEditorOptions = {
   graph: Blueprint
   spawnKinds: readonly string[]
   origin?: readonly [number, number, number]
+  names?: readonly string[]
+  levels?: readonly string[]
   onCommit: () => void
 }
 
@@ -468,7 +470,7 @@ function fieldRow(node: BlueprintNode, field: FieldDef) {
   const input = document.createElement('input')
   input.type = 'text'
   input.maxLength = field.max ?? 32
-  input.placeholder = field.id === 'with' ? 'any' : ''
+  input.placeholder = field.id === 'with' ? 'any' : field.id === 'level' ? 'level name' : field.id === 'name' ? 'variable' : ''
   input.value = String(node.values[field.id] ?? field.default)
   input.onpointerdown = event => event.stopPropagation()
   input.oninput = () => {
@@ -477,6 +479,19 @@ function fieldRow(node: BlueprintNode, field: FieldDef) {
   }
   input.onchange = () => commit()
   label.append(span, input)
+  const hints = field.id === 'name' ? options?.names : field.id === 'level' ? options?.levels : undefined
+  if (hints?.length) {
+    const listId = `bp-hint-${node.id}-${field.id}`
+    input.setAttribute('list', listId)
+    const list = document.createElement('datalist')
+    list.id = listId
+    for (const hint of hints) {
+      const option = document.createElement('option')
+      option.value = hint
+      list.append(option)
+    }
+    label.append(list)
+  }
   return label
 }
 

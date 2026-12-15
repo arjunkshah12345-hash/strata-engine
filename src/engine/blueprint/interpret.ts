@@ -20,6 +20,15 @@ export type BlueprintActor = {
 
 export type SpawnResult = { actor?: BlueprintActor, error?: string }
 
+export type BlueprintVars = {
+  has(name: string): boolean
+  typeOf?(name: string): 'number' | 'bool' | 'string' | undefined
+  number(name: string): number
+  bool(name: string): boolean
+  text(name: string): string
+  set(name: string, value: unknown): boolean
+}
+
 export type BlueprintApi = {
   actors: BlueprintActor[]
   time: () => number
@@ -31,9 +40,12 @@ export type BlueprintApi = {
   print?: (text: string) => void
   sound?: (frequency: number, duration: number) => void
   playClip?: (actor: BlueprintActor) => void
+  variables?: BlueprintVars
+  justCaught?: (actor: BlueprintActor) => boolean
+  loadLevel?: (name: string) => string
 }
 
-export type BlueprintSession = { errors: string[], tick(dt: number): void }
+export type BlueprintSession = { errors: string[], tick(dt: number): void, caught(dt: number): void }
 
 type Value = number | string | boolean
 type Pulse = { dt: number, other: string, memo: Map<string, Value>, stack: string[] }
@@ -97,6 +109,7 @@ export function bindBlueprints(api: BlueprintApi): BlueprintSession {
   const ids = new WeakMap<object, string>()
   const down = new Set<string>()
   const errors: string[] = []
+  const missing = new Set<string>()
   let serial = 1
   let printed = 0
   let sounds = 0
@@ -118,6 +131,30 @@ export function bindBlueprints(api: BlueprintApi): BlueprintSession {
     if (sounds >= 4) return
     sounds++
     ;(api.sound ?? playTone)(frequency, duration)
+  }
+
+  const varName = (node: BlueprintNode) => String(node.values?.name ?? '').trim().slice(0, 32)
+
+  const knownVar = (actor: BlueprintActor, node: BlueprintNode, type: 'number' | 'bool' | 'string') => {
+    const name = varName(node)
+    if (!name) return ''
+    const key = `${actor.entry.name}:${name}`
+    if (!api.variables?.has(name)) {
+      if (!missing.has(key)) {
+        missing.add(key)
+        fail(actor, `unknown variable ${name}`)
+      }
+      return ''
+    }
+    const actual = api.variables.typeOf?.(name)
+    if (actual && actual !== type) {
+      if (!missing.has(key)) {
+        missing.add(key)
+        fail(actor, `${name} is a ${actual}`)
+      }
+      return ''
+    }
+    return name
   }
 
   const literal = (node: BlueprintNode, pin: string): Value => {
@@ -151,6 +188,9 @@ export function bindBlueprints(api: BlueprintApi): BlueprintSession {
       }
       case 'OnTick': value = pin === 'dt' ? pulse.dt : 0; break
       case 'OnCollision': value = pin === 'other' ? pulse.other : ''; break
+      case 'GetNumber': value = api.variables?.number(knownVar(actor, node, 'number')) ?? 0; break
+      case 'GetBool': value = api.variables?.bool(knownVar(actor, node, 'bool')) ?? false; break
+      case 'GetString': value = api.variables?.text(knownVar(actor, node, 'string')) ?? ''; break
       default: value = 0
     }
     pulse.stack.pop()
@@ -191,6 +231,7 @@ export function bindBlueprints(api: BlueprintApi): BlueprintSession {
       case 'OnTick':
       case 'OnKey':
       case 'OnCollision':
+      case 'OnCaught':
         follow('then')
         break
       case 'Move': {
@@ -247,6 +288,27 @@ export function bindBlueprints(api: BlueprintApi): BlueprintSession {
       case 'Branch':
         follow(asBool(read('condition')) ? 'true' : 'false')
         break
+      case 'SetNumber':
+      case 'SetBool':
+      case 'SetString': {
+        const expect = node.type === 'SetBool' ? 'bool' : node.type === 'SetString' ? 'string' : 'number'
+        const name = knownVar(actor, node, expect)
+        if (name && api.variables) {
+          if (node.type === 'SetBool') {
+            const wired = graph.wires.some(wire => wire.to === node.id && wire.toPin === 'value')
+            api.variables.set(name, wired ? asBool(read('value')) : String(node.values?.flag ?? 'false') === 'true')
+          } else if (node.type === 'SetString') api.variables.set(name, asString(read('value')))
+          else api.variables.set(name, asNumber(read('value')))
+        }
+        follow('then')
+        break
+      }
+      case 'LoadLevel': {
+        const error = api.loadLevel?.(String(node.values?.level ?? '').trim())
+        if (error) fail(actor, error)
+        follow('then')
+        break
+      }
       default:
         break
     }
@@ -304,9 +366,18 @@ export function bindBlueprints(api: BlueprintApi): BlueprintSession {
     return names
   }
 
+  const caught = (dt: number) => {
+    if (!api.justCaught) return
+    for (const actor of api.actors) {
+      if (!accept(actor) || !started.has(actor) || actor.destroyed || !api.justCaught(actor)) continue
+      for (const node of nodesOf(actor, 'OnCaught')) fire(actor, node, dt, '')
+    }
+  }
+
   pump()
   return {
     errors,
+    caught,
     tick(dt: number) {
       printed = 0
       sounds = 0

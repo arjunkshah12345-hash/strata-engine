@@ -9,10 +9,12 @@
 ## Features
 
 - **Editor**: outliner with search, visibility, and parent/child hierarchy (drag a row onto another actor; transforms are local and inherited), multi-select (Shift/Ctrl click and box select), group move/rotate/scale, multi-edit in the inspector, copy/paste (Ctrl+C/V), world/local gizmo (X), camera bookmarks (Ctrl+1–9 save, 1–9 recall), move/rotate/scale gizmos (Q / W / E / R), grid snapping, 100-step undo/redo (Ctrl+Z, Ctrl+Y), duplicate (Ctrl+D), frame selection (F), Delete, selection outlines, a prefab browser, and a content browser for saved prefabs plus models, textures, and audio already in the scene.
-- **Play-in-editor**: first-person or third-person movement from a Player Start, mouse look with pointer lock, jumping, gravity, collision, running, and moving platforms. In first person, click to hitscan actors marked Target and to shove dynamic bodies. There is no weapon model, ammo, or AI.
+- **Play-in-editor**: first-person or third-person movement from a Player Start, mouse look with pointer lock, jumping, gravity, collision, running, and moving platforms. In first person, click to hitscan actors marked Target and to shove dynamic bodies. There is no weapon model or ammo.
 - **Behaviors**: tick `Spin`, `Bob`, `Collectible`, `JumpPad`, `Hazard`, or `Target` on any actor. Strata keeps score, times the run, and shows a finish banner when every collectible and target is cleared.
-- **Scripts**: each actor can store a JavaScript snippet with `onStart()` and `onUpdate(dt)`. Edit it in the inspector. Play runs it through `new Function` with the live transform, `keys.down("w")` and `time` in seconds.
-- **Blueprints**: each actor can also store a node graph. Events are On Start, On Tick, On Key Pressed, and On Collision. Actions are Move, Rotate, Set Position, Apply Impulse, Play Sound, Spawn Actor, Destroy, and Print. Math nodes are Add, Multiply, Branch, Compare, Get Time, and Random. The graph is saved in the scene and runs in Play and in standalone HTML, next to the JavaScript script. It is not Unreal's Blueprint virtual machine.
+- **Scripts**: each actor can store a JavaScript snippet with `onStart()` and `onUpdate(dt)`. Edit it in the inspector. Play runs it through `new Function` with the live transform, `keys.down("w")`, `time` in seconds, and `vars.get` / `vars.set` for the level's game variables (`vars.Score` works too).
+- **Game variables and HUD**: each level stores up to 32 number, bool, or string variables. World Settings edits them, and a screen overlay can show text, an image, or a progress bar anchored to a corner and bound to a variable. The overlay is visible in Play and in exported HTML.
+- **Blueprints**: each actor can also store a node graph. Events are On Start, On Tick, On Key Pressed, On Collision, and On Player Caught. Actions are Move, Rotate, Set Position, Apply Impulse, Play Sound, Spawn Actor, Destroy, Print, Set Number, Set Bool, Set String, and Load Level. Math nodes are Add, Multiply, Branch, Compare, Get Time, Random, Get Number, Get Bool, and Get String. The graph is saved in the scene and runs in Play and in standalone HTML, next to the JavaScript script. It is not Unreal's Blueprint virtual machine.
+- **Enemies**: an Enemy patrols Waypoint actors (or a list you pick) and chases the player inside a sight radius. Movement uses a grid A* path around solid obstacles. Reaching the player fires On Player Caught. Waypoints are hidden while playing.
 - **Terrain**: raise, lower, smooth or flatten the island. Each stroke is one undo step, and actors can be placed on the surface.
 - **Physics**: Rapier bodies with static, dynamic and no-collision modes, plus mass, friction and bounce. Simulate with an orbit camera, step one frame, or keep the resulting transforms.
 - **Models**: drop in a self-contained GLB (up to 8 MiB), choose an animation clip and play it in the scene.
@@ -21,7 +23,7 @@
 - **Adaptive quality**: Epic/High/Low presets. Strata detects software GPUs and lowers quality on its own when the frame rate drops.
 - **Scenes are links**: the scene is deflated into the URL fragment. Share an editable link or a play-only link (`#play&scene=…`) that works in an iframe. Plain JSON export/import too.
 - **Templates**: Empty, First Person Shooter arena, Third Person platformer, and Physics playground are new projects and each plays. Beacon Island, Sky Course, and Physics Lab remain as samples.
-- **16 prefabs** in the asset browser, including lights, Player Start, and a particle emitter. Imported models are a separate kind and show up in the content browser.
+- **18 prefabs** in the asset browser, including lights, Player Start, Enemy, Waypoint, and a particle emitter. Imported models are a separate kind and show up in the content browser.
 
 ## Run it
 
@@ -80,6 +82,7 @@ Open one from **New project** in the editor, or use a link:
 | `src/engine/editor.ts` | Editor UI, tools, undo, persistence, share links, play mode, script inspector and HTML export |
 | `src/engine/scripting.ts` | Per-actor `onStart` / `onUpdate` sandbox |
 | `src/engine/blueprint/` | Node graph, interpreter, and canvas editor |
+| `src/engine/variables.ts`, `src/engine/hud.ts`, `src/engine/levels.ts`, `src/engine/ai.ts` | Game variables, HUD widgets, multi-level projects, and enemy pathfinding |
 | `src/engine/export-html.ts` | Standalone HTML download |
 | `src/engine/physics.ts` | Rapier simulation, body proxies and player capsule |
 | `src/engine/terrain.ts`, `src/engine/brush.ts` | Sculptable terrain mesh, surface sampling and brush controls |
@@ -113,7 +116,7 @@ It then appears in the asset browser with a rendered thumbnail.
 }
 ```
 
-Version 0.1 files (a bare actor array) still import. An actor may include `"id"` and `"parent"` (another actor id). `position`, `rotation`, and `scale` are then local to that parent, and the child follows it in the editor and in Play. A scene may include `"prefabs"`: reusable actor groups saved from the content browser, and `"bookmarks"`: nine camera slots. An actor may include `"script"`: up to 8000 characters. Define `onStart()` and `onUpdate(dt)`. `position`, `rotation` (radians) and `scale` are the live transform, `keys.down("w")` reads the keyboard, and `time` is seconds since play started. An actor may also include `"blueprint"`: `{ "nodes": [], "wires": [] }` with up to 80 nodes and 120 wires. That graph runs in Play and in an exported HTML file, next to the script. `"behaviors"` may include `Target`. In first person, a click clears it. Collectibles are still picked up by touch. Clearing every collectible and target finishes the level.
+Version 0.1 files (a bare actor array) still import. An actor may include `"id"` and `"parent"` (another actor id). `position`, `rotation`, and `scale` are then local to that parent, and the child follows it in the editor and in Play. A scene may include `"prefabs"`: reusable actor groups saved from the content browser, and `"bookmarks"`: nine camera slots. An actor may include `"script"`: up to 8000 characters. Define `onStart()` and `onUpdate(dt)`. `position`, `rotation` (radians) and `scale` are the live transform, `keys.down("w")` reads the keyboard, `time` is seconds since play started, and `vars` reads and writes the level's game variables. An actor may also include `"blueprint"`: `{ "nodes": [], "wires": [] }` with up to 80 nodes and 120 wires. That graph runs in Play and in an exported HTML file, next to the script. `"behaviors"` may include `Target`. In first person, a click clears it. Collectibles are still picked up by touch. Clearing every collectible and target finishes the level. A scene may include `"variables"` and `"hud"` for the open level, plus `"levelId"`, `"levelName"`, and `"levels"` for the other levels in the project (up to 12). An Enemy actor may include `"sight"`, `"speed"`, `"catchRadius"`, and `"patrol"` (waypoint actor ids). Single-level files omit `"levels"` and stay version 2.
 
 ## Roadmap
 
@@ -121,7 +124,7 @@ Version 0.1 files (a bare actor array) still import. An actor may include `"id"`
 - More than one sculpted island in a scene.
 - Shared editing for two people in one level.
 - A prefab library that survives a scene change. Saved prefabs currently live in the scene file, next to its models, textures, and audio.
-- Weapon attachments, ammo, and AI. The arena template is hitscan targets, not a shooter kit.
+- Weapon attachments and ammo. The arena template is hitscan targets, not a shooter kit. Enemy patrol and chase is a grid path, not a full AI controller.
 
 ## Deploy
 

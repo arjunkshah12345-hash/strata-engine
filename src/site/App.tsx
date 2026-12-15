@@ -116,7 +116,7 @@ function Hero() {
   )
 }
 
-const tickerItems = ['Physical sky', 'Blueprints', 'Project templates', 'Content browser', 'HTML export', 'Third person', 'Hitscan targets', 'Play-in-editor', 'Jump pads', 'Collectibles', 'Undo / redo', 'Share links', 'Adaptive quality', 'MIT']
+const tickerItems = ['Physical sky', 'Blueprints', 'Game variables', 'HUD widgets', 'Enemy patrol', 'Project templates', 'Content browser', 'HTML export', 'Third person', 'Hitscan targets', 'Play-in-editor', 'Jump pads', 'Collectibles', 'Undo / redo', 'Share links', 'Adaptive quality', 'MIT']
 
 const features = [
   { icon: Gauge, title: 'Rigid-body simulation', body: 'Roll a ball down a ramp into a stack of crates. Set mass, friction and bounce, then pause, step one frame or keep the resulting transforms.', glow: 'top-right' as const },
@@ -125,8 +125,8 @@ const features = [
   { icon: Boxes, title: 'A real editor', body: 'Outliner with parenting, multi-select, group gizmos, copy and paste, saved prefabs, camera bookmarks, grid snapping, 100-step undo, duplicate, and frame selection.', glow: 'top-right' as const },
   { icon: Play, title: 'Play-in-editor', body: 'Press P and you are in the level. A Player Start chooses first or third person. Mouse look, jumping, gravity, collision, and moving platforms are included. Press Esc and you are back where you were.', glow: 'top-right' as const },
   { icon: Puzzle, title: 'Behaviors, not boilerplate', body: 'Tick Spin, Bob, Collectible, JumpPad, Hazard, or Target on any actor. Touch picks up collectibles. A click in first person clears targets. Strata keeps score, times the run, and calls the finish.', glow: 'top-right' as const },
-  { icon: Workflow, title: 'Blueprint graphs', body: 'Each actor can store a node graph: On Start, On Tick, On Key, and On Collision, then Move, Rotate, Set Position, Apply Impulse, Play Sound, Spawn, Destroy, or Print, plus a little math. It is saved in the scene and runs in Play and in exported HTML, beside the JavaScript snippet. It is not Unreal’s Blueprint VM.', glow: 'top-right' as const },
-  { icon: Crosshair, title: 'Four projects that play', body: 'Empty, a first-person arena with six click-to-clear targets, a third-person platformer, and a physics playground. The arena and playground also include a small blueprint. There is no weapon model, ammo, or AI.', glow: 'top-right' as const },
+  { icon: Workflow, title: 'Blueprint graphs', body: 'Each actor can store a node graph: On Start, On Tick, On Key, On Collision, and On Player Caught, then Move, Rotate, Set Position, Apply Impulse, Play Sound, Spawn, Destroy, Print, set a variable, or load a level, plus a little math. It is saved in the scene and runs in Play and in exported HTML, beside the JavaScript snippet. It is not Unreal’s Blueprint VM.', glow: 'top-right' as const },
+  { icon: Crosshair, title: 'Four projects that play', body: 'Empty, a first-person arena with six click-to-clear targets, a third-person platformer, and a physics playground. The arena and playground also include a small blueprint. There is no weapon model or ammo. Add an Enemy from the asset browser when you want patrol and chase.', glow: 'top-right' as const },
   { icon: FileCode, title: 'One HTML file', body: 'Export HTML inlines the runtime and the scene. The file plays with no server and no editor. Models and audio are embedded, so it can be large. It is not a desktop or console build. Share links still stop at 750,000 compressed bytes.', glow: 'top-right' as const },
   { icon: Sun, title: 'Light that moves', body: 'A physical sky with a sun you drag through the day, stars at night, fog, ACES tone mapping, soft shadows, animated water and bloom on anything emissive.', glow: 'top-right' as const },
   { icon: Link2, title: 'Scenes are links', body: 'The whole scene is compressed into the URL. Share an editable copy or a play-only link you can drop in an iframe. Nothing is uploaded anywhere.', glow: 'top-right' as const },
@@ -156,14 +156,14 @@ function Features() {
 
 const stats = [
   { to: 0, label: 'bytes to install', suffix: '' },
-  { to: 16, label: 'prefabs in the asset browser', suffix: '' },
+  { to: 18, label: 'prefabs in the asset browser', suffix: '' },
   { to: 6, label: 'gameplay behaviors', suffix: '' },
   { to: 60, label: 'physics steps per simulated second', suffix: '' },
 ]
 
 const projects = [
   { href: `${editor}#template=empty`, title: 'Empty', body: 'A Player Start on the island. Press Play and walk.', icon: Box },
-  { href: `${editor}#template=arena`, title: 'First Person Shooter arena', body: 'Six targets. Click to hitscan them. One spins from a blueprint. No weapon, ammo, or AI.', icon: Crosshair },
+  { href: `${editor}#template=arena`, title: 'First Person Shooter arena', body: 'Six targets. Click to hitscan them. One spins from a blueprint. No weapon or ammo.', icon: Crosshair },
   { href: `${editor}#template=platformer`, title: 'Third Person platformer', body: 'A third-person pawn, platforms, coins, a jump pad, and a hazard.', icon: PersonStanding },
   { href: `${editor}#template=playground`, title: 'Physics playground', body: 'Dynamic crates and spheres. Push them, or click to shove them. One sphere launches from an On Start blueprint.', icon: Gauge },
 ]
@@ -212,7 +212,7 @@ const rows: [string, string | boolean, string | boolean][] = [
   ['Time to first scene', 'Seconds', 'Minutes to hours'],
   ['Share a level', 'Copy a link', 'Package and upload a build'],
   ['Embed a playable level in a web page', true, false],
-  ['Blueprint graphs on actors', 'Events, actions, and math. Runs in Play and in exported HTML', 'Full Blueprint virtual machine'],
+  ['Blueprint graphs on actors', 'Events, variables, level loads, and math. Runs in Play and in exported HTML', 'Full Blueprint virtual machine'],
   ['Standalone export', 'One HTML file with the runtime inlined', 'Cooked game build'],
   ['Read the whole engine source in one sitting', true, false],
   ['Nanite, Lumen, MetaHumans, AAA scale', false, true],

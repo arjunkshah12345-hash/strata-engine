@@ -2,9 +2,10 @@ export const blueprintNodeLimit = 80
 export const blueprintWireLimit = 120
 
 export const nodeTypes = [
-  'OnStart', 'OnTick', 'OnKey', 'OnCollision',
+  'OnStart', 'OnTick', 'OnKey', 'OnCollision', 'OnCaught',
   'Move', 'Rotate', 'SetPosition', 'ApplyImpulse', 'PlaySound', 'SpawnActor', 'Destroy', 'Print',
-  'Add', 'Multiply', 'Branch', 'Compare', 'GetTime', 'Random',
+  'SetNumber', 'SetBool', 'SetString', 'LoadLevel',
+  'Add', 'Multiply', 'Branch', 'Compare', 'GetTime', 'Random', 'GetNumber', 'GetBool', 'GetString',
 ] as const
 
 export type NodeType = typeof nodeTypes[number]
@@ -78,6 +79,7 @@ export const catalog: NodeSpec[] = [
     pins: [execOut(), output('other', 'Other', 'string')],
     fields: [{ id: 'with', label: 'With', kind: 'text', default: '', max: 32 }],
   },
+  { type: 'OnCaught', title: 'On Player Caught', category: 'event', blurb: 'Fires once when this enemy reaches the player', pins: [execOut()] },
   {
     type: 'Move', title: 'Move', category: 'action', blurb: 'Adds meters. Multiply dt for meters per second',
     pins: [execIn(), execOut(), input('x', 'X', 'number', 0), input('y', 'Y', 'number', 0), input('z', 'Z', 'number', 0)],
@@ -109,6 +111,29 @@ export const catalog: NodeSpec[] = [
     type: 'Print', title: 'Print', category: 'action', blurb: 'Shows a line on screen',
     pins: [execIn(), execOut(), input('text', 'Text', 'string', 'Hello'), input('value', 'Value', 'number', 0)],
   },
+  {
+    type: 'SetNumber', title: 'Set Number', category: 'action', blurb: 'Writes a number scene variable',
+    pins: [execIn(), execOut(), input('value', 'Value', 'number', 0)],
+    fields: [{ id: 'name', label: 'Name', kind: 'text', default: '', max: 32 }],
+  },
+  {
+    type: 'SetBool', title: 'Set Bool', category: 'action', blurb: 'Writes a bool scene variable. A wire overrides the switch',
+    pins: [execIn(), execOut(), input('value', 'Value', 'bool')],
+    fields: [
+      { id: 'name', label: 'Name', kind: 'text', default: '', max: 32 },
+      { id: 'flag', label: 'Value', kind: 'select', default: 'false', options: [{ value: 'true', label: 'True' }, { value: 'false', label: 'False' }] },
+    ],
+  },
+  {
+    type: 'SetString', title: 'Set String', category: 'action', blurb: 'Writes a string scene variable',
+    pins: [execIn(), execOut(), input('value', 'Value', 'string', '')],
+    fields: [{ id: 'name', label: 'Name', kind: 'text', default: '', max: 32 }],
+  },
+  {
+    type: 'LoadLevel', title: 'Load Level', category: 'action', blurb: 'Switches to another level in this project by name',
+    pins: [execIn(), execOut()],
+    fields: [{ id: 'level', label: 'Level', kind: 'text', default: '', max: 60 }],
+  },
   { type: 'Add', title: 'Add', category: 'math', blurb: 'A + B', pins: [input('a', 'A', 'number', 0), input('b', 'B', 'number', 0), output('result', 'Result', 'number')] },
   { type: 'Multiply', title: 'Multiply', category: 'math', blurb: 'A × B', pins: [input('a', 'A', 'number', 0), input('b', 'B', 'number', 1), output('result', 'Result', 'number')] },
   {
@@ -124,6 +149,21 @@ export const catalog: NodeSpec[] = [
   {
     type: 'Random', title: 'Random', category: 'math', blurb: 'Random number from Min to Max',
     pins: [input('min', 'Min', 'number', 0), input('max', 'Max', 'number', 1), output('value', 'Value', 'number')],
+  },
+  {
+    type: 'GetNumber', title: 'Get Number', category: 'math', blurb: 'Reads a number scene variable',
+    pins: [output('value', 'Value', 'number')],
+    fields: [{ id: 'name', label: 'Name', kind: 'text', default: '', max: 32 }],
+  },
+  {
+    type: 'GetBool', title: 'Get Bool', category: 'math', blurb: 'Reads a bool scene variable',
+    pins: [output('value', 'Value', 'bool')],
+    fields: [{ id: 'name', label: 'Name', kind: 'text', default: '', max: 32 }],
+  },
+  {
+    type: 'GetString', title: 'Get String', category: 'math', blurb: 'Reads a string scene variable',
+    pins: [output('value', 'Value', 'string')],
+    fields: [{ id: 'name', label: 'Name', kind: 'text', default: '', max: 32 }],
   },
 ]
 

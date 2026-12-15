@@ -19,9 +19,13 @@ import { createEmitter, tickEmitters } from './particles'
 import { bindScripts, type ScriptSession } from './scripting'
 import { hasBlueprint, type Blueprint } from './blueprint/graph'
 import { bindBlueprints, type BlueprintSession, type SpawnResult } from './blueprint/interpret'
-import { ensureActors, linkObjects } from './hierarchy'
+import { ensureActors, linkObjects, writeWorldPosition } from './hierarchy'
+import { buildSession, isSlab, isWall, tickEnemy, type AiSession, type Box, type Point } from './ai'
+import type { GameVar } from './variables'
+import { VarStore } from './variables'
+import type { HudWidget } from './hud'
 
-export const kinds = ['Tower','Pine','Boulder','Crate','Platform','Sphere','Lamp','Spawn','Coin','Pad','Column','Directional','Point','Spot','Model','PlayerStart','Emitter'] as const
+export const kinds = ['Tower','Pine','Boulder','Crate','Platform','Sphere','Lamp','Spawn','Coin','Pad','Column','Directional','Point','Spot','Model','PlayerStart','Emitter','Enemy','Waypoint'] as const
 export type Kind = typeof kinds[number]
 export type PawnMode = 'first' | 'third'
 export const behaviors = ['Spin','Bob','Collectible','JumpPad','Hazard','Target'] as const
@@ -34,11 +38,12 @@ export const behaviorHelp:Record<Behavior,string> = {
   Hazard:'Sends the player back to the spawn point',
   Target:'Cleared by a click in first person. Counts toward the finish with collectibles',
 }
-export type Actor = {kind:Kind,name:string,color:string,position:number[],rotation:number[],scale:number[],visible:boolean,behaviors?:Behavior[],asset?:string,animation?:string,loop?:boolean,body?:BodySettings,script?:string,blueprint?:Blueprint,intensity?:number,shadows?:boolean,angle?:number,metalness?:number,roughness?:number,emissive?:string,emissiveIntensity?:number,map?:string,pawn?:PawnMode,emitRate?:number,emitLife?:number,emitVelocity?:number[],emitSize?:number,audio?:string,audioPlayOnStart?:boolean,audioLoop?:boolean,id?:string,parent?:string}
+export type Actor = {kind:Kind,name:string,color:string,position:number[],rotation:number[],scale:number[],visible:boolean,behaviors?:Behavior[],asset?:string,animation?:string,loop?:boolean,body?:BodySettings,script?:string,blueprint?:Blueprint,intensity?:number,shadows?:boolean,angle?:number,metalness?:number,roughness?:number,emissive?:string,emissiveIntensity?:number,map?:string,pawn?:PawnMode,emitRate?:number,emitLife?:number,emitVelocity?:number[],emitSize?:number,audio?:string,audioPlayOnStart?:boolean,audioLoop?:boolean,id?:string,parent?:string,sight?:number,speed?:number,catchRadius?:number,patrol?:string[]}
 export type Settings = {time:number,cycle:boolean,fog:number,bloom:number,exposure:number,ssao:boolean,dof:boolean,dofFocus:number,dofAperture:number,vignette:boolean,vignetteStrength:number,grade:boolean,contrast:number,saturation:number,temperature:number,shadows:number}
 export type Prefab = {id:string,name:string,actors:Actor[]}
 export type CameraBookmark = {position:number[],target:number[]}
-export type Scene = {version:2,name:string,settings:Settings,actors:Actor[],terrain?:Terrain,prefabs?:Prefab[],bookmarks?:(CameraBookmark|null)[]}
+export type Level = {id:string,name:string,settings:Settings,actors:Actor[],terrain?:Terrain,variables?:GameVar[],hud?:HudWidget[]}
+export type Scene = {version:2,name:string,settings:Settings,actors:Actor[],terrain?:Terrain,prefabs?:Prefab[],bookmarks?:(CameraBookmark|null)[],variables?:GameVar[],hud?:HudWidget[],levelId?:string,levelName?:string,levels?:Level[]}
 export const defaultSettings = ():Settings => ({time:15.5,cycle:false,fog:.0085,bloom:.55,exposure:1,ssao:true,dof:false,dofFocus:28,dofAperture:.005,vignette:false,vignetteStrength:.45,grade:false,contrast:1,saturation:1,temperature:0,shadows:3})
 const settingFlags = ['cycle','ssao','dof','vignette','grade'] as const
 export function normalizeSettings(input?:Partial<Settings>):Settings {
@@ -75,12 +80,14 @@ const gradeShader={
     }`,
 }
 
-const colors = ['#e9dfbe','#386b51','#85878a','#b47846','#acaaa2','#e89447','#ffb957','#53dcaf','#ffc83d','#38e2c4','#cfc6b4','#ffd27a','#fff1c9','#ffb25a','#ffffff','#6ee7b7','#ffd166']
+const colors = ['#e9dfbe','#386b51','#85878a','#b47846','#acaaa2','#e89447','#ffb957','#53dcaf','#ffc83d','#38e2c4','#cfc6b4','#ffd27a','#fff1c9','#ffb25a','#ffffff','#6ee7b7','#ffd166','#e23b4a','#7eb6ff']
 const defaults:Partial<Record<Kind,Behavior[]>> = {Coin:['Collectible','Spin'],Pad:['JumpPad']}
 export function actor(kind:Kind, x=0, z=0, y=0):Actor {
   const entry:Actor = {kind,name:kind,color:colors[kinds.indexOf(kind)],position:[x,y,z],rotation:[0,0,0],scale:[1,1,1],visible:true,behaviors:[...defaults[kind]??[]]}
   if(kind==='PlayerStart'){entry.name='Player Start';entry.pawn='first'}
   if(kind==='Emitter'){entry.emitRate=24;entry.emitLife=1.6;entry.emitVelocity=[0,3,0];entry.emitSize=.16}
+  if(kind==='Enemy'){entry.name='Enemy';entry.sight=8;entry.speed=2.4;entry.catchRadius=1.2;entry.body={...defaultBody,mode:'none'}}
+  if(kind==='Waypoint'){entry.name='Waypoint';entry.body={...defaultBody,mode:'none'}}
   return entry
 }
 export function playerAnchor(entries:Actor[]){
@@ -359,6 +366,21 @@ export function model(entry:Actor){
       root.add(createEmitter(entry))
       break
     }
+    case 'Enemy': {
+      mesh(root,cylinder,color,0,.55,0,.34,.55,.34)
+      mesh(root,ball,color,0,1.05,0,.28,.28,.28)
+      mesh(root,ball,'#1a1012',-.1,1.1,-.2,.07,.07,.07)
+      mesh(root,ball,'#1a1012',.1,1.1,-.2,.07,.07,.07)
+      mesh(root,box,color,.46,.62,0,.28,.1,.12)
+      mesh(root,box,color,-.46,.62,0,.28,.1,.12)
+      break
+    }
+    case 'Waypoint': {
+      mesh(root,cylinder,dark,0,.45,0,.045,.9,.045)
+      mesh(root,cone,color,0,1.15,0,.16,.42,.16)
+      mesh(root,box,color,.2,.95,0,.34,.16,.05)
+      break
+    }
     case 'Coin': {
       const coin=mesh(root,disc,color,0,0,0,.42,.09,.42,.55);coin.rotation.x=Math.PI/2
       mesh(root,disc,'#fff1b0',0,0,0,.26,.12,.26,2.3).rotation.x=Math.PI/2;break
@@ -411,8 +433,8 @@ export type Live = {entry:Actor,object:THREE.Group,base:THREE.Vector3,bounds:THR
 export type PlayEvent = 'collect'|'pad'|'respawn'|'finish'
 function describeLive(entry:Actor,object:THREE.Group,playing:boolean):Live{
   const tags=entry.behaviors??[]
-  if((entry.kind==='Spawn'||entry.kind==='PlayerStart')&&playing)object.visible=false
-  const solid=!isLight(entry.kind)&&entry.kind!=='Spawn'&&entry.kind!=='PlayerStart'&&entry.kind!=='Emitter'&&!tags.includes('Collectible')&&entry.kind!=='Coin'&&!tags.includes('Hazard')
+  if((entry.kind==='Spawn'||entry.kind==='PlayerStart'||entry.kind==='Waypoint')&&playing)object.visible=false
+  const solid=!isLight(entry.kind)&&entry.kind!=='Spawn'&&entry.kind!=='PlayerStart'&&entry.kind!=='Emitter'&&entry.kind!=='Waypoint'&&entry.kind!=='Enemy'&&!tags.includes('Collectible')&&entry.kind!=='Coin'&&!tags.includes('Hazard')
   const moving=(!solid||entry.body?.mode!=='dynamic')&&(tags.includes('Spin')||tags.includes('Bob'))
   return {entry,object,base:object.position.clone(),bounds:new THREE.Box3().setFromObject(object),collected:false,moving,solid}
 }
@@ -442,6 +464,15 @@ export class World {
   scriptSession?:ScriptSession
   blueprintSession?:BlueprintSession
   scriptTime=0
+  vars=new VarStore()
+  widgets:HudWidget[]=[]
+  private book:Level[]=[]
+  private runtimeId=''
+  private pendingLevel=''
+  private levelLock=0
+  private aiSession?:AiSession
+  private caughtActors=new Set<object>()
+  private aiPoint=new THREE.Vector3()
   private spawnedActors=0
   private playBounds=new THREE.Box3()
   collected=0
@@ -629,7 +660,7 @@ export class World {
   }
   load(entries:Actor[],playing=false,spectator=false){
     void spectator
-    this.simulation?.dispose();this.simulation=undefined;this.scriptSession=undefined;this.blueprintSession=undefined
+    this.simulation?.dispose();this.simulation=undefined;this.scriptSession=undefined;this.blueprintSession=undefined;this.aiSession=undefined;this.caughtActors.clear()
     this.spawnedActors=0
     this.clearPawn()
     stopActorAudio(this.objects)
@@ -685,6 +716,90 @@ export class World {
     disposeCharacter(this.pawn)
     this.pawn=undefined
   }
+  useBook(levels:Level[], id:string){
+    this.book=levels
+    this.runtimeId=id
+    this.pendingLevel=''
+    const level=levels.find(item=>item.id===id)??levels[0]
+    this.vars.reset(level?.variables)
+    this.widgets=level?.hud??[]
+  }
+  requestLevel(name:string){
+    const query=name.trim().toLowerCase()
+    if(!query)return 'name a level'
+    if(this.levelLock>0)return ''
+    const found=this.book.find(level=>level.id.toLowerCase()===query||level.name.toLowerCase()===query)
+    if(!found)return `unknown level ${name.trim().slice(0,40)}`
+    if(found.id===this.runtimeId)return ''
+    this.pendingLevel=found.id
+    return ''
+  }
+  pullLevel(){
+    const id=this.pendingLevel
+    if(!id)return
+    this.pendingLevel=''
+    const level=this.book.find(item=>item.id===id)
+    if(!level||level.id===this.runtimeId)return
+    this.levelLock=.75
+    return level
+  }
+  mountAi(){
+    const walls:Box[]=[]
+    const floors:Box[]=[]
+    const seeds:{x:number,z:number}[]=[]
+    for(const actor of this.live){
+      if(actor.destroyed||!actor.entry.visible)continue
+      actor.object.getWorldPosition(this.aiPoint)
+      seeds.push({x:this.aiPoint.x,z:this.aiPoint.z})
+      if(!actor.solid||actor.entry.body?.mode==='none'||actor.bounds.isEmpty())continue
+      const box:Box={minX:actor.bounds.min.x,minY:actor.bounds.min.y,minZ:actor.bounds.min.z,maxX:actor.bounds.max.x,maxY:actor.bounds.max.y,maxZ:actor.bounds.max.z}
+      if(isSlab(box))floors.push(box)
+      else if(isWall(box))walls.push(box)
+    }
+    seeds.push({x:this.spawn.x,z:this.spawn.z})
+    this.aiSession=buildSession(walls,floors,seeds)
+    this.caughtActors.clear()
+  }
+  tickAi(dt:number, player:Point|null){
+    this.caughtActors.clear()
+    if(this.levelLock>0)this.levelLock=Math.max(0,this.levelLock-dt)
+    if(!this.aiSession)return
+    const located=new Map<string,Point>()
+    const ordered:{name:string,point:Point}[]=[]
+    for(const actor of this.live){
+      if(actor.destroyed||actor.entry.kind!=='Waypoint'||!actor.entry.visible)continue
+      actor.object.getWorldPosition(this.aiPoint)
+      const point={x:this.aiPoint.x,y:this.aiPoint.y,z:this.aiPoint.z}
+      if(actor.entry.id)located.set(actor.entry.id,point)
+      ordered.push({name:actor.entry.name,point})
+    }
+    ordered.sort((a,b)=>a.name.localeCompare(b.name))
+    const fallback=ordered.map(item=>item.point)
+    let moved=false
+    for(const actor of this.live){
+      if(actor.destroyed||actor.entry.kind!=='Enemy'||!actor.entry.visible)continue
+      actor.object.getWorldPosition(this.aiPoint)
+      const ids=actor.entry.patrol
+      const route=ids?.length?ids.flatMap(id=>{const point=located.get(id);return point?[point]:[]}):fallback
+      const result=tickEnemy(this.aiSession,{
+        id:actor.entry.id||actor.entry.name,
+        x:this.aiPoint.x,y:this.aiPoint.y,z:this.aiPoint.z,
+        yaw:actor.object.rotation.y,
+        sight:actor.entry.sight??8,
+        speed:actor.entry.speed??2.4,
+        catchRadius:actor.entry.catchRadius??1.2,
+        route,player,dt,
+        ground:(x,z)=>this.terrain.height(x,z),
+      })
+      writeWorldPosition(actor.object,result.x,result.y,result.z)
+      actor.object.rotation.y=result.yaw
+      actor.bounds.setFromObject(actor.object)
+      if(this.simulation?.follow(actor))moved=true
+      if(result.caught)this.caughtActors.add(actor)
+    }
+    if(moved)this.simulation?.flush()
+  }
+  pulseCaught(dt:number){this.blueprintSession?.caught(dt)}
   private scriptHosts(){
     return this.live.map(actor=>({name:actor.entry.name,script:actor.entry.script,position:actor.object.position,rotation:actor.object.rotation,scale:actor.object.scale,active:()=>!actor.destroyed}))
   }
@@ -737,7 +852,7 @@ export class World {
   startScripts(keys:ReadonlySet<string>,withPlayer=true){
     this.scriptTime=0
     beginActorAudio(this.live)
-    this.scriptSession=bindScripts(this.scriptHosts(),keys,()=>this.scriptTime)
+    this.scriptSession=bindScripts(this.scriptHosts(),keys,()=>this.scriptTime,this.vars)
     this.blueprintSession=bindBlueprints({
       actors:this.live,
       time:()=>this.scriptTime,
@@ -747,6 +862,9 @@ export class World {
       destroy:actor=>{const live=this.live.find(item=>item===actor);if(live)this.destroyRuntime(live)},
       impulse:(actor,x,y,z)=>{const live=this.live.find(item=>item===actor);if(live)this.impulseRuntime(live,x,y,z)},
       playClip:actor=>{if(actor.entry.audio)playActorSound(actor.object,actor.entry.audio,false)},
+      variables:this.vars,
+      justCaught:actor=>this.caughtActors.has(actor),
+      loadLevel:name=>this.requestLevel(name),
     })
     this.syncDriven()
     return [...this.scriptSession.errors,...this.blueprintSession.errors]
