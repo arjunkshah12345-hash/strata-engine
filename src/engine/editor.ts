@@ -1614,6 +1614,7 @@ function setPlaying(next:boolean,simulate=false){
   }else{
     playBook=[]
     runtimeLevel=null
+    delete get('view').dataset.play
     clearPrint()
     if(document.pointerLockElement)document.exitPointerLock()
     camera.fov=48;camera.updateProjectionMatrix();grid.visible=oldGrid;orbit.reset();rebuild();syncCrosshair()
@@ -1684,6 +1685,9 @@ function pickActor(clientX:number,clientY:number){
   }
   return -1
 }
+function capturePointer(event:PointerEvent){
+  try{canvas.setPointerCapture(event.pointerId)}catch{/* pointer lock and lost pointers reject capture */}
+}
 canvas.onpointerdown=event=>{
   if(brush.active)return
   if(playing){
@@ -1698,7 +1702,7 @@ canvas.onpointerdown=event=>{
         get('status').textContent=shot.result==='target'?`Hit ${shot.name}`:`Pushed ${shot.name}`
       }
     }else if(!locked)canvas.requestPointerLock?.()?.catch(()=>{})
-    canvas.setPointerCapture(event.pointerId)
+    capturePointer(event)
     return
   }
   start=gizmo.axis||event.button!==0?null:new THREE.Vector2(event.clientX,event.clientY)
@@ -1711,7 +1715,7 @@ canvas.onpointermove=event=>{
   if(mode!=='select'&&!event.shiftKey&&!event.altKey)return
   if(!marquee){
     marquee={x:start.x,y:start.y,additive:event.shiftKey||event.ctrlKey||event.metaKey||event.altKey}
-    canvas.setPointerCapture(event.pointerId)
+    capturePointer(event)
   }
   paintMarquee(start.x,start.y,event.clientX,event.clientY)
 }
@@ -1847,6 +1851,10 @@ renderer.setAnimationLoop(now=>{
     if(next)void bootLevel(next)
     if(spectator)orbit.update()
     else world.present(yaw,pitch)
+    if(!spectator){
+      const eye=world.eye
+      get('view').dataset.play=`${eye.x.toFixed(3)},${eye.y.toFixed(3)},${eye.z.toFixed(3)},${yaw.toFixed(4)},${pitch.toFixed(4)}`
+    }
     if(world.total&&started&&!finished)get('clock').textContent=((now-started)/1000).toFixed(1)+'s'
     score()
   }else orbit.update()

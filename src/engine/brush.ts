@@ -56,7 +56,8 @@ export function terrainBrush(world:World,commit:(data:Terrain)=>void){
     locate(event)
     if(!center)return
     before=world.terrain.read()
-    canvas.setPointerCapture(event.pointerId);stroke=event.pointerId;target=center.y;paint(1/30)
+    try{canvas.setPointerCapture(event.pointerId)}catch{/* the pointer can already be gone */}
+    stroke=event.pointerId;target=center.y;paint(1/30)
   },true)
   canvas.addEventListener('pointermove',event=>{if(active&&(stroke===undefined||stroke===event.pointerId))locate(event)})
   canvas.addEventListener('pointerleave',()=>{ring.visible=false})

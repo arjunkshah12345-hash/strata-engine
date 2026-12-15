@@ -1,0 +1,508 @@
+/**
+ * Smoke tests against `vite preview`.
+ * playwright-core is not an npm dependency (disk is tight). The runner loads an
+ * existing copy from node_modules or PLAYWRIGHT_CORE, then drives system Chrome.
+ */
+import { spawn } from 'node:child_process'
+import { existsSync, readFileSync } from 'node:fs'
+import { createRequire } from 'node:module'
+import { dirname, join } from 'node:path'
+import { fileURLToPath, pathToFileURL } from 'node:url'
+
+const root = dirname(dirname(fileURLToPath(import.meta.url)))
+const chrome = '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome'
+const port = 41783
+const origin = `http://127.0.0.1:${port}`
+const templates = ['empty', 'arena', 'platformer', 'playground', 'beacon', 'course', 'laboratory']
+
+const printScene = {
+  version: 2,
+  name: 'Print Check',
+  settings: { time: 15 },
+  actors: [
+    {
+      kind: 'PlayerStart', name: 'Player Start', color: '#6ee7b7', pawn: 'first',
+      position: [0, 1, 4], rotation: [0, 0, 0], scale: [1, 1, 1], visible: true, behaviors: [],
+    },
+    {
+      kind: 'Crate', name: 'Printer', color: '#b47846',
+      position: [2, 0, 2], rotation: [0, 0, 0], scale: [1, 1, 1], visible: true, behaviors: [],
+      blueprint: {
+        nodes: [
+          { id: 'start', type: 'OnStart', x: 40, y: 40 },
+          { id: 'say', type: 'Print', x: 280, y: 40, values: { text: 'STRATA_PRINT_OK', value: 0 } },
+        ],
+        wires: [{ id: 'wire', from: 'start', fromPin: 'then', to: 'say', toPin: 'exec' }],
+      },
+    },
+  ],
+}
+
+function arenaTargets() {
+  const sphere = (x, z, y) => ({ x, y: y + 0.5, z })
+  const crate = (x, z, y, scale) => ({ x, y: y + 0.55 * scale, z })
+  return [
+    sphere(-2.5, -2.3, 4),
+    sphere(2.7, -3.1, 1.7),
+    sphere(0.2, -1.1, 2.3),
+    crate(-3.3, 1.1, 0.55, 0.65),
+    sphere(2.8, 0.2, 2.45),
+    crate(1.2, -3.2, 0.55, 0.55),
+  ]
+}
+
+async function loadChromium() {
+  const require = createRequire(import.meta.url)
+  try {
+    return require('playwright-core').chromium
+  } catch { /* not installed in this repo */ }
+  const files = [
+    process.env.PLAYWRIGHT_CORE && join(process.env.PLAYWRIGHT_CORE, 'index.mjs'),
+    '/Users/arjunkshah21/formloom-videos/flyover/node_modules/playwright-core/index.mjs',
+    '/Users/arjunkshah21/Downloads/sc-launch-check/node_modules/playwright-core/index.mjs',
+    '/Users/arjunkshah21/Movies/monid-clips/work/node_modules/playwright-core/index.mjs',
+  ].filter(Boolean)
+  for (const file of files) {
+    if (!existsSync(file)) continue
+    return (await import(pathToFileURL(file).href)).chromium
+  }
+  throw new Error('playwright-core was not found. Set PLAYWRIGHT_CORE to an existing install. This repo does not npm-install it.')
+}
+
+function startPreview() {
+  const editor = join(root, 'dist', 'editor', 'index.html')
+  if (!existsSync(editor)) throw new Error('dist/ is missing. Run npm run build before npm run test:e2e.')
+  const vite = join(root, 'node_modules', 'vite', 'bin', 'vite.js')
+  const child = spawn(process.execPath, [vite, 'preview', '--host', '127.0.0.1', '--port', String(port), '--strictPort'], {
+    cwd: root,
+    stdio: ['ignore', 'pipe', 'pipe'],
+  })
+  const ready = new Promise((resolve, reject) => {
+    const timer = setTimeout(() => reject(new Error('vite preview did not start')), 20000)
+    let started = false
+    const take = chunk => {
+      const text = String(chunk)
+      if (!started && text.includes(String(port))) {
+        started = true
+        clearTimeout(timer)
+        resolve()
+      }
+    }
+    child.stdout.on('data', take)
+    child.stderr.on('data', take)
+    child.once('exit', code => {
+      if (!started) {
+        clearTimeout(timer)
+        reject(new Error(`vite preview exited ${code}`))
+      }
+    })
+  })
+  return { child, ready }
+}
+
+function track(page) {
+  const errors = []
+  page.on('pageerror', error => errors.push(`pageerror: ${error.message}`))
+  page.on('console', message => {
+    if (message.type() !== 'error') return
+    const text = message.text()
+    if (/favicon|\.map(\b|$)|\.map\)/i.test(text)) return
+    errors.push(`console: ${text}`)
+  })
+  page.on('dialog', dialog => { void dialog.accept() })
+  return errors
+}
+
+async function fresh(browser) {
+  const context = await browser.newContext({ viewport: { width: 1440, height: 900 }, acceptDownloads: true })
+  const page = await context.newPage()
+  page.setDefaultTimeout(20000)
+  const errors = track(page)
+  return { context, page, errors }
+}
+
+async function openEditor(page, hash) {
+  await page.goto(`${origin}/editor/#${hash}`, { waitUntil: 'domcontentloaded' })
+  await page.waitForSelector('#play')
+  await page.waitForFunction(() => {
+    const text = document.querySelector('#status')?.textContent ?? ''
+    const settled = text === 'Ready' || text.startsWith('Software GPU') || text === 'Shared scene loaded'
+    return settled && document.body.inert === false
+  }, null, { timeout: 30000 })
+  await page.waitForSelector('#canvas canvas')
+}
+
+async function enterPlay(page) {
+  await page.locator('#play').click()
+  await page.waitForFunction(() => /^Playing /.test(document.querySelector('#status')?.textContent ?? ''), null, { timeout: 30000 })
+  await page.waitForTimeout(700)
+  const status = (await page.locator('#status').innerText()).trim()
+  if (/failed|invalid/i.test(status)) throw new Error(`play status: ${status}`)
+  return status
+}
+
+function assertClean(errors, label) {
+  if (!errors.length) return
+  throw new Error(`${label} console errors:\n${errors.join('\n')}`)
+}
+
+async function readPlay(page) {
+  const raw = await page.locator('#view').getAttribute('data-play')
+  if (!raw) return null
+  const [x, y, z, yaw, pitch] = raw.split(',').map(Number)
+  if (![x, y, z, yaw, pitch].every(Number.isFinite)) return null
+  return { x, y, z, yaw, pitch }
+}
+
+function wrap(angle) {
+  let value = angle
+  while (value > Math.PI) value -= Math.PI * 2
+  while (value < -Math.PI) value += Math.PI * 2
+  return value
+}
+
+async function testTemplates(browser) {
+  for (const name of templates) {
+    const { context, page, errors } = await fresh(browser)
+    try {
+      await openEditor(page, `template=${name}`)
+      const status = await enterPlay(page)
+      if (!status.startsWith('Playing ') && !status.startsWith('Lowered render quality')) throw new Error(`${name} status: ${status}`)
+      await page.waitForTimeout(400)
+      assertClean(errors, name)
+    } finally {
+      await context.close()
+    }
+  }
+}
+
+async function testPrint(browser) {
+  const { context, page, errors } = await fresh(browser)
+  try {
+    await openEditor(page, 'template=empty')
+    await page.locator('#file').setInputFiles({
+      name: 'print-check.strata.json',
+      mimeType: 'application/json',
+      buffer: Buffer.from(JSON.stringify(printScene)),
+    })
+    await page.waitForFunction(() => document.querySelector('#project')?.textContent === 'Print Check' && document.body.inert === false)
+    await enterPlay(page)
+    await page.waitForFunction(() => (document.querySelector('#bp-log')?.textContent ?? '').includes('STRATA_PRINT_OK'))
+    assertClean(errors, 'print')
+  } finally {
+    await context.close()
+  }
+}
+
+async function testShare(browser) {
+  const { context, page, errors } = await fresh(browser)
+  try {
+    await openEditor(page, 'template=empty')
+    await page.locator('#sceneName').evaluate(input => {
+      input.value = 'Round Trip'
+      input.dispatchEvent(new Event('change', { bubbles: true }))
+    })
+    await page.waitForFunction(() => document.querySelector('#project')?.textContent === 'Round Trip')
+    await page.locator('#share').click()
+    await page.waitForFunction(() => (document.querySelector('#editLink')?.value ?? '').includes('#scene='))
+    const link = await page.locator('#editLink').inputValue()
+    if (!link.includes('#scene=')) throw new Error(`edit link missing scene: ${link}`)
+    await page.goto(link, { waitUntil: 'domcontentloaded' })
+    await page.waitForFunction(() => document.querySelector('#status')?.textContent === 'Shared scene loaded' && document.body.inert === false, null, { timeout: 30000 })
+    const name = (await page.locator('#project').innerText()).trim()
+    const field = await page.locator('#sceneName').inputValue()
+    if (name !== 'Round Trip' || field !== 'Round Trip') throw new Error(`share round-trip restored "${name}" / "${field}"`)
+    assertClean(errors, 'share')
+  } finally {
+    await context.close()
+  }
+}
+
+async function testExport(browser) {
+  const { context, page, errors } = await fresh(browser)
+  try {
+    await openEditor(page, 'template=empty')
+    const [download] = await Promise.all([
+      page.waitForEvent('download'),
+      page.locator('#exportHtml').click(),
+    ])
+    const file = await download.path()
+    if (!file) throw new Error('HTML download was empty')
+    const html = readFileSync(file, 'utf8')
+    if (!html.includes('__strataBoot') || !html.includes('Empty')) throw new Error('standalone HTML did not inline the runtime')
+    const boot = await context.newPage()
+    const bootErrors = track(boot)
+    await boot.route('**/exported.html', route => route.fulfill({
+      status: 200,
+      contentType: 'text/html; charset=utf-8',
+      body: html,
+    }))
+    await boot.goto(`${origin}/exported.html`, { waitUntil: 'domcontentloaded' })
+    await boot.waitForSelector('#stage canvas', { timeout: 30000 })
+    await boot.waitForFunction(() => /First person/.test(document.querySelector('#hint')?.textContent ?? ''), null, { timeout: 30000 })
+    await boot.waitForFunction(() => {
+      const clock = [...document.querySelectorAll('#hud b')].map(node => node.textContent ?? '').find(text => text.endsWith('s'))
+      return !!clock && clock !== '0.0s'
+    }, null, { timeout: 10000 })
+    assertClean(errors, 'export editor')
+    assertClean(bootErrors, 'export boot')
+  } finally {
+    await context.close()
+  }
+}
+
+async function testUndo(browser) {
+  const { context, page, errors } = await fresh(browser)
+  try {
+    await openEditor(page, 'template=empty')
+    await page.waitForFunction(() => document.querySelector('#cards')?.querySelectorAll('button').length >= 10)
+    if ((await page.locator('#count').innerText()).trim() !== '1') throw new Error('empty template did not start with one actor')
+    await page.locator('#cards button').first().click()
+    await page.waitForFunction(() => document.querySelector('#count')?.textContent === '2')
+    await page.locator('#delete').click()
+    await page.waitForFunction(() => document.querySelector('#count')?.textContent === '1')
+    await page.locator('#undo').click()
+    await page.waitForFunction(() => document.querySelector('#count')?.textContent === '2')
+    if (!(await page.locator('#list').innerText()).includes('Tower')) throw new Error('undo did not restore the Tower')
+    await page.locator('#redo').click()
+    await page.waitForFunction(() => document.querySelector('#count')?.textContent === '1')
+    if ((await page.locator('#list').innerText()).includes('Tower')) throw new Error('redo did not remove the Tower')
+    assertClean(errors, 'undo')
+  } finally {
+    await context.close()
+  }
+}
+
+const pointer = { x: 0, y: 0 }
+
+async function lockPointer(page) {
+  const box = await page.locator('#canvas canvas').boundingBox()
+  if (!box) throw new Error('play canvas is missing')
+  pointer.x = box.x + box.width / 2
+  pointer.y = box.y + box.height * 0.62
+  await page.evaluate(() => {
+    const canvas = document.querySelector('#canvas canvas')
+    const request = canvas.requestPointerLock.bind(canvas)
+    canvas.requestPointerLock = function requestLock(options) {
+      const pending = request(options)
+      pending?.then?.(() => { window.__lock = 'ok' }, error => { window.__lock = error?.message || String(error) })
+      return pending
+    }
+  })
+  await page.mouse.click(pointer.x, pointer.y)
+  try {
+    await page.waitForFunction(() => document.pointerLockElement?.tagName === 'CANVAS', null, { timeout: 3000 })
+  } catch (error) {
+    const reason = await page.evaluate(() => window.__lock || 'no requestPointerLock result')
+    throw new Error(`pointer lock failed (${reason})`, { cause: error })
+  }
+}
+
+async function lookAt(page, target) {
+  for (let attempt = 0; attempt < 5; attempt++) {
+    const pose = await readPlay(page)
+    if (!pose) throw new Error('player pose was not published')
+    const dx = target.x - pose.x
+    const dy = target.y - pose.y
+    const dz = target.z - pose.z
+    const wantYaw = Math.atan2(-dx, -dz)
+    const wantPitch = Math.atan2(dy, Math.hypot(dx, dz))
+    const dYaw = wrap(wantYaw - pose.yaw)
+    const dPitch = wantPitch - pose.pitch
+    if (Math.hypot(dYaw, dPitch) < 0.035) return
+    const moveX = -dYaw / 0.0032
+    const moveY = -dPitch / 0.0032
+    const steps = Math.max(1, Math.ceil(Math.max(Math.abs(moveX), Math.abs(moveY)) / 48))
+    for (let step = 1; step <= steps; step++) {
+      await page.mouse.move(pointer.x + (moveX * step) / steps, pointer.y + (moveY * step) / steps)
+    }
+    pointer.x += moveX
+    pointer.y += moveY
+    await page.waitForTimeout(40)
+  }
+}
+
+async function shoot(page) {
+  await page.mouse.down()
+  await page.mouse.up()
+  await page.waitForTimeout(60)
+}
+
+async function scoreOf(page) {
+  const text = (await page.locator('#score').innerText()).trim()
+  const [got, total] = text.split('/').map(part => Number.parseInt(part.trim(), 10))
+  return { got, total, text }
+}
+
+async function testArena(browser) {
+  const { context, page, errors } = await fresh(browser)
+  try {
+    await openEditor(page, 'template=arena')
+    await enterPlay(page)
+    await page.waitForFunction(() => document.querySelector('#view')?.dataset.play)
+    let last = null
+    let steady = 0
+    for (let frame = 0; frame < 50 && steady < 4; frame++) {
+      const pose = await readPlay(page)
+      if (pose && last !== null && Math.abs(pose.y - last) < 0.04) steady++
+      else steady = 0
+      last = pose?.y ?? null
+      await page.waitForTimeout(50)
+    }
+    await lockPointer(page)
+    const targets = arenaTargets()
+    for (const target of targets) {
+      const before = await scoreOf(page)
+      let cleared = false
+      const offsets = [
+        [0, 0, 0],
+        [0, 0.35, 0],
+        [0, -0.25, 0],
+        [0.35, 0, 0],
+        [-0.35, 0, 0],
+      ]
+      for (const [ox, oy, oz] of offsets) {
+        await lookAt(page, { x: target.x + ox, y: target.y + oy, z: target.z + oz })
+        await shoot(page)
+        const after = await scoreOf(page)
+        if (after.got > before.got) {
+          cleared = true
+          break
+        }
+      }
+      if (!cleared) {
+        const pose = await readPlay(page)
+        const status = await page.locator('#status').innerText()
+        throw new Error(`missed a target at ${JSON.stringify(target)} from ${JSON.stringify(pose)} (${status})`)
+      }
+    }
+    const finalScore = await scoreOf(page)
+    if (finalScore.got !== 6 || finalScore.total !== 6) throw new Error(`arena score ${finalScore.text}`)
+    const banner = await page.locator('#banner').innerText()
+    if (!banner.includes('Level complete')) throw new Error(`arena banner: ${banner}`)
+    assertClean(errors, 'arena')
+  } finally {
+    await context.close()
+  }
+}
+
+async function setAxis(page, selector, value) {
+  await page.locator(selector).evaluate((input, next) => {
+    input.value = String(next)
+    input.dispatchEvent(new Event('change', { bubbles: true }))
+  }, Math.round(value * 1000) / 1000)
+  await page.waitForSelector(selector)
+}
+
+async function selectActor(page, query) {
+  await page.locator('#search').fill(query)
+  await page.locator('#list .row').filter({ hasText: query }).first().locator('button.name').click()
+  await page.waitForSelector('#position0')
+}
+
+function smoothRise(samples) {
+  let best = 0
+  for (let start = 0; start < samples.length; start++) {
+    let peak = samples[start]
+    for (let index = start + 1; index < samples.length; index++) {
+      if (samples[index] - samples[index - 1] > 2.5) break
+      peak = Math.max(peak, samples[index])
+    }
+    best = Math.max(best, peak - samples[start])
+  }
+  return best
+}
+
+async function testPad(browser) {
+  const { context, page, errors } = await fresh(browser)
+  try {
+    await openEditor(page, 'template=course')
+    await selectActor(page, 'Pad')
+    const pad = {
+      x: Number(await page.locator('#position0').inputValue()),
+      y: Number(await page.locator('#position1').inputValue()),
+      z: Number(await page.locator('#position2').inputValue()),
+    }
+    if (![pad.x, pad.y, pad.z].every(Number.isFinite)) throw new Error('could not read the Sky Course pad')
+    await selectActor(page, 'Spawn')
+    await setAxis(page, '#position0', pad.x)
+    await setAxis(page, '#position1', pad.y)
+    await setAxis(page, '#position2', pad.z)
+    await enterPlay(page)
+    await page.waitForFunction(() => document.querySelector('#view')?.dataset.play)
+    const samples = []
+    const until = Date.now() + 2600
+    while (Date.now() < until) {
+      const pose = await readPlay(page)
+      if (pose) samples.push(pose.y)
+      await page.waitForTimeout(50)
+    }
+    const rise = smoothRise(samples)
+    if (rise < 3.5) {
+      const low = Math.min(...samples)
+      const high = Math.max(...samples)
+      throw new Error(`Sky Course pad rise ${rise.toFixed(2)} m (samples ${low.toFixed(2)}..${high.toFixed(2)}, pad y ${pad.y})`)
+    }
+    assertClean(errors, 'jump pad')
+  } finally {
+    await context.close()
+  }
+}
+
+async function testLanding(browser) {
+  const { context, page, errors } = await fresh(browser)
+  try {
+    await page.goto(`${origin}/`, { waitUntil: 'domcontentloaded' })
+    await page.waitForFunction(() => document.body.innerText.includes('npm run test:e2e') && document.body.innerText.includes('1008 KB gzipped'))
+    await page.waitForTimeout(500)
+    assertClean(errors, 'landing')
+  } finally {
+    await context.close()
+  }
+}
+
+const tests = [
+  ['templates enter Play', testTemplates],
+  ['blueprint Print', testPrint],
+  ['share link round-trip', testShare],
+  ['HTML export boots', testExport],
+  ['undo and redo', testUndo],
+  ['FPS arena clear', testArena],
+  ['Sky Course jump pad', testPad],
+  ['landing copy', testLanding],
+]
+
+const preview = startPreview()
+let failed = 0
+try {
+  await preview.ready
+  if (!existsSync(chrome)) throw new Error(`Chrome not found at ${chrome}`)
+  const chromium = await loadChromium()
+  const browser = await chromium.launch({
+    executablePath: chrome,
+    headless: true,
+    args: ['--use-angle=metal', '--ignore-gpu-blocklist'],
+  })
+  try {
+    for (const [name, run] of tests) {
+      process.stdout.write(`\n→ ${name}\n`)
+      try {
+        await run(browser)
+        process.stdout.write(`  ok\n`)
+      } catch (error) {
+        failed++
+        process.stdout.write(`  FAIL ${error instanceof Error ? error.message : error}\n`)
+      }
+    }
+  } finally {
+    await browser.close()
+  }
+} finally {
+  preview.child.kill('SIGTERM')
+}
+
+if (failed) {
+  process.stderr.write(`\n${failed} smoke test${failed === 1 ? '' : 's'} failed\n`)
+  process.exit(1)
+}
+process.stdout.write('\nsmoke tests passed\n')

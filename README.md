@@ -12,7 +12,7 @@
 - **Play-in-editor**: first-person or third-person movement from a Player Start, mouse look with pointer lock, jumping, gravity, collision, running, and moving platforms. In first person, click to hitscan actors marked Target and to shove dynamic bodies. There is no weapon model or ammo.
 - **Behaviors**: tick `Spin`, `Bob`, `Collectible`, `JumpPad`, `Hazard`, or `Target` on any actor. Strata keeps score, times the run, and shows a finish banner when every collectible and target is cleared.
 - **Scripts**: each actor can store a JavaScript snippet with `onStart()` and `onUpdate(dt)`. Edit it in the inspector. Play runs it through `new Function` with the live transform, `keys.down("w")`, `time` in seconds, and `vars.get` / `vars.set` for the level's game variables (`vars.Score` works too).
-- **Game variables and HUD**: each level stores up to 32 number, bool, or string variables. World Settings edits them, and a screen overlay can show text, an image, or a progress bar anchored to a corner and bound to a variable. The overlay is visible in Play and in exported HTML.
+- **Game variables and HUD**: each level stores up to 32 number, bool, or string variables. World Settings edits them, and a screen overlay can show text, an image, or a progress bar anchored to a corner and bound to a variable. The overlay is visible in Play and in exported HTML. A project holds up to 12 levels. World Settings adds, copies, opens, and deletes them, and a blueprint Load Level node switches by name.
 - **Blueprints**: each actor can also store a node graph. Events are On Start, On Tick, On Key Pressed, On Collision, and On Player Caught. Actions are Move, Rotate, Set Position, Apply Impulse, Play Sound, Spawn Actor, Destroy, Print, Set Number, Set Bool, Set String, and Load Level. Math nodes are Add, Multiply, Branch, Compare, Get Time, Random, Get Number, Get Bool, and Get String. The graph is saved in the scene and runs in Play and in standalone HTML, next to the JavaScript script. It is not Unreal's Blueprint virtual machine.
 - **Enemies**: an Enemy patrols Waypoint actors (or a list you pick) and chases the player inside a sight radius. Movement uses a grid A* path around solid obstacles. Reaching the player fires On Player Caught. Waypoints are hidden while playing.
 - **Terrain**: raise, lower, smooth or flatten the island. Each stroke is one undo step, and actors can be placed on the surface.
@@ -29,9 +29,12 @@
 
 ```sh
 npm install
-npm run dev     # site at http://localhost:5173/, editor at /editor/
-npm run build   # type-check and build both into dist/
+npm run dev      # site at http://localhost:5173/, editor at /editor/
+npm run build    # type-check and build both into dist/
+npm run test:e2e # Chrome smoke tests against vite preview; requires the build
 ```
+
+`test:e2e` launches `/Applications/Google Chrome.app/Contents/MacOS/Google Chrome` headless with `--use-angle=metal` and `--ignore-gpu-blocklist`. It checks that every template enters Play with no console errors, a blueprint Print shows on screen, a share link reloads the same scene, exported HTML boots and the clock advances, undo/redo restores a deleted actor, the FPS arena’s six targets can be cleared, and the Sky Course jump pad throws the player up. While a level is playing, the view stores the eye position and look angles on `data-play` so those last two checks can read them. The suite does not cover terrain sculpting, GLB or audio import, enemy patrol, or touch controls. `playwright-core` is not an npm dependency. The runner uses `node_modules/playwright-core` when it is present, or `PLAYWRIGHT_CORE` pointed at an existing install.
 
 ## Physics Lab and authoring
 
@@ -120,11 +123,12 @@ Version 0.1 files (a bare actor array) still import. An actor may include `"id"`
 
 ## Roadmap
 
-- Touch controls and a layout that works on a phone.
+- Touch controls and a layout that works on a phone. Play still needs a pointer and a keyboard.
 - More than one sculpted island in a scene.
 - Shared editing for two people in one level.
 - A prefab library that survives a scene change. Saved prefabs currently live in the scene file, next to its models, textures, and audio.
-- Weapon attachments and ammo. The arena template is hitscan targets, not a shooter kit. Enemy patrol and chase is a grid path, not a full AI controller.
+- Weapon attachments and ammo. The arena template is six hitscan targets, not a shooter kit. Enemy patrol and chase is a grid path, not a full AI controller.
+- Smoke coverage beyond play entry, Print, share links, HTML boot, undo/redo, clearing the arena, and the Sky Course pad. Sculpting, imports, and enemies are untested.
 
 ## Deploy
 

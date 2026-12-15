@@ -106,7 +106,7 @@ function ensure() {
       stage.removeEventListener('pointermove', move)
       stage.removeEventListener('pointerup', up)
     }
-    stage.setPointerCapture(event.pointerId)
+    try { stage.setPointerCapture(event.pointerId) } catch { /* the pointer can already be gone */ }
     stage.addEventListener('pointermove', move)
     stage.addEventListener('pointerup', up)
   })
@@ -383,7 +383,7 @@ function renderNode(node: BlueprintNode) {
       head.removeEventListener('pointerup', up)
       if (moved) commit()
     }
-    head.setPointerCapture(event.pointerId)
+    try { head.setPointerCapture(event.pointerId) } catch { /* the pointer can already be gone */ }
     head.addEventListener('pointermove', move)
     head.addEventListener('pointerup', up)
   }
