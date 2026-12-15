@@ -17,7 +17,7 @@ const root = dirname(dirname(fileURLToPath(import.meta.url)))
 const chrome = '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome'
 const port = 41783
 const origin = `http://127.0.0.1:${port}`
-const templates = ['empty', 'arena', 'platformer', 'playground', 'beacon', 'course', 'laboratory']
+const templates = ['empty', 'arena', 'platformer', 'playground', 'beacon', 'course', 'valley', 'laboratory']
 
 const printScene = {
   version: 2,

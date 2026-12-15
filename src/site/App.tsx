@@ -93,15 +93,15 @@ function Hero() {
       <GradientBorder kind="linear-flow" colors={['#67e2bd', '#ffb03a', '#4d7cff', '#67e2bd']} borderWidth={1.5} radius={20} className="mt-16 w-full max-w-5xl">
         <div className="relative aspect-[16/9] overflow-hidden rounded-[19px] bg-[#0b0d10] shadow-[0_40px_120px_-30px_rgba(103,226,189,0.35)]">
           {live ? (
-            <iframe title="Strata Sky Course, playable" src={`${editor}#play&template=course`} className="absolute inset-0 size-full" allow="fullscreen" />
+            <iframe title="Strata Valley, playable flagship demo" src={`${editor}#play&template=valley`} className="absolute inset-0 size-full" allow="fullscreen" />
           ) : (
             <button onClick={() => setLive(true)} className="group absolute inset-0 size-full cursor-pointer">
-              <img src={`${import.meta.env.BASE_URL}shots/course.jpg`} alt="The Sky Course scene in Strata at golden hour: a lighthouse on an island ringed by floating platforms and glowing coins" className="size-full object-cover transition duration-700 group-hover:scale-[1.02]" />
+              <img src={`${import.meta.env.BASE_URL}shots/valley.jpg`} alt="Strata Valley at dusk: third-person character on stepping stones, lighthouse, mist particles, and an outpost guard" className="size-full object-cover transition duration-700 group-hover:scale-[1.02]" />
               <span className="absolute inset-0 bg-gradient-to-t from-black/60 via-transparent to-transparent" />
               <span className="absolute inset-0 m-auto flex h-14 w-max items-center gap-3 rounded-full bg-primary px-7 font-semibold text-primary-foreground shadow-2xl transition group-hover:scale-105">
-                <Play className="size-5 fill-current" /> Play the Sky Course
+                <Play className="size-5 fill-current" /> Play Strata Valley
               </span>
-              <span className="absolute bottom-5 left-6 text-left text-sm text-white/80">Live engine, not a video. 16 coins, one jump pad, one moving hazard.</span>
+              <span className="absolute bottom-5 left-6 text-left text-sm text-white/80">Live engine, not a video. Third person, HUD, blueprints, enemy patrol, particles, and the new grade stack.</span>
             </button>
           )}
         </div>
@@ -116,7 +116,7 @@ function Hero() {
   )
 }
 
-const tickerItems = ['Physical sky', 'Blueprints', 'Game variables', 'HUD widgets', 'Enemy patrol', 'Project templates', 'Content browser', 'HTML export', 'Third person', 'Hitscan targets', 'Play-in-editor', 'Jump pads', 'Collectibles', 'Undo / redo', 'Share links', 'Adaptive quality', 'MIT']
+const tickerItems = ['Strata Valley', 'Physical sky', 'Blueprints', 'Game variables', 'HUD widgets', 'Enemy patrol', 'Particles', 'Project templates', 'Content browser', 'HTML export', 'Third person', 'Hitscan targets', 'Play-in-editor', 'Jump pads', 'Collectibles', 'Undo / redo', 'Share links', 'Adaptive quality', 'MIT']
 
 const features = [
   { icon: Gauge, title: 'Rigid-body simulation', body: 'Roll a ball down a ramp into a stack of crates. Set mass, friction and bounce, then pause, step one frame or keep the resulting transforms.', glow: 'top-right' as const },
@@ -174,7 +174,7 @@ function Templates() {
       <ScrambleText as="p" trigger="in-view" mode="glyphs" className="font-mono text-sm text-primary">// new project</ScrambleText>
       <h2 className="mt-4 max-w-3xl text-4xl font-semibold tracking-[-0.03em] text-balance sm:text-5xl">Start from a scene that already plays.</h2>
       <p className="mt-5 max-w-2xl text-lg leading-relaxed text-muted-foreground">
-        Beacon Island, the Sky Course, and Physics Lab stay in the menu. These four are the new-project set. Each one runs when you press Play.
+        <a className="text-primary underline underline-offset-4" href={`${editor}#template=valley`}>Strata Valley</a> is the flagship sample: third-person pawn, variables, HUD, particles, an enemy, and blueprint graphs in one dusk scene. Beacon Island, Sky Course, and Physics Lab stay in the menu. These four are the new-project set.
       </p>
       <div className="mt-10 grid gap-4 sm:grid-cols-2">
         {projects.map(({ href, title, body, icon: Icon }) => (
@@ -212,7 +212,8 @@ const rows: [string, string | boolean, string | boolean][] = [
   ['Time to first scene', 'Seconds', 'Minutes to hours'],
   ['Share a level', 'Copy a link', 'Package and upload a build'],
   ['Embed a playable level in a web page', true, false],
-  ['Blueprint graphs on actors', 'Events, variables, level loads, and math. Runs in Play and in exported HTML', 'Full Blueprint virtual machine'],
+  ['Blueprint graphs on actors', 'Events, variables, level loads, and math. Strata Valley ships three graphs in the hero demo', 'Full Blueprint virtual machine'],
+  ['Third-person character mesh', 'Capsule pawn in Play (see Strata Valley)', 'Skeletal meshes, animation blueprints, IK'],
   ['Standalone export', 'One HTML file with the runtime inlined', 'Cooked game build'],
   ['Read the whole engine source in one sitting', true, false],
   ['Nanite, Lumen, MetaHumans, AAA scale', false, true],
@@ -300,7 +301,7 @@ function Start() {
       <ScrambleText as="p" trigger="in-view" mode="glyphs" className="font-mono text-sm text-primary">// get started</ScrambleText>
       <h2 className="mt-4 text-4xl font-semibold tracking-[-0.03em] sm:text-5xl">Hack on the engine itself.</h2>
       <p className="mt-5 max-w-2xl text-lg leading-relaxed text-muted-foreground">
-        Start in <code className="font-mono text-foreground">src/engine</code>. The editor, runtime, terrain, GLB loader and Rapier simulation are separate TypeScript modules. <code className="font-mono text-foreground">npm run test:e2e</code> runs Chrome smoke tests against the production build: every template plays, Print, share links, HTML export, undo, clearing the arena, and the Sky Course jump pad. It needs system Chrome and an existing <code className="font-mono text-foreground">playwright-core</code>. <code className="font-mono text-foreground">npm install</code> does not download Playwright, and the suite does not cover sculpting, model import, or enemy patrol.
+        Start in <code className="font-mono text-foreground">src/engine</code>. The editor, runtime, terrain, GLB loader and Rapier simulation are separate TypeScript modules. <code className="font-mono text-foreground">npm run test:e2e</code> runs Chrome smoke tests against the production build: every template (including Strata Valley) plays cleanly, blueprint Print, share links, HTML export, undo, clearing the arena, Sky Course jump pad, terrain sculpt, GLB/audio import, enemy patrol/chase, sky cycle, touch pads, editor chrome, stress FPS, and landing copy. It needs system Chrome and an existing <code className="font-mono text-foreground">playwright-core</code>. <code className="font-mono text-foreground">npm install</code> does not download Playwright.
       </p>
       <div className="mt-12 grid gap-8 lg:grid-cols-[1.25fr_1fr]">
         <TerminalWindow script={script} title="~/code" loop rows={12} className="min-h-[340px]" />
