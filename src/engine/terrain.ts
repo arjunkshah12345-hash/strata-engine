@@ -30,6 +30,7 @@ export class TerrainSurface {
   private readonly positions = new THREE.BufferAttribute(new Float32Array((count + sides * 4) * 3),3)
   private readonly colors = new THREE.BufferAttribute(new Float32Array(this.positions.array.length),3)
   private readonly grass = new Float32Array(count * 3)
+  private readonly beach = new THREE.BufferAttribute(new Float32Array(count + sides * 4), 1)
   private readonly falloff = new Float32Array(count)
   private readonly neighbors = Array.from({length:count},()=>new Set<number>())
   readonly mesh = new THREE.Mesh(new THREE.BufferGeometry(),new THREE.MeshStandardMaterial({vertexColors:true,roughness:1}))
@@ -50,6 +51,7 @@ export class TerrainSurface {
           const outer = vertex(side,ring,step), inner = vertex(side,ring-1,step)
           const point = start.clone().lerp(end,step/ring).multiplyScalar(ring/rings)
           this.positions.setXYZ(outer,point.x,0,point.y)
+          this.beach.setX(outer,smoothstep(Math.hypot(point.x,point.y),radius*.78,radius*.97))
           this.falloff[outer] = smoothstep(rings-ring,0,5)
           const next = vertex(side,ring,step+1)
           triangle(inner,outer,next)
@@ -60,6 +62,8 @@ export class TerrainSurface {
       for(const [index,point] of [start,end].entries()){
         this.positions.setXYZ(base+index,point.x,0,point.y)
         this.positions.setXYZ(base+index+2,point.x,-1.2,point.y)
+        this.beach.setX(base+index,1)
+        this.beach.setX(base+index+2,1)
         new THREE.Color('#83984a').toArray(this.colors.array,(base+index)*3)
         new THREE.Color('#72603e').toArray(this.colors.array,(base+index+2)*3)
       }
@@ -79,6 +83,7 @@ export class TerrainSurface {
     geometry.setIndex(indices)
     geometry.setAttribute('position',this.positions.setUsage(THREE.DynamicDrawUsage))
     geometry.setAttribute('color',this.colors.setUsage(THREE.DynamicDrawUsage))
+    geometry.setAttribute('coastMask',this.beach)
     this.mesh.castShadow = this.mesh.receiveShadow = true
     this.refresh()
   }

@@ -19,7 +19,7 @@
 - **Physics**: Rapier bodies with static, dynamic and no-collision modes, plus mass, friction and bounce. Simulate with an orbit camera, step one frame, or keep the resulting transforms.
 - **Models**: drop in a self-contained GLB (up to 8 MiB), choose an animation clip and play it in the scene.
 - **Standalone HTML**: export one HTML file with the runtime and the scene inlined. It plays without the editor or a server. Models and audio are embedded, so the file can be large. It is not a desktop or console build. Share links still stop at 750,000 compressed bytes.
-- **Rendering**: physical sky with time of day and an optional day/night cycle, stars, fog, ACES tone mapping, soft shadows, animated water, bloom and MSAA.
+- **Rendering**: physical sky with time of day and an optional day/night cycle, stars, height fog with sun scattering, ACES tone mapping, contact-hardening soft shadows, SMAA, and bloom. Terrain is a splat of grass, slope rock, and sand (by shore and by height). Grass is instanced, sways, and fades with distance. Water has planar reflection, refraction, and shoreline foam. Low quality skips SMAA, shadow maps, and the extra water passes.
 - **Adaptive quality**: Epic/High/Low presets. Strata detects software GPUs and lowers quality on its own when the frame rate drops.
 - **Scenes are links**: the scene is deflated into the URL fragment. Share an editable link or a play-only link (`#play&scene=…`) that works in an iframe. Plain JSON export/import too.
 - **Templates**: Empty, First Person Shooter arena, Third Person platformer, and Physics playground are new projects and each plays. Beacon Island, Sky Course, and Physics Lab remain as samples.
@@ -89,6 +89,7 @@ Open one from **New project** in the editor, or use a link:
 | `src/engine/export-html.ts` | Standalone HTML download |
 | `src/engine/physics.ts` | Rapier simulation, body proxies and player capsule |
 | `src/engine/terrain.ts`, `src/engine/brush.ts` | Sculptable terrain mesh, surface sampling and brush controls |
+| `src/engine/look.ts` | Splat terrain, instanced grass, reflective water, height fog, and contact-hardening shadows |
 | `src/engine/models.ts` | GLB loading, animation and resource management |
 | `src/engine/style.css` | Editor theme |
 | `editor/index.html` | Editor entry |
@@ -136,7 +137,7 @@ Pushing to `main` builds and deploys to GitHub Pages through `.github/workflows/
 
 ## Third-party code
 
-`src/components/` and `src/lib/{ascii,dither,gradient-engine}` are vendored from [asciicn](https://github.com/opencoredev/asciicn) (MIT), [dithercn](https://github.com/opencoredev/dithercn) (MIT) and the free [gradients.sh](https://gradients.sh/license) components (MIT) through the shadcn CLI. The engine is built on [three.js](https://threejs.org) (MIT).
+`src/components/` and `src/lib/{ascii,dither,gradient-engine}` are vendored from [asciicn](https://github.com/opencoredev/asciicn) (MIT), [dithercn](https://github.com/opencoredev/dithercn) (MIT) and the free [gradients.sh](https://gradients.sh/license) components (MIT) through the shadcn CLI. The engine is built on [three.js](https://threejs.org) (MIT). Grass, rock, and sand albedo are painted in the browser by `src/engine/look.ts` (procedural stand-ins, not downloaded texture files).
 
 ## License
 

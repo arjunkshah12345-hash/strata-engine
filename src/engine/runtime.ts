@@ -8,8 +8,10 @@ import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js'
 import { SSAOPass } from 'three/examples/jsm/postprocessing/SSAOPass.js'
 import { BokehPass } from 'three/examples/jsm/postprocessing/BokehPass.js'
 import { ShaderPass } from 'three/examples/jsm/postprocessing/ShaderPass.js'
+import { SMAAPass } from 'three/examples/jsm/postprocessing/SMAAPass.js'
 
 import { TerrainSurface, type Terrain } from './terrain'
+import { createLook, type Look } from './look'
 import { defaultBody, type BodySettings } from './body'
 import type { Simulation } from './physics'
 import { instantiateModel, tickModel } from './models'
@@ -450,6 +452,8 @@ export class World {
   ssao!:SSAOPass
   dof!:BokehPass
   grade!:ShaderPass
+  smaa!:SMAAPass
+  look?:Look
   aoCamera!:THREE.PerspectiveCamera
   sky=new Sky()
   sun=new THREE.DirectionalLight(0xffe4ba,2.35)
@@ -525,7 +529,8 @@ export class World {
     if(depth)depth.fog=false
     this.grade=new ShaderPass(gradeShader)
     this.grade.enabled=false
-    for(const pass of [new RenderPass(scene,camera),this.ssao,this.outline,this.bloom,this.dof,this.grade,new OutputPass()])this.composer.addPass(pass)
+    this.smaa=new SMAAPass()
+    for(const pass of [new RenderPass(scene,camera),this.ssao,this.outline,this.bloom,this.dof,this.grade,this.smaa,new OutputPass()])this.composer.addPass(pass)
     new ResizeObserver(()=>{if(host.clientWidth&&host.clientHeight)this.fitFrame()}).observe(host)
     this.sky.scale.setScalar(1800);this.sky.layers.set(1);scene.add(this.sky)
     this.sky.material.uniforms.turbidity.value=3.2;this.sky.material.uniforms.rayleigh.value=2.4
@@ -541,19 +546,12 @@ export class World {
     Object.assign(this.sun.shadow.camera,{left:-24,right:24,top:24,bottom:-24,near:1,far:120});this.sun.shadow.mapSize.set(2048,2048)
     this.sun.shadow.bias=-0.0005;this.sun.shadow.normalBias=.08;this.sun.shadow.radius=1.5
     scene.add(this.terrain.mesh)
-    const ground=this.terrain.mesh.material
-    if(ground instanceof THREE.MeshStandardMaterial)ground.shadowSide=THREE.BackSide
     mesh(scene,cylinder,'#7d6a4f',0,-1.7,0,10.4,1.2,10.4)
-    const water=new THREE.MeshStandardMaterial({color:'#2a8aa3',roughness:.12,metalness:.15,flatShading:true})
-    water.onBeforeCompile=shader=>{
-      shader.uniforms.time=this.clock
-      shader.vertexShader='uniform float time;\n'+shader.vertexShader.replace('#include <begin_vertex>',`#include <begin_vertex>
-        vec2 p=position.xy;
-        transformed.z+=sin(p.x*.32+time*1.2)*.16+sin(p.y*.27-time*.9)*.13+sin((p.x+p.y)*.71+time*2.1)*.05;`)
-    }
-    const sea=new THREE.Mesh(new THREE.PlaneGeometry(420,420,140,140),water)
-    sea.layers.set(2)
-    sea.rotation.x=-Math.PI/2;sea.position.y=-1.35;sea.receiveShadow=true;scene.add(sea)
+    this.look=createLook({scene,renderer,camera,clock:this.clock,surface:this.terrain,foliage:()=>this.vegetation})
+    const previousGround=this.terrain.mesh.material
+    this.terrain.mesh.material=this.look.terrain
+    if(previousGround instanceof THREE.Material&&previousGround!==this.look.terrain)previousGround.dispose()
+    this.vegetation.push(this.look.grass)
     let seed=81
     const random=()=>(seed=seed*16807%2147483647)/2147483647
     const batches=new Map<string,{shape:THREE.BufferGeometry,color:string,shadow:boolean,matrices:THREE.Matrix4[]}>()
@@ -568,17 +566,13 @@ export class World {
       place(rock,index%2?'#656972':'#898783',Math.cos(angle)*10,-1.5,Math.sin(angle)*10,1+random(),1.65+random()*.6,1.45,angle)
     }
     for(let index=0;index<23;index++)place(rock,'#d3b679',Math.sin(index*.25),.008,2+index*.37,1,.025,.69,0,false)
-    for(let index=0;index<700;index++){
-      const x=random()*20-10,z=random()*20-10
-      if(Math.hypot(x,z)<9.9&&(z<1||Math.abs(x-Math.sin((z-2)*.67))>1))place(cone,index%5?'#698d37':'#ffe087',x,.1,z,.11,.2+random()*.3,.11,0,false)
-    }
     for(const {shape,color,shadow,matrices} of batches.values()){
       const instanced=new THREE.InstancedMesh(shape,paint(color),matrices.length)
       matrices.forEach((matrix,index)=>instanced.setMatrixAt(index,matrix))
       instanced.castShadow=shadow;instanced.receiveShadow=true
       if(!shadow&&shape===rock&&color!=='#d3b679')instanced.layers.set(2)
       scene.add(instanced)
-      if(shape===cone||color==='#d3b679')this.vegetation.push(instanced)
+      if(color==='#d3b679')this.vegetation.push(instanced)
     }
     this.apply(this.settings)
     if(host.clientWidth&&host.clientHeight)this.fitFrame()
@@ -596,6 +590,7 @@ export class World {
     fog.color.copy(mix('#101b30','#8fbfe2',day).lerp(new THREE.Color('#f0a982'),sunset*.7));fog.density=settings.fog
     ;(this.stars.material as THREE.PointsMaterial).opacity=1-smooth(-.05,.12,elevation)
     this.renderer.toneMappingExposure=settings.exposure*(.62+.28*day)
+    this.look?.sync(direction,this.sun.color)
     this.scene.environmentIntensity=.72
     glow.emissiveIntensity=1.6+6*(1-day)
     this.tunePost()
@@ -607,9 +602,11 @@ export class World {
     this.terrain.set(data)
     const matrix=new THREE.Matrix4()
     for(const batch of this.vegetation){
-      for(let index=0;index<batch.count;index++){
+      const total=typeof batch.userData.capacity==='number'?batch.userData.capacity:batch.count
+      const lift=batch.userData.foliage==='grass'?-.02:.008
+      for(let index=0;index<total;index++){
         batch.getMatrixAt(index,matrix)
-        matrix.elements[13]=(batch.geometry===cone?.1:.008)+this.terrain.height(matrix.elements[12],matrix.elements[14])
+        matrix.elements[13]=lift+this.terrain.height(matrix.elements[12],matrix.elements[14])
         batch.setMatrixAt(index,matrix)
       }
       batch.instanceMatrix.needsUpdate=true;batch.computeBoundingSphere()
@@ -984,6 +981,7 @@ export class World {
     const drawing=this.renderer.getDrawingBufferSize(this.viewSize)
     const scale=this.quality>1?1:.5
     this.ssao.setSize(Math.max(1,Math.floor(drawing.x*scale)),Math.max(1,Math.floor(drawing.y*scale)))
+    this.look?.resize(drawing.x,drawing.y)
     this.syncAoCamera()
   }
   private syncAoCamera(){
@@ -1007,6 +1005,7 @@ export class World {
     dof.focus.value=settings.dofFocus;dof.aperture.value=settings.dofAperture;dof.maxblur.value=Math.min(.02,.003+settings.dofAperture)
     this.bloom.strength=settings.bloom;this.bloom.enabled=expensive&&settings.bloom>.001
     this.outline.enabled=expensive
+    this.smaa.enabled=expensive
     const grade=this.grade.uniforms
     grade.contrast.value=settings.contrast;grade.saturation.value=settings.saturation;grade.temperature.value=settings.temperature
     grade.vignette.value=settings.vignetteStrength;grade.gradeOn.value=settings.grade?1:0;grade.vignetteOn.value=settings.vignette?1:0
@@ -1036,6 +1035,7 @@ export class World {
     this.tunePost()
     this.applySunShadow()
     this.applyActorShadows()
+    this.look?.setQuality(this.quality)
     this.refreshEnvironment(true)
   }
   get software(){
