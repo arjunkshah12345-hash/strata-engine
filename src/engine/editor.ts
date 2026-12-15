@@ -20,6 +20,7 @@ import { readHud, mountHud } from './hud'
 import { cloneLevel, levelCatalog, maxLevels, openLevelId, openLevelName, projectLevels } from './levels'
 import { readVariables } from './variables'
 import { mountEnemyPanel, mountProjectPanel, usedLevelIds } from './gameplay-ui'
+import { mountEditorChrome, renderKindThumb, thumbForContent, type CommandAction } from './editor-chrome'
 
 const icons = { Save, Play, Square, Undo2, Redo2, Download, FolderOpen, Move, RotateCw, Scaling, Focus, Box, Boxes, Eye, EyeOff, Copy, Trash2, Plus, Search, ChevronDown, Settings2, Layers, Grid3X3, Mountain, Trees, Package, Lightbulb, Flag, Circle, Castle, PanelBottom, Maximize, MousePointer2, Coins, ArrowUpFromLine, Landmark, Magnet, Share2, Globe, Puzzle, Trophy, Timer, Link, Github, X, Code, FileCode, Sun, Flashlight, Lamp, Workflow, PersonStanding, Sparkles, Volume2, Image, Axis3d, Ghost, MapPin }
 const refresh = () => createIcons({icons})
@@ -77,6 +78,7 @@ camera.position.set(14,10,22)
 const orbit = new OrbitControls(camera,canvas)
 orbit.target.set(0,3.5,0);orbit.enableDamping=true;orbit.dampingFactor=.12
 orbit.update()
+const orthoCam=new THREE.OrthographicCamera(-10,10,10,-10,.05,2400)
 const gizmo = new TransformControls(camera,canvas)
 gizmo.setSize(.77)
 gizmo.setSpace('world')
@@ -1280,11 +1282,22 @@ function drawContent(){
       img.src=item.map
       card.append(img)
     }else{
-      const mark=document.createElement('span')
-      mark.className='mark'
-      const mime=/^data:([^;,]+)/i.exec(item.audio??'')?.[1]??''
-      mark.textContent=item.kind==='prefab'?'Prefab':item.kind==='model'?'GLB':/mpeg|mp3/i.test(mime)?'MP3':/wav/i.test(mime)?'WAV':/ogg/i.test(mime)?'OGG':/webm/i.test(mime)?'WebM':'Audio'
-      card.append(mark)
+      const modelEntry=item.kind==='model'?{...actor('Model',0,0),asset:item.asset,name:item.name}:undefined
+      const thumb=item.kind==='prefab'||item.kind==='model'?thumbForContent({kind:item.kind,prefab,model:modelEntry}):undefined
+      if(thumb){
+        const img=document.createElement('img')
+        img.alt=''
+        img.draggable=false
+        img.dataset.thumb='1'
+        img.src=thumb
+        card.append(img)
+      }else{
+        const mark=document.createElement('span')
+        mark.className='mark'
+        const mime=/^data:([^;,]+)/i.exec(item.audio??'')?.[1]??''
+        mark.textContent=/mpeg|mp3/i.test(mime)?'MP3':/wav/i.test(mime)?'WAV':/ogg/i.test(mime)?'OGG':/webm/i.test(mime)?'WebM':'Audio'
+        card.append(mark)
+      }
     }
     if(item.kind==='prefab'){
       const removePrefab=document.createElement('span')
@@ -1426,26 +1439,16 @@ for(const [id,field] of [['copyEdit','editLink'],['copyPlay','playLink']]){
   }
 }
 function cards(){
-  const preview=new THREE.WebGLRenderer({alpha:true,antialias:true})
-  preview.setSize(180,120);preview.toneMapping=THREE.ACESFilmicToneMapping;preview.toneMappingExposure=.9
-  const stage=new THREE.Scene(),sun=new THREE.DirectionalLight(0xfff3de,3)
-  sun.position.set(3,5,2);stage.add(sun,new THREE.HemisphereLight(0xffffff,0x8888aa,2))
-  const lens=new THREE.PerspectiveCamera(35,1.5,.01,200)
   kinds.forEach((kind:Kind)=>{
     if(kind==='Model')return
-    const object=model(actor(kind));stage.add(object)
-    if(kind==='Coin')object.rotation.y=.6
-    const sphere=new THREE.Box3().setFromObject(object).getBoundingSphere(new THREE.Sphere())
-    lens.position.copy(sphere.center).addScaledVector(new THREE.Vector3(1,.65,1.5).normalize(),sphere.radius*3.4);lens.lookAt(sphere.center)
-    preview.render(stage,lens);stage.remove(object)
     const label=kind==='PlayerStart'?'Player Start':kind
-    const card=document.createElement('button');card.title=`Add ${label}`;card.innerHTML=`<img alt="" src="${preview.domElement.toDataURL()}"><span>${label}</span>`
-    card.draggable=true;card.querySelector('img')!.draggable=false
+    const src=renderKindThumb(kind,kinds)
+    const card=document.createElement('button');card.title=`Add ${label}`;card.innerHTML=`<img alt="" draggable="false" data-thumb="1" src="${src}"><span>${label}</span>`
+    card.draggable=true
     card.ondragstart=event=>{event.dataTransfer?.setData(prefabType,kind);event.dataTransfer?.setData('text/plain',`prefab:${kind}`)}
     card.onclick=()=>place(actor(kind,+(orbit.target.x+2).toFixed(1),+(orbit.target.z+2).toFixed(1)))
     get('cards').append(card)
   })
-  preview.dispose();preview.forceContextLoss()
 }
 
 const keys=new Set<string>()
@@ -1870,6 +1873,36 @@ const quality=get<HTMLSelectElement>('quality')
 let autoQuality=true
 quality.onchange=()=>{autoQuality=false;world.setQuality(+quality.value);get('status').textContent=`Render quality: ${quality.selectedOptions[0].text}`}
 if(world.software){world.setQuality(0);quality.value='0';get('status').textContent='Software GPU detected: Low quality'}
+function commandActions():CommandAction[]{
+  const actions:CommandAction[]=[
+    {id:'play',title:'Play / Stop',group:'Editor',run:()=>get('play').click()},
+    {id:'save',title:'Save scene',group:'Editor',run:()=>get('save').click()},
+    {id:'undo',title:'Undo',group:'Editor',run:()=>get('undo').click()},
+    {id:'redo',title:'Redo',group:'Editor',run:()=>get('redo').click()},
+    {id:'frame',title:'Frame selection',group:'View',run:()=>get('focus').click()},
+    {id:'wireframe',title:'Viewport: Wireframe',group:'View',run:()=>{const select=get<HTMLSelectElement>('viewShading');select.value='wireframe';select.dispatchEvent(new Event('change'))}},
+    {id:'palette-assets',title:'Show asset browser',group:'Panels',run:()=>{document.body.classList.remove('collapsed');showAssetTab('prefabs')}},
+  ]
+  doc.actors.forEach((entry,index)=>{
+    actions.push({id:`actor-${index}`,title:`Select ${entry.name}`,group:'Actors',run:()=>{selected=index;selection=[index];anchor=index;showSelection()}})
+  })
+  kinds.forEach(kind=>{
+    if(kind==='Model')return
+    const label=kind==='PlayerStart'?'Player Start':kind
+    actions.push({id:`spawn-${kind}`,title:`Add ${label}`,group:'Actors',run:()=>place(actor(kind,+(orbit.target.x+2).toFixed(1),+(orbit.target.z+2).toFixed(1)))})
+  })
+  return actions
+}
+const chrome=embed?null:mountEditorChrome({
+  main:get('canvas').closest('main')!,
+  view:get('view'),
+  orbit,
+  perspective:camera,
+  ortho:orthoCam,
+  scene,
+  setPassCamera:cam=>world.setPassCamera(cam),
+  getCommands:commandActions,
+})
 cards()
 const shared=params.get('scene')
 void prepareScene(async()=>{
@@ -1879,7 +1912,7 @@ void prepareScene(async()=>{
   }
   get('status').textContent=shared?'Shared scene loaded':world.software?'Software GPU detected: Low quality':'Ready'
 },shared?'Could not read shared scene':'Local scene unavailable').then(()=>{rebuild();if(embed)refreshEmbedHint()})
-let last=performance.now(),sample=last,frames=0,slow=0
+let last=performance.now(),sample=last,frames=0,slow=0,lastFrameMs=0
 const forward=new THREE.Vector3(),up=new THREE.Vector3(0,1,0)
 function tick(){
   if(booting||!world.simulation)return
@@ -1937,15 +1970,18 @@ renderer.setAnimationLoop(now=>{
     if(world.total&&started&&!finished)get('clock').textContent=((now-started)/1000).toFixed(1)+'s'
     score()
   }else orbit.update()
+  lastFrameMs=seconds*1000
   last=now;frames++
+  chrome?.beforeRender()
   world.render(now/1000)
   if(world.envKeyPublic)get('view').dataset.env=world.envKeyPublic
+  chrome?.updateStats({ms:lastFrameMs||16,draws:renderer.info.render.calls,tris:renderer.info.render.triangles})
   if(now-sample>700){
     const rate=frames*1000/(now-sample)
     get('fps').textContent=Math.round(rate)+' FPS';frames=0;sample=now
     slow=rate<28?slow+1:0
     if(autoQuality&&slow>=3&&now>4000&&world.quality>0&&document.visibilityState==='visible'){slow=0;world.setQuality(world.quality-1);quality.value=String(world.quality);get('status').textContent='Lowered render quality to keep the frame rate up'}
-    get('stats').textContent=`${renderer.info.render.calls} draws · ${(renderer.info.render.triangles/1000).toFixed(0)}k tris`
+    get('stats').textContent=`${lastFrameMs.toFixed(1)} ms · ${renderer.info.render.calls} draws · ${(renderer.info.render.triangles/1000).toFixed(0)}k tris`
   }
 })
 ;(window as Window & {__strataTerrainHit?:()=>{x:number,y:number}|null}).__strataTerrainHit=()=>{

@@ -506,6 +506,7 @@ export class World {
   private readonly ndcCenter=new THREE.Vector2(0,0)
   constructor(host:HTMLElement){
     const {scene,renderer,camera}=this
+    this.renderCamera=camera
     this.host=host
     bindListener(camera)
     renderer.setPixelRatio(Math.min(devicePixelRatio,2));renderer.shadowMap.enabled=true;renderer.shadowMap.type=THREE.PCFSoftShadowMap
@@ -1069,6 +1070,13 @@ export class World {
     const gl=this.renderer.getContext(), info=gl.getExtension('WEBGL_debug_renderer_info')
     return /swiftshader|llvmpipe|software/i.test(String(info?gl.getParameter(info.UNMASKED_RENDERER_WEBGL):''))
   }
+  setPassCamera(view:THREE.Camera){this.renderCamera=view
+    for(const pass of this.composer.passes){
+      const maybe=pass as {camera?:THREE.Camera}
+      if(maybe.camera)maybe.camera=view
+    }
+  }
+  private renderCamera:THREE.Camera
   render(time:number){
     const dt=this.shown?Math.min(.05,Math.max(0,time-this.shown)):0
     this.shown=time
@@ -1078,7 +1086,8 @@ export class World {
     if(dt>0)this.updateAutofocus(dt)
     this.syncAoCamera()
     this.renderer.info.reset()
-    if(this.quality===0&&!this.grade.enabled)this.renderer.render(this.scene,this.camera)
+    const view=this.renderCamera??this.camera
+    if(this.quality===0&&!this.grade.enabled)this.renderer.render(this.scene,view)
     else this.composer.render()
   }
 }

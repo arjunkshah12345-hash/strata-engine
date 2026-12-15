@@ -678,6 +678,51 @@ async function testTouch(browser) {
   }
 }
 
+async function testEditorChrome(browser) {
+  const { context, page, errors } = await fresh(browser)
+  try {
+    await context.addInitScript(() => {
+      localStorage.removeItem('strata.editor.layout.v1')
+    })
+    await openEditor(page, 'template=empty')
+    const grip = await page.locator('.dock-resize-left').boundingBox()
+    if (!grip) throw new Error('dock resize handle missing')
+    await page.mouse.move(grip.x + 3, grip.y + 40)
+    await page.mouse.down()
+    await page.mouse.move(grip.x + 70, grip.y + 40)
+    await page.mouse.up()
+    const layout = await page.evaluate(() => JSON.parse(document.body.dataset.dockLayout ?? '{}'))
+    if (!layout.left || layout.left < 180) throw new Error(`dock layout not saved: ${JSON.stringify(layout)}`)
+    await page.locator('#outliner .dock-toggle').click()
+    await page.waitForFunction(() => document.body.classList.contains('dock-outliner-off'))
+    await page.locator('#viewShading').selectOption('wireframe')
+    await page.waitForFunction(() => document.querySelector('#view')?.dataset.viewShading === 'wireframe')
+    await page.locator('#viewAngle').selectOption('top')
+    await page.waitForFunction(() => document.querySelector('#view')?.dataset.viewAngle === 'top')
+    await page.locator('#viewStatsToggle').click()
+    await page.waitForFunction(() => document.querySelector('#view')?.dataset.statsOverlay === '1')
+    await page.locator('#file').setInputFiles({
+      name: 'print-check.strata.json',
+      mimeType: 'application/json',
+      buffer: Buffer.from(JSON.stringify(printScene)),
+    })
+    await page.waitForFunction(() => document.querySelector('#project')?.textContent === 'Print Check')
+    await enterPlay(page)
+    await page.waitForFunction(() => Number(document.querySelector('#outputLog')?.dataset.lineCount ?? 0) >= 1)
+    await page.keyboard.press('Control+p')
+    await page.waitForSelector('#commandPalette:not([hidden])')
+    await page.locator('#commandInput').fill('Undo')
+    await page.waitForFunction(() => Number(document.querySelector('#commandPalette')?.dataset.resultCount ?? 0) >= 1)
+    await page.keyboard.press('Escape')
+    await page.locator('#importGlb').click()
+    await page.locator('#file').setInputFiles(triangleGlb)
+  await page.waitForFunction(() => document.querySelector('#content img[data-thumb="1"]') !== null, null, { timeout: 30000 })
+    assertClean(errors, 'editor chrome')
+  } finally {
+    await context.close()
+  }
+}
+
 async function testLanding(browser) {
   const { context, page, errors } = await fresh(browser)
   try {
@@ -704,6 +749,7 @@ const tests = [
   ['enemy patrol and chase', testEnemy],
   ['sky env cycle', testSkyEnv],
   ['touch controls', testTouch],
+  ['editor chrome round 12', testEditorChrome],
   ['landing copy', testLanding],
 ]
 

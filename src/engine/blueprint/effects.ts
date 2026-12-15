@@ -29,6 +29,7 @@ export function showPrint(text: string) {
   line.textContent = text.slice(0, 180)
   log.append(line)
   while (log.childElementCount > 8) log.firstElementChild?.remove()
+  document.dispatchEvent(new CustomEvent('strata-log', { detail: { text, kind: 'print' } }))
 }
 
 export function clearPrint() {
