@@ -17,6 +17,7 @@ import { createEmitter, tickEmitters } from './particles'
 import { bindScripts, type ScriptSession } from './scripting'
 import { hasBlueprint, type Blueprint } from './blueprint/graph'
 import { bindBlueprints, type BlueprintSession, type SpawnResult } from './blueprint/interpret'
+import { ensureActors, linkObjects } from './hierarchy'
 
 export const kinds = ['Tower','Pine','Boulder','Crate','Platform','Sphere','Lamp','Spawn','Coin','Pad','Column','Directional','Point','Spot','Model','PlayerStart','Emitter'] as const
 export type Kind = typeof kinds[number]
@@ -31,9 +32,11 @@ export const behaviorHelp:Record<Behavior,string> = {
   Hazard:'Sends the player back to the spawn point',
   Target:'Cleared by a click in first person. Counts toward the finish with collectibles',
 }
-export type Actor = {kind:Kind,name:string,color:string,position:number[],rotation:number[],scale:number[],visible:boolean,behaviors?:Behavior[],asset?:string,animation?:string,loop?:boolean,body?:BodySettings,script?:string,blueprint?:Blueprint,intensity?:number,shadows?:boolean,angle?:number,metalness?:number,roughness?:number,emissive?:string,emissiveIntensity?:number,map?:string,pawn?:PawnMode,emitRate?:number,emitLife?:number,emitVelocity?:number[],emitSize?:number,audio?:string,audioPlayOnStart?:boolean,audioLoop?:boolean}
+export type Actor = {kind:Kind,name:string,color:string,position:number[],rotation:number[],scale:number[],visible:boolean,behaviors?:Behavior[],asset?:string,animation?:string,loop?:boolean,body?:BodySettings,script?:string,blueprint?:Blueprint,intensity?:number,shadows?:boolean,angle?:number,metalness?:number,roughness?:number,emissive?:string,emissiveIntensity?:number,map?:string,pawn?:PawnMode,emitRate?:number,emitLife?:number,emitVelocity?:number[],emitSize?:number,audio?:string,audioPlayOnStart?:boolean,audioLoop?:boolean,id?:string,parent?:string}
 export type Settings = {time:number,cycle:boolean,fog:number,bloom:number,exposure:number}
-export type Scene = {version:2,name:string,settings:Settings,actors:Actor[],terrain?:Terrain}
+export type Prefab = {id:string,name:string,actors:Actor[]}
+export type CameraBookmark = {position:number[],target:number[]}
+export type Scene = {version:2,name:string,settings:Settings,actors:Actor[],terrain?:Terrain,prefabs?:Prefab[],bookmarks?:(CameraBookmark|null)[]}
 export const defaultSettings = ():Settings => ({time:15.5,cycle:false,fog:.0085,bloom:.55,exposure:1})
 
 const colors = ['#e9dfbe','#386b51','#85878a','#b47846','#acaaa2','#e89447','#ffb957','#53dcaf','#ffc83d','#38e2c4','#cfc6b4','#ffd27a','#fff1c9','#ffb25a','#ffffff','#6ee7b7','#ffd166']
@@ -542,11 +545,14 @@ export class World {
     stopActorAudio(this.objects)
     this.releaseActors()
     this.objects.clear();this.live=[];this.collected=0;this.total=0
+    ensureActors(entries)
     for(const entry of entries){
       const object=model(entry);this.objects.add(object)
       if(playing&&entry.visible&&this.isGoal(entry))this.total++
       this.live.push(describeLive(entry,object,playing))
     }
+    linkObjects(entries,this.live.map(actor=>actor.object))
+    for(const actor of this.live)actor.bounds.setFromObject(actor.object)
     this.applyActorShadows()
     retainMaps(entries)
     retainAudio(new Set(entries.flatMap(entry=>entry.audio?[entry.audio]:[])))
@@ -559,7 +565,14 @@ export class World {
   placePlayer(entries:Actor[]){
     const anchor=playerAnchor(entries)
     this.pawnKind=anchor.pawn
-    this.spawn.fromArray(anchor.position)
+    const start=this.live.find(item=>item.entry.visible&&item.entry.kind==='PlayerStart')??this.live.find(item=>item.entry.visible&&item.entry.kind==='Spawn')
+    let yaw=anchor.yaw
+    if(start){
+      start.object.getWorldPosition(this.spawn)
+      const quaternion=new THREE.Quaternion()
+      start.object.getWorldQuaternion(quaternion)
+      yaw=new THREE.Euler().setFromQuaternion(quaternion,'XYZ').y
+    }else this.spawn.fromArray(anchor.position)
     this.spawn.y+=1.7
     this.spawn.y=Math.max(this.spawn.y,this.terrain.height(this.spawn.x,this.spawn.z)+1.72)
     for(const {bounds,solid,entry} of this.live){
@@ -569,7 +582,7 @@ export class World {
     }
     this.mountPawn(anchor.color)
     this.respawn()
-    return anchor.yaw
+    return yaw
   }
   private mountPawn(color:string){
     this.clearPawn()
@@ -694,11 +707,13 @@ export class World {
     const hit=this.shotRay.intersectObjects(roots,true)[0]
     if(!hit)return miss
     let node:THREE.Object3D|null=hit.object
-    while(node&&node.parent!==this.objects){
+    let actor:Live|undefined
+    while(node){
       if(node===this.terrain.mesh)return miss
+      actor=this.live.find(item=>item.object===node)
+      if(actor)break
       node=node.parent
     }
-    const actor=node?this.live.find(item=>item.object===node):undefined
     if(!actor||actor.destroyed||actor.collected)return miss
     if(actor.entry.behaviors?.includes('Target')){
       this.scoreActor(actor)

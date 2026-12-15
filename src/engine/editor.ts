@@ -3,8 +3,9 @@ import { defaultBody, validBody, type BodySettings } from './body'
 import { validTerrain, type Terrain } from './terrain'
 import { animationNames, importModel, prepareModels, releaseModelsExcept } from './models'
 import * as THREE from 'three'
-import { createIcons, Save, Play, Square, Undo2, Redo2, Download, FolderOpen, Move, RotateCw, Scaling, Focus, Box, Boxes, Eye, EyeOff, Copy, Trash2, Plus, Search, ChevronDown, Settings2, Layers, Grid3X3, Mountain, Trees, Package, Lightbulb, Flag, Circle, Castle, PanelBottom, Maximize, MousePointer2, Coins, ArrowUpFromLine, Landmark, Magnet, Share2, Globe, Puzzle, Trophy, Timer, Link, Github, X, Code, FileCode, Sun, Flashlight, Lamp, Workflow, PersonStanding, Sparkles, Volume2, Image } from 'lucide'
-import { World, actor, beacon, course, empty, laboratory, arena, platformer, playground, kinds, behaviors, behaviorHelp, model, defaultSettings, applyLook, isLight, lightSettings, playerAnchor, type Actor, type Kind, type Scene, type Behavior } from './runtime'
+import { createIcons, Save, Play, Square, Undo2, Redo2, Download, FolderOpen, Move, RotateCw, Scaling, Focus, Box, Boxes, Eye, EyeOff, Copy, Trash2, Plus, Search, ChevronDown, Settings2, Layers, Grid3X3, Mountain, Trees, Package, Lightbulb, Flag, Circle, Castle, PanelBottom, Maximize, MousePointer2, Coins, ArrowUpFromLine, Landmark, Magnet, Share2, Globe, Puzzle, Trophy, Timer, Link, Github, X, Code, FileCode, Sun, Flashlight, Lamp, Workflow, PersonStanding, Sparkles, Volume2, Image, Axis3d } from 'lucide'
+import { World, actor, beacon, course, empty, laboratory, arena, platformer, playground, kinds, behaviors, behaviorHelp, model, defaultSettings, applyLook, isLight, lightSettings, playerAnchor, type Actor, type Kind, type Scene, type Behavior, type Prefab, type CameraBookmark } from './runtime'
+import { childIndices, ensureActors, makeId, parentIndex, releaseRemoved, reparent, subtree, topmost, worldMatrix, writeLocal, linkObjects } from './hierarchy'
 
 const [{OrbitControls},{TransformControls}]=await Promise.all([
   import('three/examples/jsm/controls/OrbitControls.js'),
@@ -16,7 +17,7 @@ import { hasBlueprint, validBlueprint } from './blueprint/graph'
 import { blueprintOpen, closeBlueprint, openBlueprint } from './blueprint/canvas'
 import { clearPrint, primeAudio } from './blueprint/effects'
 
-const icons = { Save, Play, Square, Undo2, Redo2, Download, FolderOpen, Move, RotateCw, Scaling, Focus, Box, Boxes, Eye, EyeOff, Copy, Trash2, Plus, Search, ChevronDown, Settings2, Layers, Grid3X3, Mountain, Trees, Package, Lightbulb, Flag, Circle, Castle, PanelBottom, Maximize, MousePointer2, Coins, ArrowUpFromLine, Landmark, Magnet, Share2, Globe, Puzzle, Trophy, Timer, Link, Github, X, Code, FileCode, Sun, Flashlight, Lamp, Workflow, PersonStanding, Sparkles, Volume2, Image }
+const icons = { Save, Play, Square, Undo2, Redo2, Download, FolderOpen, Move, RotateCw, Scaling, Focus, Box, Boxes, Eye, EyeOff, Copy, Trash2, Plus, Search, ChevronDown, Settings2, Layers, Grid3X3, Mountain, Trees, Package, Lightbulb, Flag, Circle, Castle, PanelBottom, Maximize, MousePointer2, Coins, ArrowUpFromLine, Landmark, Magnet, Share2, Globe, Puzzle, Trophy, Timer, Link, Github, X, Code, FileCode, Sun, Flashlight, Lamp, Workflow, PersonStanding, Sparkles, Volume2, Image, Axis3d }
 const refresh = () => createIcons({icons})
 const get = <ElementType extends HTMLElement = HTMLElement>(id:string) => document.getElementById(id) as ElementType
 const icon = (name:string) => `<i data-lucide="${name}"></i>`
@@ -31,11 +32,11 @@ document.body.innerHTML = `
 <nav><select id="template" aria-label="New project"><option value="">New project…</option><optgroup label="Projects"><option value="empty">Empty</option><option value="arena">First Person Shooter arena</option><option value="platformer">Third Person platformer</option><option value="playground">Physics playground</option></optgroup><optgroup label="Samples"><option value="beacon">Beacon Island</option><option value="course">Sky Course</option><option value="laboratory">Physics Lab</option></optgroup></select>${button('open','folder-open','Open scene file')}${button('save','save','Save locally (Ctrl+S)')}${button('export','download','Export JSON')}${button('exportHtml','file-code','Export standalone HTML','HTML')}${button('share','share-2','Share link')}<span class="divider"></span>${button('undo','undo-2','Undo (Ctrl+Z)')}${button('redo','redo-2','Redo (Ctrl+Y)')}</nav>
 <div class="spacer"></div><a class="repo" href="${repo}" target="_blank" rel="noopener" title="Source on GitHub">${icon('github')}</a>${button('play','play','Play or stop (P)','Play')}<input id="file" type="file" accept=".json" hidden></header>
 <main><aside id="outliner"><h2>${icon('layers')}Outliner <small id="count"></small><span class="spacer"></span>${button('add','plus','Show assets')}</h2><label class="search">${icon('search')}<input id="search" placeholder="Search actors"></label><button class="root" id="world">${icon('chevron-down')}${icon('globe')}<span id="rootName"></span></button><div id="list"></div></aside>
-<section id="view"><div id="canvas"></div><div id="tools"><div class="cluster">${button('select','mouse-pointer-2','Select (Q)')}${button('translate','move','Move (W)')}${button('rotate','rotate-cw','Rotate (E)')}${button('scale','scaling','Scale (R)')}<span class="divider"></span>${button('snap','magnet','Snap to grid (G)')}</div><div class="cluster">${button('focus','focus','Frame selection (F)')}${button('grid','grid-3-x-3','Toggle grid')}${button('expand','maximize','Toggle viewport (Tab)')}</div></div>
+<section id="view"><div id="canvas"></div><div id="marquee" hidden></div><div id="tools"><div class="cluster">${button('select','mouse-pointer-2','Select (Q)')}${button('translate','move','Move (W)')}${button('rotate','rotate-cw','Rotate (E)')}${button('scale','scaling','Scale (R)')}<span class="divider"></span>${button('snap','magnet','Snap to grid (G)')}${button('space','axis-3d','World or local gizmo (X)')}</div><div class="cluster">${button('focus','focus','Frame selection (F)')}${button('grid','grid-3-x-3','Toggle grid')}${button('expand','maximize','Toggle viewport (Tab)')}</div></div>
 <div id="crosshair" aria-hidden="true"></div><div id="hud"><span>${icon('coins')}<b id="score">0 / 0</b></span><span>${icon('timer')}<b id="clock">0.0s</b></span></div><div id="banner" hidden></div><button id="start" hidden>${icon('play')}Click to play</button>
-<div id="hint">W move · E rotate · R scale · F frame · Del delete</div><div id="fps"></div></section>
+<div id="hint">W move · E rotate · R scale · X local · F frame · Del delete</div><div id="fps"></div></section>
 <aside id="details"><h2>${icon('settings-2')}<span id="panelTitle">Inspector</span></h2><div id="fields"></div></aside>
-<section id="assets"><h2>${icon('boxes')}Browser<span class="tabs"><button type="button" id="tabPrefabs" class="active">Prefabs</button><button type="button" id="tabContent">Content</button></span><span class="spacer"></span><span id="assetActions">${button('importGlb','box','Import a self-contained GLB, up to 8 MiB','GLB')}${button('importMap','image','Import a texture, up to 1.2 MiB','Image')}${button('importAudio','volume-2','Import audio, up to 1.5 MiB','Audio')}</span><small id="assetHint">Drag into the viewport or click to add</small></h2><div id="cards"></div><div id="content" hidden></div></section></main>
+<section id="assets"><h2>${icon('boxes')}Browser<span class="tabs"><button type="button" id="tabPrefabs" class="active">Prefabs</button><button type="button" id="tabContent">Content</button></span><span class="spacer"></span><span id="assetActions">${button('savePrefab','package','Save the selection as a prefab','Prefab')}${button('importGlb','box','Import a self-contained GLB, up to 8 MiB','GLB')}${button('importMap','image','Import a texture, up to 1.2 MiB','Image')}${button('importAudio','volume-2','Import audio, up to 1.5 MiB','Audio')}</span><small id="assetHint">Drag into the viewport or click to add</small></h2><div id="cards"></div><div id="content" hidden></div></section></main>
 <footer>${button('drawer','panel-bottom','Toggle asset browser','Assets')}<span id="status" role="status">Ready</span><span class="spacer"></span><span id="stats"></span><select id="quality" aria-label="Render quality"><option value="2">Epic</option><option value="1">High</option><option value="0">Low</option></select><span>Strata Engine 0.3 · MIT</span></footer>
 <input id="media" type="file" hidden>
 <div id="sharePanel" hidden><div class="sheet"><h2>${icon('link')}Share this scene<span class="spacer"></span>${button('closeShare','x','Close')}</h2><p>The whole scene is packed into the link, so nothing is uploaded anywhere.</p><label>Editor link<span><input id="editLink" readonly>${button('copyEdit','copy','Copy editor link')}</span></label><label>Play-only link (embeddable)<span><input id="playLink" readonly>${button('copyPlay','copy','Copy play link')}</span></label></div></div>`
@@ -53,7 +54,25 @@ orbit.target.set(0,3.5,0);orbit.enableDamping=true;orbit.dampingFactor=.12
 orbit.update()
 const gizmo = new TransformControls(camera,canvas)
 gizmo.setSize(.77)
+gizmo.setSpace('world')
 scene.add(gizmo.getHelper())
+const pivot=new THREE.Group()
+pivot.name='selection-pivot'
+let held:{object:THREE.Object3D,parent:THREE.Object3D}[]=[]
+let driven:number[]=[]
+function releasePivot(){
+  for(const item of held)item.parent.attach(item.object)
+  held=[]
+  pivot.position.set(0,0,0)
+  pivot.quaternion.identity()
+  pivot.scale.set(1,1,1)
+  pivot.removeFromParent()
+}
+function syncNavigation(){
+  const picking=mode==='select'&&!playing&&!brush.active
+  orbit.mouseButtons.LEFT=(picking?-1:THREE.MOUSE.ROTATE) as THREE.MOUSE
+  orbit.mouseButtons.RIGHT=picking?THREE.MOUSE.ROTATE:THREE.MOUSE.PAN
+}
 const grid = new THREE.GridHelper(40,80,0x86cfff,0xe8f4ff)
 grid.position.y=.03
 grid.material.transparent=true;grid.material.opacity=.28;grid.visible=false
@@ -86,6 +105,8 @@ function validExtras(entry:Actor){
   if(entry.kind!=='Model'&&entry.loop!==undefined)return false
   if(entry.kind!=='PlayerStart'&&entry.pawn!==undefined)return false
   if(entry.kind!=='Emitter'&&(entry.emitRate!==undefined||entry.emitLife!==undefined||entry.emitSize!==undefined||entry.emitVelocity!==undefined))return false
+  const idOk=(value:unknown)=>value===undefined||typeof value==='string'&&/^[\w-]{1,40}$/.test(value)
+  if(!idOk(entry.id)||!idOk(entry.parent))return false
   return true
 }
 const validActor=(entry:Actor)=>entry&&kinds.includes(entry.kind)&&typeof entry.name==='string'&&entry.name.length<=100&&typeof entry.visible==='boolean'&&typeof entry.color==='string'&&hex.test(entry.color)&&[entry.position,entry.rotation,entry.scale].every(values=>Array.isArray(values)&&values.length===3&&values.every(value=>Number.isFinite(value)&&Math.abs(value)<=10000))&&(entry.behaviors===undefined||Array.isArray(entry.behaviors)&&entry.behaviors.every(tag=>behaviors.includes(tag)))&&(entry.script===undefined||typeof entry.script==='string'&&entry.script.length<=maxScriptLength)&&validExtras(entry)
@@ -99,8 +120,35 @@ async function decode(raw:string):Promise<Scene>{
   if(source.terrain!==undefined&&!validTerrain(source.terrain))throw Error('Invalid terrain')
   if(source.actors.some(entry=>entry.body!==undefined&&!validBody(entry.body)))throw Error('Invalid physics settings')
   if(source.actors.some(entry=>!validBlueprint(entry.blueprint,spawnable)))throw Error('Invalid blueprint')
-  await prepareModels(source.actors)
-  return {version:2,name:source.name.slice(0,60)||'Untitled',terrain:source.terrain,settings,actors:source.actors.map(entry=>({...entry,behaviors:entry.behaviors??[]}))}
+  const actors=source.actors.map(entry=>({...entry,behaviors:entry.behaviors??[]}))
+  ensureActors(actors)
+  let prefabs:Prefab[]|undefined
+  if(source.prefabs!==undefined){
+    if(!Array.isArray(source.prefabs)||source.prefabs.length>80)throw Error('Invalid prefabs')
+    const ids=new Set<string>()
+    prefabs=[]
+    for(const prefab of source.prefabs){
+      if(!prefab||typeof prefab.name!=='string'||prefab.name.length>60||!Array.isArray(prefab.actors)||prefab.actors.length<1||prefab.actors.length>200||!prefab.actors.every(validActor))throw Error('Invalid prefabs')
+      const nested=prefab.actors.map(entry=>({...entry,behaviors:entry.behaviors??[]}))
+      ensureActors(nested)
+      let id=typeof prefab.id==='string'&&/^[\w-]{1,40}$/.test(prefab.id)&&!ids.has(prefab.id)?prefab.id:makeId(ids)
+      ids.add(id)
+      prefabs.push({id,name:prefab.name.slice(0,60),actors:nested})
+    }
+  }
+  let bookmarks:(CameraBookmark|null)[]|undefined
+  if(source.bookmarks!==undefined){
+    if(!Array.isArray(source.bookmarks)||source.bookmarks.length>9)throw Error('Invalid camera bookmarks')
+    bookmarks=source.bookmarks.map(item=>{
+      if(item==null)return null
+      const mark=item as CameraBookmark
+      const point=(value:unknown)=>Array.isArray(value)&&value.length===3&&value.every(coord=>typeof coord==='number'&&Number.isFinite(coord)&&Math.abs(coord)<=10000)
+      if(!point(mark.position)||!point(mark.target))throw Error('Invalid camera bookmarks')
+      return {position:mark.position.slice(0,3),target:mark.target.slice(0,3)}
+    })
+  }
+  await prepareModels([...actors,...prefabs?.flatMap(prefab=>prefab.actors)??[]])
+  return {version:2,name:source.name.slice(0,60)||'Untitled',terrain:source.terrain,settings,actors,prefabs,bookmarks}
 }
 async function pack(text:string){
   const bytes=new Uint8Array(await new Response(new Blob([text]).stream().pipeThrough(new CompressionStream('deflate-raw'))).arrayBuffer())
@@ -124,14 +172,14 @@ async function unpack(code:string){
 const params=new URLSearchParams(location.hash.slice(1)||location.search.slice(1))
 window.addEventListener('hashchange',()=>location.reload())
 const embed=params.has('play')
-let doc:Scene=beacon(), selected=-1, playing=false, saved='', mode='translate', snapping=false, displayTime=doc.settings.time
+let doc:Scene=beacon(), selected=-1, selection:number[]=[], anchor=-1, playing=false, saved='', mode:'select'|'translate'|'rotate'|'scale'='translate', snapping=false, gizmoSpace:'world'|'local'='world', displayTime=doc.settings.time
 let frameOnRebuild=params.has('template')&&!params.get('scene')
 if(params.get('template')&&templates[params.get('template')!])doc=templates[params.get('template')!]()
 displayTime=doc.settings.time
 saved=JSON.stringify(doc)
 function snapshot(){
   const assets:string[]=[]
-  const json=JSON.stringify({doc,selected},(key,value)=>(key==='asset'||key==='map'||key==='audio')&&typeof value==='string'?assets.push(value)-1:value)
+  const json=JSON.stringify({doc,selected,selection},(key,value)=>(key==='asset'||key==='map'||key==='audio')&&typeof value==='string'?assets.push(value)-1:value)
   return {json,assets}
 }
 type Snapshot=ReturnType<typeof snapshot>
@@ -140,6 +188,7 @@ let preparing=false
 function pruneModels(){
   const keep=new Set<string>()
   for(const entry of doc.actors)if(entry.asset)keep.add(entry.asset)
+  for(const prefab of doc.prefabs??[])for(const entry of prefab.actors)if(entry.asset)keep.add(entry.asset)
   for(const state of [...past,...future])for(const asset of state.assets)keep.add(asset)
   releaseModelsExcept(keep)
 }
@@ -154,29 +203,126 @@ function restore(source:Snapshot[],target:Snapshot[]){
   target.push(snapshot())
   const {json,assets}=source.pop()!
   const state=JSON.parse(json,(key,value)=>(key==='asset'||key==='map'||key==='audio')&&typeof value==='number'?assets[value]:value)
-  doc=state.doc;selected=state.selected;displayTime=doc.settings.time;rebuild()
+  doc=state.doc
+  selected=typeof state.selected==='number'?state.selected:-1
+  selection=Array.isArray(state.selection)?state.selection.filter((index:number)=>Number.isInteger(index)&&!!doc.actors[index]):selected>=0?[selected]:[]
+  if(selected>=0&&!selection.includes(selected))selection=[selected,...selection]
+  if(!doc.actors[selected])selected=selection.at(-1)??-1
+  anchor=selected
+  displayTime=doc.settings.time
+  rebuild()
 }
 const search=get<HTMLInputElement>('search')
+const collapsed=new Set<string>()
+const actorDrag='application/x-strata-actors'
+let skipRowClick=false
+function outlinerRows(){
+  const query=search.value.trim().toLowerCase()
+  const rows:{index:number,depth:number}[]=[]
+  const keep=(index:number):boolean=>{
+    const entry=doc.actors[index]
+    if(!entry)return false
+    if(!query||entry.name.toLowerCase().includes(query))return true
+    return childIndices(doc.actors,index).some(keep)
+  }
+  const visit=(index:number,depth:number)=>{
+    if(!keep(index))return
+    rows.push({index,depth})
+    if(!query&&doc.actors[index].id&&collapsed.has(doc.actors[index].id!))return
+    for(const child of childIndices(doc.actors,index))visit(child,depth+1)
+  }
+  doc.actors.forEach((_,index)=>{if(parentIndex(doc.actors,index)<0)visit(index,0)})
+  return rows
+}
+function readActorDrag(event:DragEvent){
+  const plain=event.dataTransfer?.getData('text/plain')??''
+  const raw=event.dataTransfer?.getData(actorDrag)||(plain.startsWith('actors:')?plain.slice(7):'')
+  if(!raw)return []
+  try{
+    const parsed=raw.trim().startsWith('[')?JSON.parse(raw):raw.split(',').map(Number)
+    return Array.isArray(parsed)?parsed.filter((index):index is number=>Number.isInteger(index)&&!!doc.actors[index]):[]
+  }catch{return []}
+}
 function drawList(){
   get('count').textContent=String(doc.actors.length)
   get('rootName').textContent=doc.name;get('project').textContent=doc.name
-  get('world').classList.toggle('chosen',selected<0)
+  get('world').classList.toggle('chosen',selection.length===0)
   const list=get('list');list.replaceChildren()
-  doc.actors.forEach((entry,index)=>{
-    if(!entry.name.toLowerCase().includes(search.value.toLowerCase()))return
+  for(const {index,depth} of outlinerRows()){
+    const entry=doc.actors[index]
+    const children=childIndices(doc.actors,index)
     const row=document.createElement('div')
-    row.className=`row ${index===selected?'chosen':''} ${entry.visible?'':'hidden'}`
-    row.innerHTML=`<button>${icon(symbolOf(entry.kind))}<span></span>${hasBlueprint(entry.blueprint)?`<em title="Blueprint">${icon('workflow')}</em>`:''}${entry.script?.trim()?`<em title="Script">${icon('code')}</em>`:''}${entry.behaviors?.length?`<em title="${entry.behaviors.join(', ')}">${icon('puzzle')}</em>`:''}</button>${button('visibility'+index,entry.visible?'eye':'eye-off','Toggle visibility')}`
-    row.querySelector('span')!.textContent=entry.name
-    row.querySelector('button')!.onclick=()=>choose(index)
-    row.lastElementChild!.addEventListener('click',()=>{checkpoint();entry.visible=!entry.visible;rebuild()})
+    row.className=`row ${selection.includes(index)?'chosen':''} ${index===selected?'primary':''} ${entry.visible?'':'hidden'} ${entry.id&&collapsed.has(entry.id)?'shut':''}`
+    row.style.paddingLeft=`${depth*14}px`
+    row.draggable=true
+    const twist=document.createElement('button')
+    twist.type='button'
+    twist.className='twist'
+    twist.tabIndex=-1
+    if(children.length){
+      twist.innerHTML=icon('chevron-down')
+      twist.title=collapsed.has(entry.id!)?'Expand':'Collapse'
+      twist.onclick=event=>{
+        event.stopPropagation()
+        if(!entry.id)return
+        if(collapsed.has(entry.id))collapsed.delete(entry.id)
+        else collapsed.add(entry.id)
+        drawList()
+      }
+    }else twist.disabled=true
+    const name=document.createElement('button')
+    name.type='button'
+    name.className='name'
+    name.innerHTML=`${icon(symbolOf(entry.kind))}<span></span>${hasBlueprint(entry.blueprint)?`<em title="Blueprint">${icon('workflow')}</em>`:''}${entry.script?.trim()?`<em title="Script">${icon('code')}</em>`:''}${entry.behaviors?.length?`<em title="${entry.behaviors.join(', ')}">${icon('puzzle')}</em>`:''}`
+    name.querySelector('span')!.textContent=entry.name
+    let pickedAt=0
+    const pickRow=(event:MouseEvent)=>{
+      if(skipRowClick||performance.now()-pickedAt<400)return
+      pickedAt=performance.now()
+      if(event.shiftKey&&(event.ctrlKey||event.metaKey))choose(index,'add-range')
+      else if(event.shiftKey)choose(index,'range')
+      else if(event.ctrlKey||event.metaKey)choose(index,'toggle')
+      else choose(index)
+    }
+    name.onclick=pickRow
+    name.oncontextmenu=event=>{
+      if(!(event.ctrlKey||event.metaKey))return
+      event.preventDefault()
+      pickRow(event)
+    }
+    const eye=document.createElement('button')
+    eye.type='button'
+    eye.title='Toggle visibility'
+    eye.innerHTML=icon(entry.visible?'eye':'eye-off')
+    eye.onclick=event=>{event.stopPropagation();checkpoint();entry.visible=!entry.visible;rebuild()}
+    row.append(twist,name,eye)
+    row.ondragstart=event=>{
+      const indices=selection.includes(index)?selection.slice():[index]
+      event.dataTransfer?.setData(actorDrag,JSON.stringify(indices))
+      event.dataTransfer?.setData('text/plain',`actors:${indices.join(',')}`)
+      if(event.dataTransfer)event.dataTransfer.effectAllowed='move'
+    }
+    row.ondragover=event=>{event.preventDefault();row.classList.add('drop');if(event.dataTransfer)event.dataTransfer.dropEffect='move'}
+    row.ondragleave=()=>row.classList.remove('drop')
+    row.ondrop=event=>{
+      event.preventDefault();event.stopPropagation();row.classList.remove('drop')
+      const indices=readActorDrag(event)
+      if(!indices.length)return
+      skipRowClick=true
+      window.setTimeout(()=>{skipRowClick=false},0)
+      const count=reparent(doc.actors,indices,index)
+      if(!count){get('status').textContent='Cannot parent an actor under itself';return}
+      checkpoint()
+      rebuild()
+      get('status').textContent=count===1?`Parented ${doc.actors[indices[0]]?.name??'actor'}`:`Parented ${count} actors`
+    }
     list.append(row)
-  })
+  }
   refresh()
 }
 search.oninput=drawList
 function shownMaterial(entry:Actor){
-  const group=objects.children[selected]
+  const group=world.live[selected]?.object
   let material:THREE.MeshStandardMaterial|undefined
   const tint=new THREE.Color(entry.color).getHex()
   group?.traverse(object=>{
@@ -281,13 +427,46 @@ function mountAudio(entry:Actor,fields:HTMLElement){
     reader.readAsDataURL(file)
   }
 }
-function choose(index:number){
-  selected=doc.actors[index]?index:-1;gizmo.detach();drawList()
+function choose(index:number,gesture:'replace'|'toggle'|'range'|'add-range'='replace'){
+  if(index<0||!doc.actors[index]){
+    if(gesture==='replace'){selection=[];selected=-1;anchor=-1;showSelection()}
+    return
+  }
+  if(gesture==='toggle'){
+    selection=selection.includes(index)?selection.filter(item=>item!==index):[...selection,index]
+    selected=selection.includes(index)?index:(selection.at(-1)??-1)
+    anchor=index
+  }else if(gesture==='range'||gesture==='add-range'){
+    const order=outlinerRows().map(row=>row.index)
+    const from=order.indexOf(anchor>=0&&order.includes(anchor)?anchor:selected)
+    const to=order.indexOf(index)
+    const range=from<0||to<0?[index]:order.slice(Math.min(from,to),Math.max(from,to)+1)
+    selection=gesture==='add-range'?[...new Set([...selection,...range])]:range
+    selected=index
+  }else{
+    selection=[index]
+    selected=index
+    anchor=index
+  }
+  showSelection()
+}
+function showSelection(){
+  releasePivot()
+  gizmo.detach()
+  selection=selection.filter(index=>!!doc.actors[index])
+  if(!selection.includes(selected))selected=selection.at(-1)??-1
+  drawList()
+  world.outline.selectedObjects=!playing?selection.flatMap(index=>world.live[index]?.object??[]):[]
+  if(!selection.length){worldPanel();refresh();return}
+  if(selection.length>1)fillMulti()
+  else fillSingle()
+  attachGizmo()
+  refresh()
+}
+function fillSingle(){
   const entry=doc.actors[selected], fields=get('fields')
-  world.outline.selectedObjects=entry&&!playing?[objects.children[selected]]:[]
   if(!entry){worldPanel();refresh();return}
   get('panelTitle').textContent='Inspector'
-  if(entry.visible&&mode!=='select'&&!playing&&!brush.active)gizmo.attach(objects.children[selected])
   const tags=entry.behaviors??=[]
   const lit=isLight(entry.kind)
   const appearance=`<h3>${icon('chevron-down')}Appearance</h3><label class="prop">Base color <input type="color" id="color"></label><label class="prop">Visible <input type="checkbox" id="visible"></label><h3>${icon('chevron-down')}Material</h3>${range('metalness','Metalness',0,1,.01)}${range('roughness','Roughness',0,1,.01)}<label class="prop">Emissive color <input type="color" id="emissive"></label>${range('glow','Emissive',0,8,.05)}<label class="prop">Texture <span><button type="button" id="pickMap">Upload</button><button type="button" id="clearMap">Clear</button></span></label><p class="note" id="mapNote"></p><input id="mapFile" type="file" accept="image/png,image/jpeg,image/webp,image/gif" hidden>`
@@ -321,7 +500,7 @@ function choose(index:number){
     color.closest('label')!.after(row,loopRow)
   }
   color.onchange=()=>{checkpoint();entry.color=color.value;rebuild()}
-  const look=()=>{const group=objects.children[selected];if(group)applyLook(group,entry)}
+  const look=()=>{const group=world.live[selected]?.object;if(group)applyLook(group,entry)}
   const surface=shownMaterial(entry)
   const slider=(id:string,value:number,assign:(next:number)=>void,digits=2)=>{
     const input=get<HTMLInputElement>(id),out=get(id+'Out')
@@ -356,7 +535,7 @@ function choose(index:number){
   }
   function aimLight(){
     const settings=lightSettings(entry)
-    objects.children[selected]?.traverse(object=>{
+    world.live[selected]?.object.traverse(object=>{
       if(!(object instanceof THREE.DirectionalLight||object instanceof THREE.PointLight||object instanceof THREE.SpotLight)||!object.userData.actor)return
       object.intensity=settings.intensity
       object.color.set(entry.color)
@@ -407,11 +586,7 @@ function choose(index:number){
     checkpoint();entry.behaviors=behaviors.filter(tag=>tag===input.value?input.checked:tags.includes(tag as Behavior));rebuild()
   })
   fields.querySelector('.actions')!.insertAdjacentHTML('beforeend',button('ground','arrow-up-from-line','Place on terrain (End)'))
-  get('ground').onclick=()=>{
-    const [x,,z]=entry.position,height=world.terrain.height(x,z)
-    if(height===-100){get('status').textContent='No terrain beneath selection';return}
-    checkpoint();entry.position[1]+=height-world.live[selected].bounds.min.y;rebuild()
-  }
+  get('ground').onclick=()=>groundActors([selected])
   get('delete').onclick=remove
   get('duplicate').onclick=duplicate
   transforms.forEach(key=>entry[key].forEach((value,num)=>{
@@ -423,6 +598,28 @@ function choose(index:number){
       rebuild()
     }
   }))
+  const parentActor=entry.parent?doc.actors.find(item=>item.id===entry.parent):undefined
+  const parentRow=document.createElement('label')
+  parentRow.className='prop'
+  const parentName=document.createElement('span')
+  parentName.textContent=parentActor?.name??'World'
+  parentRow.append('Parent ',parentName)
+  if(parentActor){
+    const clearParent=document.createElement('button')
+    clearParent.type='button'
+    clearParent.textContent='Unparent'
+    clearParent.onclick=()=>{
+      const count=reparent(doc.actors,[selected],-1)
+      if(!count)return
+      checkpoint();rebuild();get('status').textContent=`Unparented ${entry.name}`
+    }
+    parentRow.append(clearParent)
+  }
+  const parentNote=document.createElement('p')
+  parentNote.className='note'
+  parentNote.textContent=parentActor?'Drag in the outliner to reparent. These numbers are local to the parent.':'Drag this actor onto another row to parent it. Children inherit that transform.'
+  const parentHeading=[...fields.querySelectorAll('h3')].find(heading=>heading.textContent?.includes('Appearance'))
+  parentHeading?.before(parentRow,parentNote)
   mountAudio(entry,fields)
   mountBlueprint(entry,fields)
   const block=document.createElement('div')
@@ -459,9 +656,123 @@ function choose(index:number){
   fields.append(block)
   refresh()
 }
+function sameValue(values:number[]){return values.every(value=>Math.abs(value-values[0])<1e-4)}
+function fillMulti(){
+  const entries=selection.map(index=>doc.actors[index]).filter(Boolean)
+  const fields=get('fields')
+  get('panelTitle').textContent='Inspector'
+  const kindsSame=entries.every(entry=>entry.kind===entries[0].kind)
+  fields.innerHTML=`<div class="title">${icon('layers')}<span>${entries.length} actors</span></div><div class="actions">${button('duplicate','copy','Duplicate (Ctrl+D)','Duplicate')}${button('delete','trash-2','Delete actors (Del)','Delete')}${button('saveSelection','package','Save as prefab','Prefab')}</div><p class="note">${kindsSame?entries[0].kind:'Mixed kinds'}. Typing in a blank field sets that value on every selected actor. Drag the gizmo to move them together.</p><h3>${icon('chevron-down')}Transform</h3>${transforms.map(key=>`<fieldset><legend>${key}${key==='rotation'?' (°)':''}</legend>${['X','Y','Z'].map((axis,num)=>`<label>${axis}<input aria-label="${key} ${axis}" type="number" step="${key==='rotation'?5:.1}" id="${key}${num}" placeholder="—"></label>`).join('')}</fieldset>`).join('')}<h3>${icon('chevron-down')}Appearance</h3><label class="prop">Base color <input type="color" id="color"></label><label class="prop">Visible <input type="checkbox" id="visible"></label><h3>${icon('chevron-down')}Behaviors</h3><div class="chips">${behaviors.map(tag=>`<label class="chip" title="${behaviorHelp[tag]}"><input type="checkbox" value="${tag}">${tag}</label>`).join('')}</div><p class="note">Checked behaviors are on every actor. A dash means only some of them. Select one actor to edit its script or blueprint.</p>`
+  transforms.forEach(key=>{
+    entries[0][key].forEach((_,num)=>{
+      const input=get<HTMLInputElement>(key+num)
+      const values=entries.map(entry=>key==='rotation'?THREE.MathUtils.radToDeg(entry[key][num]):entry[key][num])
+      if(sameValue(values))input.value=String(+values[0].toFixed(3))
+      input.onchange=()=>{
+        const next=input.valueAsNumber
+        if(!Number.isFinite(next)||Math.abs(next)>10000){showSelection();return}
+        checkpoint()
+        const stored=key==='rotation'?THREE.MathUtils.degToRad(next):next
+        for(const entry of entries)entry[key][num]=stored
+        rebuild()
+      }
+    })
+  })
+  const color=get<HTMLInputElement>('color')
+  if(entries.every(entry=>entry.color===entries[0].color))color.value=entries[0].color
+  color.onchange=()=>{checkpoint();for(const entry of entries)entry.color=color.value;rebuild()}
+  const visible=get<HTMLInputElement>('visible')
+  visible.checked=entries.every(entry=>entry.visible)
+  visible.indeterminate=entries.some(entry=>entry.visible)&&!visible.checked
+  visible.onchange=()=>{checkpoint();for(const entry of entries)entry.visible=visible.checked;rebuild()}
+  fields.querySelectorAll<HTMLInputElement>('.chip input').forEach(input=>{
+    const count=entries.filter(entry=>entry.behaviors?.includes(input.value as Behavior)).length
+    input.checked=count===entries.length
+    input.indeterminate=count>0&&count<entries.length
+    input.onchange=()=>{
+      checkpoint()
+      for(const entry of entries){
+        const tags=new Set(entry.behaviors??[])
+        if(input.checked)tags.add(input.value as Behavior)
+        else tags.delete(input.value as Behavior)
+        entry.behaviors=behaviors.filter(tag=>tags.has(tag))
+      }
+      rebuild()
+    }
+  })
+  get('duplicate').onclick=duplicate
+  get('delete').onclick=remove
+  get('saveSelection').onclick=()=>savePrefab()
+  fields.querySelector('.actions')!.insertAdjacentHTML('beforeend',button('ground','arrow-up-from-line','Place on terrain (End)'))
+  get('ground').onclick=()=>groundActors(selection)
+  refresh()
+}
+function groundActors(indices:number[]){
+  const tops=topmost(doc.actors,indices.filter(index=>!!doc.actors[index]))
+  const plans:{index:number,matrix:THREE.Matrix4}[]=[]
+  for(const index of tops){
+    const matrix=worldMatrix(doc.actors,index)
+    const position=new THREE.Vector3().setFromMatrixPosition(matrix)
+    const height=world.terrain.height(position.x,position.z)
+    const minY=world.live[index]?.bounds.min.y
+    if(height===-100||minY===undefined||!Number.isFinite(minY))continue
+    position.y+=height-minY
+    matrix.setPosition(position)
+    plans.push({index,matrix})
+  }
+  if(!plans.length){get('status').textContent='No terrain beneath selection';return}
+  checkpoint()
+  for(const plan of plans){
+    const parent=parentIndex(doc.actors,plan.index)
+    const basis=parent>=0?worldMatrix(doc.actors,parent):new THREE.Matrix4()
+    writeLocal(doc.actors[plan.index],basis.clone().invert().multiply(plan.matrix))
+  }
+  rebuild()
+  get('status').textContent=plans.length===1?'Placed on terrain':`Placed ${plans.length} actors on terrain`
+}
+function placePivot(indices:number[],tops:number[]){
+  const center=new THREE.Vector3()
+  for(const index of tops)center.add(world.live[index].object.getWorldPosition(new THREE.Vector3()))
+  center.multiplyScalar(1/tops.length)
+  pivot.position.copy(center)
+  pivot.scale.set(1,1,1)
+  if(gizmoSpace==='local'){
+    const primary=indices.includes(selected)?selected:tops[0]
+    world.live[primary].object.getWorldQuaternion(pivot.quaternion)
+  }else pivot.quaternion.identity()
+  scene.add(pivot)
+  pivot.updateMatrixWorld(true)
+}
+function grabGroup(){
+  if(held.length||driven.length<2)return
+  pivot.updateMatrixWorld(true)
+  for(const index of driven){
+    const object=world.live[index]?.object
+    if(!object)continue
+    held.push({object,parent:object.parent??objects})
+    pivot.attach(object)
+  }
+}
+function attachGizmo(){
+  gizmo.detach()
+  releasePivot()
+  driven=[]
+  if(playing||brush.active||mode==='select')return
+  const indices=selection.filter(index=>doc.actors[index]?.visible&&world.live[index]?.object)
+  if(!indices.length)return
+  const tops=topmost(doc.actors,indices).filter(index=>indices.includes(index))
+  if(!tops.length)return
+  driven=tops
+  if(tops.length===1){gizmo.attach(world.live[tops[0]].object);return}
+  placePivot(indices,tops)
+  gizmo.attach(pivot)
+}
 function rebuild(){
+  releasePivot()
+  selection=selection.filter(index=>!!doc.actors[index])
+  if(!selection.includes(selected))selected=selection.at(-1)??-1
   world.setTerrain(doc.terrain)
-  gizmo.detach();world.load(doc.actors);world.apply({...doc.settings,time:displayTime});choose(selected)
+  gizmo.detach();world.load(doc.actors);world.apply({...doc.settings,time:displayTime});showSelection()
   get('dirty').textContent=JSON.stringify(doc)===saved?'':' •'
   get<HTMLButtonElement>('undo').disabled=!past.length
   get<HTMLButtonElement>('redo').disabled=!future.length
@@ -487,25 +798,185 @@ function place(entry:Actor,point?:THREE.Vector3){
 function insert(entry:Actor){
   if(entry.asset&&doc.actors.reduce((size,item)=>size+(item.asset?.length??0),entry.asset.length)>maxSceneBytes-1024*1024){get('status').textContent=sceneLimit;return}
   if(doc.actors.length>=500){get('status').textContent='Scene limit: 500 actors';return}
-  checkpoint();search.value='';selected=doc.actors.push(entry)-1;rebuild()
+  checkpoint();search.value='';selected=doc.actors.push(entry)-1;selection=[selected];anchor=selected;rebuild()
   get('list').scrollTop=get('list').scrollHeight
   get('status').textContent=`Added ${entry.name}`
 }
-function remove(){if(doc.actors[selected]){checkpoint();get('status').textContent=`Deleted ${doc.actors[selected].name}`;doc.actors.splice(selected,1);selected=-1;rebuild()}}
-function duplicate(){if(doc.actors[selected]){const copy=structuredClone(doc.actors[selected]);copy.name=copy.name.slice(0,95)+' copy';copy.position[0]+=snapping?1:2;insert(copy)}}
+function remove(){
+  const indices=selection.filter(index=>!!doc.actors[index])
+  if(!indices.length){get('status').textContent='Select an actor to delete';return}
+  const label=indices.length===1?doc.actors[indices[0]].name:`${indices.length} actors`
+  checkpoint()
+  releaseRemoved(doc.actors,new Set(indices))
+  doc.actors=doc.actors.filter((_,index)=>!indices.includes(index))
+  selection=[];selected=-1;anchor=-1
+  rebuild()
+  get('status').textContent=`Deleted ${label}`
+}
+let clipboard:Actor[]|null=null
+let pasteCount=0
+function cloneContained(indices:number[]){
+  ensureActors(doc.actors)
+  const tops=topmost(doc.actors,indices)
+  const ordered=subtree(doc.actors,tops)
+  const idMap=new Map<string,string>()
+  for(const index of ordered)idMap.set(doc.actors[index].id!,makeId())
+  return ordered.map(index=>{
+    const copy=structuredClone(doc.actors[index])
+    copy.id=idMap.get(copy.id!)!
+    const internal=!!copy.parent&&ordered.some(item=>doc.actors[item].id===copy.parent)
+    if(internal&&copy.parent)copy.parent=idMap.get(copy.parent)
+    else{
+      delete copy.parent
+      if(tops.includes(index))writeLocal(copy,worldMatrix(doc.actors,index))
+    }
+    return copy
+  })
+}
+function insertMany(entries:Actor[],message:string){
+  if(!entries.length)return
+  const extra=entries.reduce((size,entry)=>size+(entry.asset?.length??0),0)
+  const used=doc.actors.reduce((size,item)=>size+(item.asset?.length??0),0)
+  if(extra&&used+extra>maxSceneBytes-1024*1024){get('status').textContent=sceneLimit;return}
+  if(doc.actors.length+entries.length>500){get('status').textContent='Scene limit: 500 actors';return}
+  checkpoint()
+  ensureActors(entries)
+  const start=doc.actors.length
+  doc.actors.push(...entries)
+  selection=entries.map((_,index)=>start+index)
+  selected=start
+  anchor=start
+  search.value=''
+  rebuild()
+  get('list').scrollTop=get('list').scrollHeight
+  get('status').textContent=message
+}
+function pasteCopies(source:Actor[],message:string,repeat=1){
+  const clones=structuredClone(source)
+  const idMap=new Map<string,string>()
+  for(const entry of clones){const next=makeId();idMap.set(entry.id!,next);entry.id=next}
+  const offset=(snapping?1:2)*repeat
+  for(const entry of clones){
+    if(entry.parent&&idMap.has(entry.parent))entry.parent=idMap.get(entry.parent)
+    else{
+      delete entry.parent
+      entry.position[0]+=offset
+      entry.name=`${entry.name.replace(/ copy$/,'')} copy`.slice(0,100)
+    }
+  }
+  insertMany(clones,message)
+}
+function duplicate(){
+  const indices=selection.filter(index=>!!doc.actors[index])
+  if(!indices.length){get('status').textContent='Select an actor to duplicate';return}
+  const copies=cloneContained(indices)
+  pasteCopies(copies,`Duplicated ${copies.length} actor${copies.length===1?'':'s'}`)
+}
+function copySelection(){
+  const indices=selection.filter(index=>!!doc.actors[index])
+  if(!indices.length){get('status').textContent='Select actors to copy';return}
+  clipboard=cloneContained(indices)
+  pasteCount=0
+  get('status').textContent=`Copied ${clipboard.length} actor${clipboard.length===1?'':'s'}`
+}
+function paste(){
+  if(!clipboard?.length){get('status').textContent='Nothing to paste';return}
+  pasteCount++
+  pasteCopies(clipboard,`Pasted ${clipboard.length} actor${clipboard.length===1?'':'s'}`,pasteCount)
+}
+function savePrefab(){
+  const indices=selection.filter(index=>!!doc.actors[index])
+  if(!indices.length){get('status').textContent='Select actors to save as a prefab';showAssetTab('content');return}
+  if((doc.prefabs?.length??0)>=80){get('status').textContent='Prefab limit: 80';return}
+  const actors=cloneContained(indices)
+  const roots=actors.filter(entry=>!entry.parent)
+  if(!roots.length)return
+  const pivot=roots[0].position.slice()
+  for(const root of roots){
+    root.position[0]=+(root.position[0]-pivot[0]).toFixed(4)
+    root.position[1]=+(root.position[1]-pivot[1]).toFixed(4)
+    root.position[2]=+(root.position[2]-pivot[2]).toFixed(4)
+  }
+  const fallback=(roots.length===1?roots[0].name:`${doc.actors[indices[0]].name} set`).replace(/ copy$/,'').slice(0,60)
+  const named=prompt('Prefab name',fallback)
+  if(named===null)return
+  const name=named.trim().slice(0,60)
+  if(!name)return
+  checkpoint()
+  const id=makeId(new Set((doc.prefabs??[]).map(item=>item.id)))
+  doc.prefabs=[...(doc.prefabs??[]),{id,name,actors}]
+  showAssetTab('content')
+  rebuild()
+  get('status').textContent=`Saved prefab ${name}`
+}
+function instancePrefab(prefab:Prefab,point?:THREE.Vector3){
+  const clones=structuredClone(prefab.actors)
+  ensureActors(clones)
+  const idMap=new Map<string,string>()
+  for(const entry of clones){const next=makeId();idMap.set(entry.id!,next);entry.id=next}
+  for(const entry of clones){
+    if(entry.parent&&idMap.has(entry.parent))entry.parent=idMap.get(entry.parent)
+    else delete entry.parent
+  }
+  const roots=clones.filter(entry=>!entry.parent)
+  const drop=point?.clone()??new THREE.Vector3(+(orbit.target.x+2).toFixed(1),0,+(orbit.target.z+2).toFixed(1))
+  if(!point){const height=world.terrain.height(drop.x,drop.z);if(height!==-100)drop.y=height}
+  if(snapping){drop.x=Math.round(drop.x*2)/2;drop.z=Math.round(drop.z*2)/2}
+  for(const root of roots){root.position[0]+=drop.x;root.position[1]+=drop.y;root.position[2]+=drop.z}
+  let groups:THREE.Group[]
+  try{groups=clones.map(entry=>model(entry))}
+  catch{get('status').textContent='Could not instance this prefab';return}
+  linkObjects(clones,groups)
+  const bounds=new THREE.Box3()
+  for(const root of roots){const object=groups[clones.indexOf(root)];if(object)bounds.expandByObject(object)}
+  if(!bounds.isEmpty()&&Number.isFinite(bounds.min.y)){const lift=drop.y-bounds.min.y;for(const root of roots)root.position[1]+=lift}
+  for(const group of groups)group.traverse(object=>{
+    if(!(object instanceof THREE.Mesh))return
+    for(const material of [object.material].flat())if(material?.userData?.owned)material.dispose()
+  })
+  insertMany(clones,`Instanced ${prefab.name}`)
+  showAssetTab('content')
+}
+function saveBookmark(slot:number){
+  const marks=(doc.bookmarks??Array.from({length:9},()=>null)).slice(0,9)
+  while(marks.length<9)marks.push(null)
+  marks[slot]={position:camera.position.toArray().map(value=>+value.toFixed(3)),target:orbit.target.toArray().map(value=>+value.toFixed(3))}
+  checkpoint()
+  doc.bookmarks=marks
+  stable=snapshot()
+  get('dirty').textContent=JSON.stringify(doc)===saved?'':' •'
+  get<HTMLButtonElement>('undo').disabled=!past.length
+  get<HTMLButtonElement>('redo').disabled=!future.length
+  get('status').textContent=`Saved camera bookmark ${slot+1}`
+}
+function recallBookmark(slot:number){
+  const mark=doc.bookmarks?.[slot]
+  if(!mark){get('status').textContent=`Camera bookmark ${slot+1} is empty`;return}
+  camera.position.fromArray(mark.position)
+  orbit.target.fromArray(mark.target)
+  orbit.update()
+  get('status').textContent=`Camera bookmark ${slot+1}`
+}
 function load(next:Scene,message:string,frame=false){
   if(playing)setPlaying(false)
   if(playing)return
   frameOnRebuild=frame
-  checkpoint();doc=next;selected=-1;search.value='';displayTime=doc.settings.time;rebuild();get('status').textContent=message
+  checkpoint();doc=next;selected=-1;selection=[];anchor=-1;search.value='';displayTime=doc.settings.time;rebuild();get('status').textContent=message
 }
 let beforeDrag=stable
 gizmo.addEventListener('dragging-changed',event=>{
   orbit.enabled=!event.value
-  if(event.value){beforeDrag=stable;return}
-  const object=gizmo.object,entry=doc.actors[selected]
-  if(!object||!entry)return
-  entry.position=object.position.toArray().map(value=>+value.toFixed(4));entry.rotation=object.rotation.toArray().slice(0,3) as number[];entry.scale=object.scale.toArray()
+  if(event.value){beforeDrag=stable;grabGroup();return}
+  const indices=driven.slice()
+  releasePivot()
+  if(!indices.length)return
+  for(const index of indices){
+    const object=world.live[index]?.object,entry=doc.actors[index]
+    if(!object||!entry)continue
+    entry.position=object.position.toArray().map(value=>+value.toFixed(4))
+    entry.rotation=[+object.rotation.x.toFixed(5),+object.rotation.y.toFixed(5),+object.rotation.z.toFixed(5)]
+    entry.scale=object.scale.toArray().map(value=>+value.toFixed(4))
+  }
   if(snapshot().json!==beforeDrag.json)checkpoint(beforeDrag)
   rebuild()
 })
@@ -520,11 +991,13 @@ function commitTerrain(data:Terrain){
   get('status').textContent='Sculpted terrain'
 }
 const brush=terrainBrush(world,commitTerrain)
-function editHint(){return brush.active?'Drag to sculpt · Right drag to pan · T to exit':'W move · E rotate · R scale · F frame · Del delete'}
+function editHint(){return brush.active?'Drag to sculpt · Right drag to pan · T to exit':mode==='select'?'Drag a box to select · Shift adds · Right-drag orbits · Ctrl+C/V copy':'W move · E rotate · R scale · X local · Shift-drag box · F frame'}
 function sculpt(enabled:boolean){
   brush.toggle(enabled);get('sculpt').classList.toggle('active',enabled)
   get('hint').textContent=editHint()
-  choose(enabled?-1:selected)
+  syncNavigation()
+  if(enabled)choose(-1)
+  else showSelection()
 }
 get('sculpt').onclick=()=>sculpt(!brush.active)
 brush.done.onclick=()=>sculpt(false)
@@ -533,8 +1006,18 @@ for(const tool of ['select','translate','rotate','scale'] as const){
     if(brush.active)sculpt(false)
     get(mode).classList.remove('active');mode=tool;get(mode).classList.add('active')
     if(tool!=='select')gizmo.setMode(tool)
-    choose(selected)
+    syncNavigation()
+    if(!playing)get('hint').textContent=editHint()
+    showSelection()
   }
+}
+syncNavigation()
+get('space').onclick=()=>{
+  gizmoSpace=gizmoSpace==='world'?'local':'world'
+  gizmo.setSpace(gizmoSpace)
+  get('space').classList.toggle('active',gizmoSpace==='local')
+  get('status').textContent=gizmoSpace==='local'?'Local gizmo':'World gizmo'
+  if(!playing&&!brush.active)attachGizmo()
 }
 get(mode).classList.add('active')
 get('snap').onclick=()=>{
@@ -543,15 +1026,16 @@ get('snap').onclick=()=>{
   get('status').textContent=snapping?'Snapping on: 0.5 m · 15° · 0.25×':'Snapping off'
 }
 get('focus').onclick=()=>{
-  const entry=doc.actors[selected], object=objects.children[selected]
-  if(!entry||!object){get('status').textContent='Select an actor to frame';return}
-  const bounds=new THREE.Box3().setFromObject(object)
+  const indices=selection.filter(index=>world.live[index]?.object)
+  if(!indices.length){get('status').textContent='Select an actor to frame';return}
+  const bounds=new THREE.Box3()
+  for(const index of indices)bounds.expandByObject(world.live[index].object)
   if(bounds.isEmpty()||!Number.isFinite(bounds.min.x)){get('status').textContent='Nothing to frame on this actor';return}
   const offset=camera.position.clone().sub(orbit.target)
   if(offset.lengthSq()<1e-6)offset.set(1,.6,1)
   offset.normalize().multiplyScalar(Math.max(4,bounds.getSize(new THREE.Vector3()).length()*1.6))
   bounds.getCenter(orbit.target);camera.position.copy(orbit.target).add(offset);orbit.update()
-  get('status').textContent=`Framed ${entry.name}`
+  get('status').textContent=indices.length===1?`Framed ${doc.actors[indices[0]].name}`:`Framed ${indices.length} actors`
 }
 function frameActors(){
   const bounds=new THREE.Box3()
@@ -563,7 +1047,20 @@ function frameActors(){
   camera.position.copy(center).add(new THREE.Vector3(.85,.62,1).normalize().multiplyScalar(Math.max(12,span*.8)))
   orbit.update()
 }
-get('world').onclick=()=>choose(-1)
+get('world').onclick=()=>{if(!skipRowClick)choose(-1)}
+get('world').ondragover=event=>{event.preventDefault();get('world').classList.add('drop');if(event.dataTransfer)event.dataTransfer.dropEffect='move'}
+get('world').ondragleave=()=>get('world').classList.remove('drop')
+get('world').ondrop=event=>{
+  event.preventDefault();get('world').classList.remove('drop')
+  const indices=readActorDrag(event)
+  if(!indices.length)return
+  skipRowClick=true
+  window.setTimeout(()=>{skipRowClick=false},0)
+  const count=reparent(doc.actors,indices,-1)
+  if(!count){get('status').textContent='Already at the world root';return}
+  checkpoint();rebuild();get('status').textContent=count===1?'Unparented 1 actor':`Unparented ${count} actors`
+}
+get('savePrefab').onclick=()=>savePrefab()
 get('grid').onclick=()=>get('grid').classList.toggle('active',grid.visible=!grid.visible)
 get('expand').onclick=()=>document.body.classList.toggle('wide')
 get('drawer').onclick=()=>document.body.classList.toggle('collapsed')
@@ -649,7 +1146,7 @@ media.onchange=()=>{
 }
 const prefabType='application/x-strata-prefab'
 const assetType='application/x-strata-asset'
-type ContentItem={kind:'model'|'texture'|'audio',name:string,asset?:string,animation?:string,loop?:boolean,map?:string,audio?:string}
+type ContentItem={kind:'model'|'texture'|'audio'|'prefab',name:string,asset?:string,animation?:string,loop?:boolean,map?:string,audio?:string,prefabId?:string}
 let catalog:ContentItem[]=[]
 let contentDragged=false
 function showAssetTab(tab:'prefabs'|'content'){
@@ -659,11 +1156,12 @@ function showAssetTab(tab:'prefabs'|'content'){
   get('content').hidden=!content
   get('tabPrefabs').classList.toggle('active',!content)
   get('tabContent').classList.toggle('active',content)
-  get('assetHint').textContent=content?'Models, textures, and audio in this scene. Drag one into the viewport.':'Drag a prefab into the viewport or click to add'
+  get('assetHint').textContent=content?'Prefabs, models, textures, and audio in this scene. Drag one into the viewport.':'Drag a prefab into the viewport or click to add'
 }
 function drawContent(){
   catalog=[]
   const seen=new Set<string>()
+  for(const prefab of doc.prefabs??[])catalog.push({kind:'prefab',name:prefab.name,prefabId:prefab.id})
   for(const entry of doc.actors){
     if(entry.kind==='Model'&&entry.asset&&!seen.has('m'+entry.asset)){seen.add('m'+entry.asset);catalog.push({kind:'model',name:entry.name,asset:entry.asset,animation:entry.animation,loop:entry.loop})}
     if(entry.map&&!seen.has('t'+entry.map)){seen.add('t'+entry.map);catalog.push({kind:'texture',name:entry.name,map:entry.map})}
@@ -674,7 +1172,7 @@ function drawContent(){
   if(!catalog.length){
     const emptyNote=document.createElement('p')
     emptyNote.className='empty note'
-    emptyNote.textContent='No models, textures, or audio in this scene. Import a GLB, image, or sound, then drag it into the viewport.'
+    emptyNote.textContent='No prefabs, models, textures, or audio yet. Select actors and press Prefab, or import a GLB, image, or sound.'
     host.append(emptyNote)
     return
   }
@@ -683,7 +1181,8 @@ function drawContent(){
     card.type='button'
     card.className='content-card'
     card.draggable=true
-    card.title=`Drag ${item.name} into the viewport`
+    const prefab=item.kind==='prefab'?doc.prefabs?.find(entry=>entry.id===item.prefabId):undefined
+    card.title=prefab?`Prefab · ${prefab.actors.length} actor${prefab.actors.length===1?'':'s'}. Drag into the viewport`:`Drag ${item.name} into the viewport`
     if(item.kind==='texture'&&item.map){
       const img=document.createElement('img')
       img.alt=''
@@ -694,8 +1193,23 @@ function drawContent(){
       const mark=document.createElement('span')
       mark.className='mark'
       const mime=/^data:([^;,]+)/i.exec(item.audio??'')?.[1]??''
-      mark.textContent=item.kind==='model'?'GLB':/mpeg|mp3/i.test(mime)?'MP3':/wav/i.test(mime)?'WAV':/ogg/i.test(mime)?'OGG':/webm/i.test(mime)?'WebM':'Audio'
+      mark.textContent=item.kind==='prefab'?'Prefab':item.kind==='model'?'GLB':/mpeg|mp3/i.test(mime)?'MP3':/wav/i.test(mime)?'WAV':/ogg/i.test(mime)?'OGG':/webm/i.test(mime)?'WebM':'Audio'
       card.append(mark)
+    }
+    if(item.kind==='prefab'){
+      const removePrefab=document.createElement('span')
+      removePrefab.className='mini'
+      removePrefab.title='Delete prefab'
+      removePrefab.textContent='×'
+      removePrefab.onclick=event=>{
+        event.stopPropagation()
+        checkpoint()
+        doc.prefabs=(doc.prefabs??[]).filter(entry=>entry.id!==item.prefabId)
+        if(!doc.prefabs.length)delete doc.prefabs
+        rebuild()
+        get('status').textContent=`Deleted prefab ${item.name}`
+      }
+      card.append(removePrefab)
     }
     const label=document.createElement('span')
     label.className='label'
@@ -749,6 +1263,11 @@ function storeAudio(url:string,name:string,point?:THREE.Vector3,actorIndex=-1){
 }
 function useContent(item:ContentItem,point?:THREE.Vector3,actorIndex=-1){
   if(playing||preparing)return
+  if(item.kind==='prefab'){
+    const prefab=doc.prefabs?.find(entry=>entry.id===item.prefabId)
+    if(prefab)instancePrefab(prefab,point)
+    return
+  }
   if(item.kind==='texture'&&item.map){storeImage(item.map,point,actorIndex);return}
   if(item.kind==='audio'&&item.audio){storeAudio(item.audio,item.name,point,actorIndex);return}
   if(!item.asset)return
@@ -761,11 +1280,11 @@ function useContent(item:ContentItem,point?:THREE.Vector3,actorIndex=-1){
 function viewHit(clientX:number,clientY:number){
   const rect=canvas.getBoundingClientRect(),ray=new THREE.Raycaster()
   ray.setFromCamera(new THREE.Vector2((clientX-rect.left)*2/rect.width-1,1-(clientY-rect.top)*2/rect.height),camera)
-  const hit=ray.intersectObjects([world.terrain.mesh,...objects.children.filter(object=>object.visible)],true)[0]
+  const hit=ray.intersectObjects([world.terrain.mesh,...world.live.filter(item=>item.object.visible).map(item=>item.object)],true)[0]
   if(!hit)return
   let node:THREE.Object3D|null=hit.object,actorIndex=-1
   while(node){
-    const index=objects.children.indexOf(node)
+    const index=world.live.findIndex(item=>item.object===node)
     if(index>=0){actorIndex=index;break}
     node=node.parent
   }
@@ -911,7 +1430,7 @@ function setPlaying(next:boolean,simulate=false){
   if(playing){
     get('crosshair').classList.remove('on','hit')
     primeAudio()
-    orbit.saveState();gizmo.detach();world.outline.selectedObjects=[];oldGrid=grid.visible;grid.visible=false
+    releasePivot();orbit.saveState();gizmo.detach();world.outline.selectedObjects=[];oldGrid=grid.visible;grid.visible=false
     if(spectator)get('hint').textContent='Simulation · Orbit to inspect · R restart · Esc discard'
     else{camera.fov=70;camera.updateProjectionMatrix()}
     void resetSimulation(true)
@@ -920,6 +1439,7 @@ function setPlaying(next:boolean,simulate=false){
     if(document.pointerLockElement)document.exitPointerLock()
     camera.fov=48;camera.updateProjectionMatrix();grid.visible=oldGrid;orbit.reset();rebuild();syncCrosshair()
   }
+  syncNavigation()
   refresh()
 }
 get('play').onclick=()=>setPlaying(!playing)
@@ -938,6 +1458,50 @@ get('bake').onclick=()=>{
   setPlaying(false);get('status').textContent=`Kept ${bodies.length} simulated transforms`
 }
 let start:THREE.Vector2|null=null
+let marquee:{x:number,y:number,additive:boolean}|null=null
+function hideMarquee(){get('marquee').hidden=true;marquee=null}
+function paintMarquee(x0:number,y0:number,x1:number,y1:number){
+  const host=get('view').getBoundingClientRect(),box=get('marquee')
+  box.hidden=false
+  box.style.left=`${Math.min(x0,x1)-host.left}px`
+  box.style.top=`${Math.min(y0,y1)-host.top}px`
+  box.style.width=`${Math.abs(x1-x0)}px`
+  box.style.height=`${Math.abs(y1-y0)}px`
+}
+function actorsInRect(x0:number,y0:number,x1:number,y1:number){
+  const host=canvas.getBoundingClientRect()
+  const left=Math.min(x0,x1),right=Math.max(x0,x1),top=Math.min(y0,y1),bottom=Math.max(y0,y1)
+  const found:number[]=[],bounds=new THREE.Box3(),corner=new THREE.Vector3()
+  for(let index=0;index<doc.actors.length;index++){
+    const object=world.live[index]?.object
+    if(!object?.visible||!doc.actors[index].visible)continue
+    bounds.setFromObject(object)
+    if(bounds.isEmpty())continue
+    let minX=Infinity,minY=Infinity,maxX=-Infinity,maxY=-Infinity,seen=0
+    const project=(x:number,y:number,z:number)=>{
+      corner.set(x,y,z).project(camera)
+      if(corner.z<-1||corner.z>1)return
+      const sx=(corner.x*.5+.5)*host.width+host.left,sy=(-corner.y*.5+.5)*host.height+host.top
+      minX=Math.min(minX,sx);maxX=Math.max(maxX,sx);minY=Math.min(minY,sy);maxY=Math.max(maxY,sy);seen++
+    }
+    for(const x of [bounds.min.x,bounds.max.x])for(const y of [bounds.min.y,bounds.max.y])for(const z of [bounds.min.z,bounds.max.z])project(x,y,z)
+    bounds.getCenter(corner);project(corner.x,corner.y,corner.z)
+    if(!seen||maxX<left||minX>right||maxY<top||minY>bottom)continue
+    found.push(index)
+  }
+  return found
+}
+function pickActor(clientX:number,clientY:number){
+  const rect=canvas.getBoundingClientRect(),ray=new THREE.Raycaster()
+  ray.setFromCamera(new THREE.Vector2((clientX-rect.left)/rect.width*2-1,1-(clientY-rect.top)/rect.height*2),camera)
+  let node:THREE.Object3D|null=ray.intersectObjects(world.live.filter(item=>item.object.visible).map(item=>item.object),true)[0]?.object??null
+  while(node){
+    const index=world.live.findIndex(item=>item.object===node)
+    if(index>=0)return index
+    node=node.parent
+  }
+  return -1
+}
 canvas.onpointerdown=event=>{
   if(brush.active)return
   if(playing){
@@ -956,17 +1520,42 @@ canvas.onpointerdown=event=>{
     return
   }
   start=gizmo.axis||event.button!==0?null:new THREE.Vector2(event.clientX,event.clientY)
+  if(start&&mode!=='select'&&(event.shiftKey||event.altKey))orbit.enabled=false
 }
-canvas.onpointermove=event=>{if(playing&&!spectator&&(event.buttons||document.pointerLockElement===canvas)){yaw-=event.movementX*.0032;pitch=THREE.MathUtils.clamp(pitch-event.movementY*.0032,-1.5,1.5)}}
+canvas.onpointermove=event=>{
+  if(playing&&!spectator&&(event.buttons||document.pointerLockElement===canvas)){yaw-=event.movementX*.0032;pitch=THREE.MathUtils.clamp(pitch-event.movementY*.0032,-1.5,1.5);return}
+  if(!start||playing||brush.active||gizmo.dragging)return
+  if(start.distanceTo(new THREE.Vector2(event.clientX,event.clientY))<6)return
+  if(mode!=='select'&&!event.shiftKey&&!event.altKey)return
+  if(!marquee){
+    marquee={x:start.x,y:start.y,additive:event.shiftKey||event.ctrlKey||event.metaKey||event.altKey}
+    canvas.setPointerCapture(event.pointerId)
+  }
+  paintMarquee(start.x,start.y,event.clientX,event.clientY)
+}
 canvas.onpointerup=event=>{
-  if(playing||brush.active||!start||start.distanceTo(new THREE.Vector2(event.clientX,event.clientY))>4)return
-  const rect=canvas.getBoundingClientRect(),ray=new THREE.Raycaster()
-  ray.setFromCamera(new THREE.Vector2((event.clientX-rect.left)/rect.width*2-1,1-(event.clientY-rect.top)/rect.height*2),camera)
-  let hit=ray.intersectObjects(objects.children.filter(object=>object.visible))[0]?.object
-  while(hit&&hit.parent!==objects)hit=hit.parent!
-  choose(hit?objects.children.indexOf(hit):-1)
+  const origin=start,box=marquee
+  start=null
+  hideMarquee()
+  if(!gizmo.dragging&&(!playing||spectator))orbit.enabled=!playing||spectator
+  if(playing||brush.active||!origin)return
+  if(box){
+    const hits=actorsInRect(origin.x,origin.y,event.clientX,event.clientY)
+    if(box.additive){selection=[...new Set([...selection,...hits])];selected=hits.at(-1)??selected}
+    else{selection=hits;selected=hits.at(-1)??-1}
+    anchor=selected
+    showSelection()
+    get('status').textContent=hits.length?`Selected ${hits.length} actor${hits.length===1?'':'s'}`:'Selection cleared'
+    return
+  }
+  if(origin.distanceTo(new THREE.Vector2(event.clientX,event.clientY))>4)return
+  const index=pickActor(event.clientX,event.clientY)
+  if(event.shiftKey&&(event.ctrlKey||event.metaKey)&&index>=0)choose(index,'add-range')
+  else if(event.shiftKey&&index>=0)choose(index,'range')
+  else if((event.ctrlKey||event.metaKey)&&index>=0)choose(index,'toggle')
+  else choose(index)
 }
-canvas.ondblclick=()=>{if(!playing&&doc.actors[selected])get('focus').click()}
+canvas.ondblclick=()=>{if(!playing&&selection.length)get('focus').click()}
 window.onkeydown=event=>{
   if(preparing||brush.drawing)return
   if(blueprintOpen()){
@@ -983,12 +1572,19 @@ window.onkeydown=event=>{
     if(!event.repeat&&!embed&&(key==='escape'||key==='p'))setPlaying(false)
     return
   }
+  if(!event.altKey&&!event.repeat&&/^Digit[1-9]$/.test(event.code)){
+    const slot=Number(event.code.slice(5))-1
+    if((event.ctrlKey||event.metaKey)&&!event.shiftKey){event.preventDefault();saveBookmark(slot);return}
+    if(!event.ctrlKey&&!event.metaKey&&!event.shiftKey){event.preventDefault();recallBookmark(slot);return}
+  }
   if(event.ctrlKey||event.metaKey){
     const command:Record<string,()=>void>={
       s:()=>get('save').click(),
       z:()=>get(event.shiftKey?'redo':'undo').click(),
       y:()=>get('redo').click(),
-      d:()=>{if(doc.actors[selected])duplicate();else get('status').textContent='Select an actor to duplicate'},
+      d:()=>duplicate(),
+      c:()=>copySelection(),
+      v:()=>paste(),
     }
     const action=command[key]
     if(!action)return
@@ -998,13 +1594,10 @@ window.onkeydown=event=>{
   }
   if(key==='delete'||key==='backspace'){
     event.preventDefault()
-    if(!event.repeat){
-      if(doc.actors[selected])remove()
-      else get('status').textContent='Select an actor to delete'
-    }
+    if(!event.repeat)remove()
     return
   }
-  const shortcuts:Record<string,string>={q:'select',w:'translate',e:'rotate',r:'scale',f:'focus',g:'snap',t:'sculpt',p:'play',tab:'expand',escape:brush.active?'sculpt':'world'}
+  const shortcuts:Record<string,string>={q:'select',w:'translate',e:'rotate',r:'scale',x:'space',f:'focus',g:'snap',t:'sculpt',p:'play',tab:'expand',escape:brush.active?'sculpt':'world'}
   if(shortcuts[key]){event.preventDefault();if(!event.repeat)get(shortcuts[key])?.click()}
 }
 window.onkeyup=event=>keys.delete(event.key.toLowerCase())

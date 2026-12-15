@@ -30,13 +30,20 @@ input:focus,.search:focus-within{border-color:var(--mint)}
 .search input{background:none;padding:0;border:none;width:100%}
 .root{gap:7px;padding:7px 12px;font-weight:600}
 #list{overflow:auto;padding:0 6px 10px}
-.row{border-radius:4px;margin:1px 0;font-size:12px}
+.row{border-radius:4px;margin:1px 0;font-size:12px;min-width:0}
 .row:hover{background-color:#ffffff0a}
 .row.chosen{background:#25453f}
+.row.primary{box-shadow:inset 2px 0 var(--mint)}
 .row.hidden{opacity:.48}
-.row button:first-child{flex:1;justify-content:flex-start;padding-left:19px;overflow:hidden}
+.row.drop,.root.drop{box-shadow:inset 0 0 0 1px var(--mint)}
+.row .twist{width:18px;height:22px;padding:0;flex:none;color:var(--dim)}
+.row .twist:disabled{visibility:hidden}
+.row.shut .twist svg{transform:rotate(-90deg)}
+.row button.name{flex:1;justify-content:flex-start;padding-left:2px;overflow:hidden;min-width:0}
+.row button.name span{overflow:hidden;text-overflow:ellipsis}
 .row button:last-child{color:var(--dim)}
 .row svg{width:15px;height:15px}
+#marquee{position:absolute;z-index:4;border:1px solid var(--mint);background:#67e2bd29;pointer-events:none}
 #view{position:relative;overflow:hidden;isolation:isolate}
 #canvas{position:absolute;inset:0}
 #canvas canvas{display:block;width:100%;height:100%;touch-action:none}
@@ -74,7 +81,8 @@ input[type=checkbox]{accent-color:var(--mint)}
 #cards,#content{display:flex;gap:10px;padding:10px 14px;overflow:auto;min-height:0}
 #cards[hidden],#content[hidden]{display:none !important}
 #cards button,.content-card{flex:none;flex-direction:column;gap:0;padding:0;background:#262a31;border:1px solid #383d45;overflow:hidden}
-.content-card{display:flex;width:110px}
+.content-card{display:flex;width:110px;position:relative}
+.content-card .mini{position:absolute;top:4px;right:4px;width:18px;height:18px;display:grid;place-items:center;background:#12151acc;border-radius:4px;cursor:pointer;color:#dce1e7}
 #cards button:hover,.content-card:hover{border-color:var(--mint);color:var(--mint)}
 #cards img,.content-card img,.content-card .mark{width:110px;height:76px;object-fit:contain;background:#323740}
 .content-card img{object-fit:cover}

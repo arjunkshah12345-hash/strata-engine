@@ -122,7 +122,7 @@ const features = [
   { icon: Gauge, title: 'Rigid-body simulation', body: 'Roll a ball down a ramp into a stack of crates. Set mass, friction and bounce, then pause, step one frame or keep the resulting transforms.', glow: 'top-right' as const },
   { icon: Globe, title: 'Sculpt the ground', body: 'Raise a ridge, smooth a slope or flatten a building site. The terrain you paint becomes the surface you walk on.', glow: 'top-right' as const },
   { icon: Box, title: 'Bring your own models', body: 'Drop a self-contained GLB onto the ground, choose an animation clip and preview it in the scene. Export JSON to take the model with you.', glow: 'top-right' as const },
-  { icon: Boxes, title: 'A real editor', body: 'Outliner, inspector, move/rotate/scale gizmos, grid snapping, 100-step undo, duplicate, frame selection, a prefab browser, and a content browser that lists the models, textures, and audio already in the scene.', glow: 'top-right' as const },
+  { icon: Boxes, title: 'A real editor', body: 'Outliner with parenting, multi-select, group gizmos, copy and paste, saved prefabs, camera bookmarks, grid snapping, 100-step undo, duplicate, and frame selection.', glow: 'top-right' as const },
   { icon: Play, title: 'Play-in-editor', body: 'Press P and you are in the level. A Player Start chooses first or third person. Mouse look, jumping, gravity, collision, and moving platforms are included. Press Esc and you are back where you were.', glow: 'top-right' as const },
   { icon: Puzzle, title: 'Behaviors, not boilerplate', body: 'Tick Spin, Bob, Collectible, JumpPad, Hazard, or Target on any actor. Touch picks up collectibles. A click in first person clears targets. Strata keeps score, times the run, and calls the finish.', glow: 'top-right' as const },
   { icon: Workflow, title: 'Blueprint graphs', body: 'Each actor can store a node graph: On Start, On Tick, On Key, and On Collision, then Move, Rotate, Set Position, Apply Impulse, Play Sound, Spawn, Destroy, or Print, plus a little math. It is saved in the scene and runs in Play and in exported HTML, beside the JavaScript snippet. It is not Unreal’s Blueprint VM.', glow: 'top-right' as const },
@@ -292,7 +292,7 @@ const script: TerminalStep[] = [
   { kind: 'wait', duration: 2600 },
 ]
 
-const shortcuts: [string, string][] = [['W', 'Move'], ['E', 'Rotate'], ['R', 'Scale'], ['F', 'Frame selection'], ['Mod+Z', 'Undo'], ['Mod+Y', 'Redo'], ['Mod+D', 'Duplicate'], ['Delete', 'Delete actor'], ['P', 'Play / stop']]
+const shortcuts: [string, string][] = [['W', 'Move'], ['E', 'Rotate'], ['R', 'Scale'], ['X', 'World / local'], ['F', 'Frame selection'], ['Mod+C', 'Copy'], ['Mod+V', 'Paste'], ['Mod+D', 'Duplicate'], ['1–9', 'Camera bookmarks'], ['Delete', 'Delete actor'], ['P', 'Play / stop']]
 
 function Start() {
   return (

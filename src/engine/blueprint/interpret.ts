@@ -1,6 +1,7 @@
 import * as THREE from 'three'
 import { clearPrint, playTone, showPrint } from './effects'
 import { hasBlueprint, pinDef, validBlueprint, type Blueprint, type BlueprintNode, type NodeType } from './graph'
+import { writeWorldPosition } from '../hierarchy'
 
 export type BlueprintActor = {
   entry: {
@@ -39,6 +40,7 @@ type Pulse = { dt: number, other: string, memo: Map<string, Value>, stack: strin
 type Steps = { n: number }
 
 const delta = new THREE.Vector3()
+const worldPoint = new THREE.Vector3()
 
 function clamp(value: number, limit: number) {
   if (!Number.isFinite(value)) return 0
@@ -193,8 +195,13 @@ export function bindBlueprints(api: BlueprintApi): BlueprintSession {
         break
       case 'Move': {
         delta.set(clamp(asNumber(read('x')), 100), clamp(asNumber(read('y')), 100), clamp(asNumber(read('z')), 100))
-        if (node.values?.space === 'local') delta.applyQuaternion(actor.object.quaternion)
-        actor.object.position.add(delta)
+        if (node.values?.space === 'local') {
+          delta.applyQuaternion(actor.object.quaternion)
+          actor.object.position.add(delta)
+        } else {
+          actor.object.getWorldPosition(worldPoint).add(delta)
+          writeWorldPosition(actor.object, worldPoint.x, worldPoint.y, worldPoint.z)
+        }
         follow('then')
         break
       }
@@ -205,7 +212,7 @@ export function bindBlueprints(api: BlueprintApi): BlueprintSession {
         follow('then')
         break
       case 'SetPosition':
-        actor.object.position.set(clamp(asNumber(read('x')), 10000), clamp(asNumber(read('y')), 10000), clamp(asNumber(read('z')), 10000))
+        writeWorldPosition(actor.object, clamp(asNumber(read('x')), 10000), clamp(asNumber(read('y')), 10000), clamp(asNumber(read('z')), 10000))
         follow('then')
         break
       case 'ApplyImpulse':

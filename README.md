@@ -8,7 +8,7 @@
 
 ## Features
 
-- **Editor**: outliner with search and visibility, inspector, move/rotate/scale gizmos (Q / W / E / R), grid snapping, 100-step undo/redo (Ctrl+Z, Ctrl+Y), duplicate (Ctrl+D), frame selection (F), Delete, selection outlines, a prefab browser, and a content browser for models, textures, and audio already in the scene.
+- **Editor**: outliner with search, visibility, and parent/child hierarchy (drag a row onto another actor; transforms are local and inherited), multi-select (Shift/Ctrl click and box select), group move/rotate/scale, multi-edit in the inspector, copy/paste (Ctrl+C/V), world/local gizmo (X), camera bookmarks (Ctrl+1–9 save, 1–9 recall), move/rotate/scale gizmos (Q / W / E / R), grid snapping, 100-step undo/redo (Ctrl+Z, Ctrl+Y), duplicate (Ctrl+D), frame selection (F), Delete, selection outlines, a prefab browser, and a content browser for saved prefabs plus models, textures, and audio already in the scene.
 - **Play-in-editor**: first-person or third-person movement from a Player Start, mouse look with pointer lock, jumping, gravity, collision, running, and moving platforms. In first person, click to hitscan actors marked Target and to shove dynamic bodies. There is no weapon model, ammo, or AI.
 - **Behaviors**: tick `Spin`, `Bob`, `Collectible`, `JumpPad`, `Hazard`, or `Target` on any actor. Strata keeps score, times the run, and shows a finish banner when every collectible and target is cleared.
 - **Scripts**: each actor can store a JavaScript snippet with `onStart()` and `onUpdate(dt)`. Edit it in the inspector. Play runs it through `new Function` with the live transform, `keys.down("w")` and `time` in seconds.
@@ -44,6 +44,11 @@ Open `/editor/#template=laboratory` and press **Simulate**. Orbit the camera as 
 | Key | Action |
 |-----|--------|
 | Q / W / E / R | Select / Move / Rotate / Scale |
+| X | Toggle world and local gizmo |
+| Drag in the view | Box select (Q), or Shift-drag in the other tools |
+| Shift or Ctrl/⌘ click | Add or toggle actors in the selection |
+| Ctrl/⌘+C / Ctrl/⌘+V | Copy / paste the selection, including children |
+| Ctrl/⌘+1–9 / 1–9 | Save / recall a camera bookmark |
 | G | Grid snapping (0.5 m, 15°, 0.25×) |
 | T / End | Toggle terrain sculpting / place selection on terrain |
 | F or double-click | Frame selection |
@@ -102,20 +107,20 @@ It then appears in the asset browser with a rendered thumbnail.
   "name": "Sky Course",
   "settings": { "time": 17.4, "cycle": false, "fog": 0.0085, "bloom": 0.8, "exposure": 1 },
   "actors": [
-    { "kind": "Coin", "name": "Coin 04", "color": "#ffc83d", "position": [0, 1.6, 9.5],
+    { "id": "a1", "parent": "a0", "kind": "Coin", "name": "Coin 04", "color": "#ffc83d", "position": [0, 1.6, 9.5],
       "rotation": [0, 0, 0], "scale": [1, 1, 1], "visible": true, "behaviors": ["Collectible", "Spin"] }
   ]
 }
 ```
 
-Version 0.1 files (a bare actor array) still import. An actor may include `"script"`: up to 8000 characters. Define `onStart()` and `onUpdate(dt)`. `position`, `rotation` (radians) and `scale` are the live transform, `keys.down("w")` reads the keyboard, and `time` is seconds since play started. An actor may also include `"blueprint"`: `{ "nodes": [], "wires": [] }` with up to 80 nodes and 120 wires. That graph runs in Play and in an exported HTML file, next to the script. `"behaviors"` may include `Target`. In first person, a click clears it. Collectibles are still picked up by touch. Clearing every collectible and target finishes the level.
+Version 0.1 files (a bare actor array) still import. An actor may include `"id"` and `"parent"` (another actor id). `position`, `rotation`, and `scale` are then local to that parent, and the child follows it in the editor and in Play. A scene may include `"prefabs"`: reusable actor groups saved from the content browser, and `"bookmarks"`: nine camera slots. An actor may include `"script"`: up to 8000 characters. Define `onStart()` and `onUpdate(dt)`. `position`, `rotation` (radians) and `scale` are the live transform, `keys.down("w")` reads the keyboard, and `time` is seconds since play started. An actor may also include `"blueprint"`: `{ "nodes": [], "wires": [] }` with up to 80 nodes and 120 wires. That graph runs in Play and in an exported HTML file, next to the script. `"behaviors"` may include `Target`. In first person, a click clears it. Collectibles are still picked up by touch. Clearing every collectible and target finishes the level.
 
 ## Roadmap
 
 - Touch controls and a layout that works on a phone.
 - More than one sculpted island in a scene.
 - Shared editing for two people in one level.
-- A library of saved prefabs that survives a scene change. The content browser lists models, textures, and audio in the current scene only.
+- A prefab library that survives a scene change. Saved prefabs currently live in the scene file, next to its models, textures, and audio.
 - Weapon attachments, ammo, and AI. The arena template is hitscan targets, not a shooter kit.
 
 ## Deploy

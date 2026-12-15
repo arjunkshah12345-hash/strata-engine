@@ -19,15 +19,39 @@ export async function createSimulation(actors:Live[],terrain:THREE.Mesh,withPlay
   return new Simulation(actors,terrain,withPlayer)
 }
 
+function worldPose(object:THREE.Object3D){
+  object.updateWorldMatrix(true,false)
+  const position=new THREE.Vector3(),quaternion=new THREE.Quaternion()
+  object.matrixWorld.decompose(position,quaternion,new THREE.Vector3())
+  return {position,quaternion}
+}
+function writeWorldPose(object:THREE.Object3D,position:{x:number,y:number,z:number},quaternion:{x:number,y:number,z:number,w:number}){
+  const parent=object.parent
+  if(!parent){
+    object.position.set(position.x,position.y,position.z)
+    object.quaternion.set(quaternion.x,quaternion.y,quaternion.z,quaternion.w)
+    return
+  }
+  parent.updateWorldMatrix(true,false)
+  object.position.set(position.x,position.y,position.z).applyMatrix4(new THREE.Matrix4().copy(parent.matrixWorld).invert())
+  const parentQuat=new THREE.Quaternion()
+  parent.getWorldQuaternion(parentQuat).invert()
+  object.quaternion.copy(parentQuat).multiply(new THREE.Quaternion(quaternion.x,quaternion.y,quaternion.z,quaternion.w))
+}
 function shapeFor({object,entry}:Live){
-  const position=object.position.clone(), rotation=object.quaternion.clone()
-  object.position.setScalar(0);object.quaternion.identity()
+  const parent=object.parent
+  const position=object.position.clone(),rotation=object.quaternion.clone(),scale=object.scale.clone()
+  const fitted=object.getWorldScale(new THREE.Vector3())
+  parent?.remove(object)
+  object.position.setScalar(0);object.quaternion.identity();object.scale.copy(fitted)
+  object.updateMatrixWorld(true)
   const bounds=new THREE.Box3().setFromObject(object)
-  object.position.copy(position);object.quaternion.copy(rotation);object.updateMatrixWorld(true)
+  if(parent)parent.add(object)
+  object.position.copy(position);object.quaternion.copy(rotation);object.scale.copy(scale);object.updateMatrixWorld(true)
   if(bounds.isEmpty())return
   const center=bounds.getCenter(new THREE.Vector3())
   const size=bounds.getSize(new THREE.Vector3()).multiplyScalar(.5).clampScalar(.01,10000)
-  if(entry.kind==='Pad')return physics.ColliderDesc.cylinder(Math.max(.01,.095*Math.abs(object.scale.y)),Math.max(size.x,size.z)).setTranslation(0,.095*object.scale.y,0)
+  if(entry.kind==='Pad')return physics.ColliderDesc.cylinder(Math.max(.01,.095*Math.abs(fitted.y)),Math.max(size.x,size.z)).setTranslation(0,.095*fitted.y,0)
   if(entry.kind==='Sphere'&&Math.max(size.x,size.y,size.z)-Math.min(size.x,size.y,size.z)<.001)
     return physics.ColliderDesc.ball(size.x).setTranslation(center.x,center.y,center.z)
   if(entry.kind==='Tower'||entry.kind==='Pine'||entry.kind==='Column')
@@ -90,21 +114,22 @@ export class Simulation {
   }
   advance(){
     for(const [{object},body] of this.bodies)if(body.isKinematic()){
-      body.setNextKinematicTranslation(object.position);body.setNextKinematicRotation(object.quaternion)
+      const pose=worldPose(object)
+      body.setNextKinematicTranslation(pose.position);body.setNextKinematicRotation(pose.quaternion)
     }
     this.world.step()
     for(const [{object,bounds},body] of this.bodies)if(body.isDynamic()){
-      object.position.copy(body.translation());object.quaternion.copy(body.rotation());bounds.setFromObject(object)
+      writeWorldPose(object,body.translation(),body.rotation());bounds.setFromObject(object)
     }
   }
   follow(actor:Live){
     const body=this.bodies.get(actor)
     if(!body)return false
-    const {x,y,z}=actor.object.position, q=actor.object.quaternion, t=body.translation(), r=body.rotation()
-    if(Math.abs(t.x-x)+Math.abs(t.y-y)+Math.abs(t.z-z)<1e-4&&Math.abs(r.x-q.x)+Math.abs(r.y-q.y)+Math.abs(r.z-q.z)+Math.abs(r.w-q.w)<1e-4)return false
+    const pose=worldPose(actor.object), t=body.translation(), r=body.rotation(), q=pose.quaternion
+    if(Math.abs(t.x-pose.position.x)+Math.abs(t.y-pose.position.y)+Math.abs(t.z-pose.position.z)<1e-4&&Math.abs(r.x-q.x)+Math.abs(r.y-q.y)+Math.abs(r.z-q.z)+Math.abs(r.w-q.w)<1e-4)return false
     if(body.isDynamic()){body.setLinvel({x:0,y:0,z:0},false);body.setAngvel({x:0,y:0,z:0},false)}
-    if(body.isKinematic()){body.setNextKinematicTranslation(actor.object.position);body.setNextKinematicRotation(q)}
-    else{body.setTranslation(actor.object.position,true);body.setRotation(q,true)}
+    if(body.isKinematic()){body.setNextKinematicTranslation(pose.position);body.setNextKinematicRotation(q)}
+    else{body.setTranslation(pose.position,true);body.setRotation(q,true)}
     return true
   }
   flush(){this.world.propagateModifiedBodyPositionsToColliders();this.world.updateSceneQueries()}
@@ -116,8 +141,8 @@ export class Simulation {
     if(!shape)return
     const descriptor=settings.mode==='dynamic'?physics.RigidBodyDesc.dynamic().setCcdEnabled(true):
       moving?physics.RigidBodyDesc.kinematicPositionBased():physics.RigidBodyDesc.fixed()
-    const {x,y,z}=object.position
-    const body=this.world.createRigidBody(descriptor.setTranslation(x,y,z).setRotation(object.quaternion))
+    const pose=worldPose(object)
+    const body=this.world.createRigidBody(descriptor.setTranslation(pose.position.x,pose.position.y,pose.position.z).setRotation(pose.quaternion))
     const collider=this.world.createCollider(shape.setMass(settings.mass).setFriction(settings.friction).setRestitution(settings.bounce),body)
     if(entry.behaviors?.includes('JumpPad'))this.pads.add(collider.handle)
     this.bodies.set(actor,body)
