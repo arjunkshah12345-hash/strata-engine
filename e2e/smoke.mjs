@@ -9,6 +9,10 @@ import { createRequire } from 'node:module'
 import { dirname, join } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 
+const fixtures = join(dirname(fileURLToPath(import.meta.url)), 'fixtures')
+const triangleGlb = join(fixtures, 'triangle.glb')
+const beepWav = join(fixtures, 'beep.wav')
+
 const root = dirname(dirname(fileURLToPath(import.meta.url)))
 const chrome = '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome'
 const port = 41783
@@ -113,8 +117,13 @@ function track(page) {
   return errors
 }
 
-async function fresh(browser) {
-  const context = await browser.newContext({ viewport: { width: 1440, height: 900 }, acceptDownloads: true })
+async function fresh(browser, touch = false) {
+  const context = await browser.newContext({
+    viewport: touch ? { width: 390, height: 844 } : { width: 1440, height: 900 },
+    acceptDownloads: true,
+    hasTouch: touch,
+    isMobile: touch,
+  })
   const page = await context.newPage()
   page.setDefaultTimeout(20000)
   const errors = track(page)
@@ -449,6 +458,226 @@ async function testPad(browser) {
   }
 }
 
+function actor(kind, x, z, y = 0, extra = {}) {
+  return {
+    kind,
+    name: kind,
+    color: '#b4c5d6',
+    position: [x, y, z],
+    rotation: [0, 0, 0],
+    scale: [1, 1, 1],
+    visible: true,
+    behaviors: [],
+    ...extra,
+  }
+}
+
+const patrolScene = {
+  version: 2,
+  name: 'Enemy Patrol',
+  settings: { time: 14 },
+  actors: [
+    actor('PlayerStart', 0, 16, 1, { name: 'Player Start', pawn: 'first', color: '#6ee7b7' }),
+    actor('Waypoint', -3, 0, 0, { id: 'wp-a', name: 'Waypoint A' }),
+    actor('Waypoint', 3, 0, 0, { id: 'wp-b', name: 'Waypoint B' }),
+    actor('Enemy', -3, 0, 0, {
+      id: 'foe',
+      name: 'Enemy',
+      color: '#ff6688',
+      sight: 2,
+      speed: 3.6,
+      catchRadius: 1.2,
+      patrol: ['wp-a', 'wp-b'],
+    }),
+  ],
+}
+
+const chaseScene = {
+  version: 2,
+  name: 'Enemy Chase',
+  settings: { time: 14 },
+  actors: [
+    actor('PlayerStart', 0, 8, 1, { name: 'Player Start', pawn: 'first', color: '#6ee7b7' }),
+    actor('Enemy', 0, 0, 0, { id: 'foe', name: 'Enemy', color: '#ff6688', sight: 12, speed: 3.2, catchRadius: 1.2 }),
+  ],
+}
+
+async function testTerrain(browser) {
+  const { context, page, errors } = await fresh(browser)
+  try {
+    await openEditor(page, 'template=beacon')
+    const before = Number(await page.locator('#view').getAttribute('data-terrain-peak'))
+    if (!Number.isFinite(before)) throw new Error('terrain probe missing')
+    await page.locator('#sculpt').click()
+    await page.waitForSelector('#brush:not([hidden])')
+    const hit = await page.evaluate(() => window.__strataTerrainHit?.() ?? null)
+    if (!hit) throw new Error('could not find terrain under the viewport')
+    await page.mouse.move(hit.x, hit.y)
+    await page.mouse.down()
+    await page.waitForTimeout(1200)
+    await page.mouse.up()
+    await page.waitForFunction(() => document.querySelector('#status')?.textContent === 'Sculpted terrain', null, { timeout: 15000 })
+    const after = Number(await page.locator('#view').getAttribute('data-terrain-peak'))
+    if (!Number.isFinite(after) || after <= before + 0.02) throw new Error(`terrain peak ${before} -> ${after}`)
+    assertClean(errors, 'terrain sculpt')
+  } finally {
+    await context.close()
+  }
+}
+
+async function testGlbImport(browser) {
+  if (!existsSync(triangleGlb)) throw new Error('missing e2e/fixtures/triangle.glb')
+  const { context, page, errors } = await fresh(browser)
+  try {
+    await openEditor(page, 'template=empty')
+    const before = Number((await page.locator('#count').innerText()).trim())
+    await page.evaluate(() => {
+      const input = document.getElementById('file')
+      input.accept = '.glb'
+    })
+    await page.locator('#file').setInputFiles(triangleGlb)
+    await page.waitForFunction(count => Number(document.querySelector('#count')?.textContent) > count, before, { timeout: 30000 })
+    await page.waitForFunction(() => document.querySelector('#content')?.querySelectorAll('button').length >= 1, null, { timeout: 15000 })
+    await page.locator('#tabContent').click()
+    const content = await page.locator('#content').innerText()
+    if (!/triangle|model/i.test(content)) throw new Error(`GLB import did not reach content browser: ${content.slice(0, 80)}`)
+    assertClean(errors, 'glb import')
+  } finally {
+    await context.close()
+  }
+}
+
+async function testAudioImport(browser) {
+  if (!existsSync(beepWav)) throw new Error('missing e2e/fixtures/beep.wav')
+  const { context, page, errors } = await fresh(browser)
+  try {
+    await openEditor(page, 'template=empty')
+    await page.evaluate(() => {
+      const input = document.getElementById('media')
+      input.dataset.kind = 'audio'
+      input.accept = 'audio/*'
+    })
+    await page.locator('#media').setInputFiles(beepWav)
+    await page.waitForFunction(() => document.body.inert === false, null, { timeout: 30000 })
+    await page.locator('#tabContent').click()
+    const content = await page.locator('#content').innerText()
+    if (!/beep|audio/i.test(content)) throw new Error(`audio import missing from content: ${content.slice(0, 80)}`)
+    assertClean(errors, 'audio import')
+  } finally {
+    await context.close()
+  }
+}
+
+function parseEnemy(raw) {
+  if (!raw) return null
+  const [x, y, z] = raw.split(',').map(Number)
+  if (![x, y, z].every(Number.isFinite)) return null
+  return { x, y, z }
+}
+
+async function loadScene(page, scene, label) {
+  await page.locator('#file').setInputFiles({
+    name: `${label}.strata.json`,
+    mimeType: 'application/json',
+    buffer: Buffer.from(JSON.stringify(scene)),
+  })
+  await page.waitForFunction(
+    name => document.querySelector('#project')?.textContent === name && document.body.inert === false,
+    scene.name,
+    { timeout: 30000 },
+  )
+}
+
+async function testEnemy(browser) {
+  {
+    const { context, page, errors } = await fresh(browser)
+    try {
+      await openEditor(page, 'template=empty')
+      await loadScene(page, patrolScene, 'patrol')
+      await enterPlay(page)
+      const patrol = []
+      const until = Date.now() + 3600
+      while (Date.now() < until) {
+        const pose = parseEnemy(await page.locator('#view').getAttribute('data-enemy'))
+        if (pose) patrol.push(pose)
+        await page.waitForTimeout(80)
+      }
+      if (patrol.length < 8) throw new Error('enemy pose was not published')
+      const travel = Math.hypot(patrol.at(-1).x - patrol[0].x, patrol.at(-1).z - patrol[0].z)
+      if (travel < 1.0) throw new Error(`enemy patrol travel ${travel.toFixed(2)} m`)
+      assertClean(errors, 'enemy patrol')
+    } finally {
+      await context.close()
+    }
+  }
+  {
+    const { context, page, errors } = await fresh(browser)
+    try {
+      await openEditor(page, 'template=empty')
+      await loadScene(page, chaseScene, 'chase')
+      await enterPlay(page)
+      let z = parseEnemy(await page.locator('#view').getAttribute('data-enemy'))?.z
+      const chaseUntil = Date.now() + 2800
+      while (Date.now() < chaseUntil) {
+        const pose = parseEnemy(await page.locator('#view').getAttribute('data-enemy'))
+        if (pose) z = Math.max(z ?? pose.z, pose.z)
+        await page.waitForTimeout(80)
+      }
+      if (z === undefined || z < 0.9) throw new Error(`enemy chase z ${z ?? 'missing'}`)
+      assertClean(errors, 'enemy chase')
+    } finally {
+      await context.close()
+    }
+  }
+}
+
+async function testSkyEnv(browser) {
+  const { context, page, errors } = await fresh(browser)
+  try {
+    await openEditor(page, 'template=empty')
+    await page.locator('#world').click()
+    await page.locator('#cycle').check()
+    const keys = new Set()
+    const until = Date.now() + 2800
+    while (Date.now() < until) {
+      const key = await page.locator('#view').getAttribute('data-env')
+      if (key) keys.add(key)
+      await page.waitForTimeout(120)
+    }
+    if (keys.size < 2) throw new Error(`day/night sky probe keys ${keys.size}`)
+    assertClean(errors, 'sky env')
+  } finally {
+    await context.close()
+  }
+}
+
+async function testTouch(browser) {
+  const { context, page, errors } = await fresh(browser, true)
+  try {
+    await openEditor(page, 'template=empty')
+    await enterPlay(page)
+    await page.waitForSelector('#touch:not([hidden])')
+    const before = await readPlay(page)
+    const move = await page.locator('#touchMove').boundingBox()
+    if (!move) throw new Error('touch move pad missing')
+    const cx = move.x + move.width / 2
+    const cy = move.y + move.height / 2
+    await page.mouse.move(cx, cy)
+    await page.mouse.down()
+    await page.mouse.move(cx, cy - 38, { steps: 6 })
+    await page.waitForTimeout(520)
+    await page.mouse.up()
+    await page.waitForTimeout(600)
+    const after = await readPlay(page)
+    if (!before || !after) throw new Error('touch play pose missing')
+    const moved = Math.hypot(after.x - before.x, after.z - before.z)
+    if (moved < 0.35) throw new Error(`touch move ${moved.toFixed(2)} m`)
+    assertClean(errors, 'touch')
+  } finally {
+    await context.close()
+  }
+}
+
 async function testLanding(browser) {
   const { context, page, errors } = await fresh(browser)
   try {
@@ -469,6 +698,12 @@ const tests = [
   ['undo and redo', testUndo],
   ['FPS arena clear', testArena],
   ['Sky Course jump pad', testPad],
+  ['terrain sculpt', testTerrain],
+  ['GLB import', testGlbImport],
+  ['audio import', testAudioImport],
+  ['enemy patrol and chase', testEnemy],
+  ['sky env cycle', testSkyEnv],
+  ['touch controls', testTouch],
   ['landing copy', testLanding],
 ]
 

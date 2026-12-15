@@ -142,6 +142,11 @@ input[type=range]{width:100%;padding:0;border:none;background:none;accent-color:
 @keyframes drop{from{opacity:0;translate:-50% -12px}}
 #start{position:absolute;inset:0;margin:auto;width:max-content;height:max-content;z-index:3;background:var(--mint);color:#102c26;font-weight:650;font-size:16px;padding:14px 26px;border-radius:99px;box-shadow:0 10px 40px #0007}
 #start[hidden]{display:none}
+#touch{position:absolute;inset:0;z-index:2;pointer-events:none}
+#touchMove,#touchLook{position:absolute;pointer-events:auto;touch-action:none;border-radius:50%;border:1px solid #ffffff2b;background:#0d111690;backdrop-filter:blur(6px)}
+#touchMove{left:18px;bottom:72px;width:116px;height:116px}
+#touchMove i{position:absolute;left:50%;top:50%;width:46px;height:46px;margin:-23px;border-radius:50%;background:#ffffff2a;border:1px solid #ffffff3d;pointer-events:none}
+#touchLook{right:18px;bottom:72px;width:140px;height:140px;border-radius:38%}
 #sharePanel{position:fixed;inset:0;z-index:10;display:grid;place-items:center;background:#0009;backdrop-filter:blur(3px)}
 #sharePanel[hidden]{display:none}
 .sheet{width:min(520px,92vw);background:var(--panel);border:1px solid var(--edge);border-radius:12px;padding-bottom:16px;box-shadow:0 20px 60px #000a}

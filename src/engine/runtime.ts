@@ -501,6 +501,9 @@ export class World {
   private envAt=0
   private envDirty=true
   private viewSize=new THREE.Vector2()
+  private dofSmoothed=28
+  private readonly centerRay=new THREE.Raycaster()
+  private readonly ndcCenter=new THREE.Vector2(0,0)
   constructor(host:HTMLElement){
     const {scene,renderer,camera}=this
     this.host=host
@@ -579,6 +582,7 @@ export class World {
   }
   apply(input:Settings){
     const settings=this.settings=normalizeSettings(input)
+    this.dofSmoothed=settings.dofFocus
     const hours=settings.time, phase=(hours-6)/12*Math.PI, elevation=Math.sin(phase)
     const altitude=elevation*THREE.MathUtils.degToRad(64), direction=new THREE.Vector3().setFromSphericalCoords(1,Math.PI/2-altitude,.9-phase*.55)
     this.sky.material.uniforms.sunPosition.value.copy(direction)
@@ -1002,7 +1006,8 @@ export class World {
     this.ssao.enabled=expensive&&settings.ssao
     this.dof.enabled=expensive&&settings.dof
     const dof=this.dof.materialBokeh.uniforms
-    dof.focus.value=settings.dofFocus;dof.aperture.value=settings.dofAperture;dof.maxblur.value=Math.min(.02,.003+settings.dofAperture)
+    if(!settings.dof)dof.focus.value=settings.dofFocus
+    dof.aperture.value=settings.dofAperture;dof.maxblur.value=Math.min(.02,.003+settings.dofAperture)
     this.bloom.strength=settings.bloom;this.bloom.enabled=expensive&&settings.bloom>.001
     this.outline.enabled=expensive
     this.smaa.enabled=expensive
@@ -1016,18 +1021,40 @@ export class World {
     target.turbidity.value=source.turbidity.value;target.rayleigh.value=source.rayleigh.value
     target.mieCoefficient.value=source.mieCoefficient.value;target.mieDirectionalG.value=source.mieDirectionalG.value
     target.sunPosition.value.copy(source.sunPosition.value)
-    const size=this.quality>1?256:128, bucket=Math.round(this.settings.time*2)/2, key=`${bucket.toFixed(1)}:${size}`
+    const size=this.quality>1?256:128
+    const cycling=this.settings.cycle
+    const sun=source.sunPosition.value
+    const bucket=cycling?0:Math.round(this.settings.time*2)/2
+    const key=cycling
+      ?`${sun.x.toFixed(2)}:${sun.y.toFixed(2)}:${sun.z.toFixed(2)}:${size}`
+      :`${bucket.toFixed(1)}:${size}`
+    const minGap=cycling?200:1200
     if(!force&&key===this.envKey&&this.scene.environment){this.envDirty=false;return}
     const now=performance.now()
-    if(!force&&this.envKey&&(document.hidden||now-this.envAt<1200)){this.envDirty=true;return}
+    if(!force&&this.envKey&&(document.hidden||now-this.envAt<minGap)){this.envDirty=true;return}
     try{
       const next=this.pmrem.fromScene(this.probeScene,.05,1,200,{size})
       const previous=this.envTarget
       this.envTarget=next;this.scene.environment=next.texture
       if(previous&&previous!==next)previous.dispose()
-      this.envKey=key;this.envDirty=false;this.envAt=now
+      this.envKey=key;this.envKeyPublic=key;this.envDirty=false;this.envAt=now
     }catch{/* keep the last sky probe */}
   }
+  envKeyPublic=''
+  private updateAutofocus(dt:number){
+    if(!this.settings.dof||this.quality<1)return
+    this.camera.updateMatrixWorld()
+    this.centerRay.setFromCamera(this.ndcCenter,this.camera)
+    const roots:THREE.Object3D[]=[this.terrain.mesh]
+    for(const actor of this.live)if(!actor.destroyed&&!actor.collected&&actor.object.visible)roots.push(actor.object)
+    const hit=this.centerRay.intersectObjects(roots,true)[0]
+    const goal=hit?Math.max(.4,hit.distance):this.settings.dofFocus
+    const blend=1-Math.exp(-Math.max(0,dt)/.14)
+    this.dofSmoothed+= (goal-this.dofSmoothed)*blend
+    this.dof.materialBokeh.uniforms.focus.value=this.dofSmoothed
+    this.dofFocusPublic=this.dofSmoothed
+  }
+  dofFocusPublic=28
   setQuality(level:number){
     this.quality=THREE.MathUtils.clamp(Math.round(level),0,2)
     this.renderer.setPixelRatio([.55,1,Math.min(devicePixelRatio,2)][this.quality])
@@ -1048,6 +1075,7 @@ export class World {
     tickEmitters(this.objects,dt)
     this.clock.value=time
     if(this.envDirty)this.refreshEnvironment()
+    if(dt>0)this.updateAutofocus(dt)
     this.syncAoCamera()
     this.renderer.info.reset()
     if(this.quality===0&&!this.grade.enabled)this.renderer.render(this.scene,this.camera)

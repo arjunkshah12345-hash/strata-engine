@@ -37,7 +37,7 @@ document.body.innerHTML = `
 <div class="spacer"></div><a class="repo" href="${repo}" target="_blank" rel="noopener" title="Source on GitHub">${icon('github')}</a>${button('play','play','Play or stop (P)','Play')}<input id="file" type="file" accept=".json" hidden></header>
 <main><aside id="outliner"><h2>${icon('layers')}Outliner <small id="count"></small><span class="spacer"></span>${button('add','plus','Show assets')}</h2><label class="search">${icon('search')}<input id="search" placeholder="Search actors"></label><button class="root" id="world">${icon('chevron-down')}${icon('globe')}<span id="rootName"></span></button><div id="list"></div></aside>
 <section id="view"><div id="canvas"></div><div id="marquee" hidden></div><div id="tools"><div class="cluster">${button('select','mouse-pointer-2','Select (Q)')}${button('translate','move','Move (W)')}${button('rotate','rotate-cw','Rotate (E)')}${button('scale','scaling','Scale (R)')}<span class="divider"></span>${button('snap','magnet','Snap to grid (G)')}${button('space','axis-3d','World or local gizmo (X)')}</div><div class="cluster">${button('focus','focus','Frame selection (F)')}${button('grid','grid-3-x-3','Toggle grid')}${button('expand','maximize','Toggle viewport (Tab)')}</div></div>
-<div id="crosshair" aria-hidden="true"></div><div id="hud"><span>${icon('coins')}<b id="score">0 / 0</b></span><span>${icon('timer')}<b id="clock">0.0s</b></span></div><div id="banner" hidden></div><button id="start" hidden>${icon('play')}Click to play</button>
+<div id="crosshair" aria-hidden="true"></div><div id="touch" hidden><div id="touchMove" aria-label="Move"><i></i></div><div id="touchLook" aria-label="Look"></div></div><div id="hud"><span>${icon('coins')}<b id="score">0 / 0</b></span><span>${icon('timer')}<b id="clock">0.0s</b></span></div><div id="banner" hidden></div><button id="start" hidden>${icon('play')}Click to play</button>
 <div id="hint">W move · E rotate · R scale · X local · F frame · Del delete</div><div id="fps"></div></section>
 <aside id="details"><h2>${icon('settings-2')}<span id="panelTitle">Inspector</span></h2><div id="fields"></div></aside>
 <section id="assets"><h2>${icon('boxes')}Browser<span class="tabs"><button type="button" id="tabPrefabs" class="active">Prefabs</button><button type="button" id="tabContent">Content</button></span><span class="spacer"></span><span id="assetActions">${button('savePrefab','package','Save the selection as a prefab','Prefab')}${button('importGlb','box','Import a self-contained GLB, up to 8 MiB','GLB')}${button('importMap','image','Import a texture, up to 1.2 MiB','Image')}${button('importAudio','volume-2','Import audio, up to 1.5 MiB','Audio')}</span><small id="assetHint">Drag into the viewport or click to add</small></h2><div id="cards"></div><div id="content" hidden></div></section></main>
@@ -862,6 +862,7 @@ function rebuild(){
   syncHud()
   drawContent()
   if(frameOnRebuild&&!playing){frameOnRebuild=false;frameActors()}
+  syncTerrainProbe()
 }
 function place(entry:Actor,point?:THREE.Vector3){
   if(brush.active)sculpt(false)
@@ -1072,6 +1073,12 @@ function commitTerrain(data:Terrain){
   future.length=0
   rebuild()
   get('status').textContent='Sculpted terrain'
+  syncTerrainProbe()
+}
+function syncTerrainProbe(){
+  const heights=world.terrain.read()
+  get('view').dataset.terrain=world.terrain.height(0,0).toFixed(4)
+  get('view').dataset.terrainPeak=Math.max(...heights).toFixed(6)
 }
 const brush=terrainBrush(world,commitTerrain)
 function editHint(){return brush.active?'Drag to sculpt · Right drag to pan · T to exit':mode==='select'?'Drag a box to select · Shift adds · Right-drag orbits · Ctrl+C/V copy':'W move · E rotate · R scale · X local · Shift-drag box · F frame'}
@@ -1590,6 +1597,24 @@ async function resetSimulation(announce=false){
 function pause(value:boolean){
   paused=value;get('pause').textContent=paused?'Resume':'Pause';get<HTMLButtonElement>('step').disabled=!paused
 }
+const touchProbe=new THREE.Vector3()
+let touchMoveId:number|null=null, touchLookId:number|null=null
+const touchMoveCenter={x:0,y:0}
+function touchControlsActive(){return playing&&!spectator&&(matchMedia('(pointer:coarse)').matches||navigator.maxTouchPoints>0)}
+function syncTouchUi(){
+  const on=touchControlsActive()
+  const layer=get('touch')
+  layer.hidden=!on
+  layer.setAttribute('aria-hidden',on?'false':'true')
+}
+function steerMoveStick(dx:number,dy:number){
+  for(const key of ['w','a','s','d'] as const)keys.delete(key)
+  if(Math.hypot(dx,dy)<.18)return
+  if(dy<-.22)keys.add('w')
+  if(dy>.22)keys.add('s')
+  if(dx<-.22)keys.add('a')
+  if(dx>.22)keys.add('d')
+}
 function setPlaying(next:boolean,simulate=false){
   if(gizmo.dragging||next===playing||preparing)return
   if(blueprintOpen())closeBlueprint()
@@ -1611,18 +1636,64 @@ function setPlaying(next:boolean,simulate=false){
     if(runtimeLevel)world.useBook(playBook,runtimeLevel.id)
     syncHud()
     void resetSimulation(true)
+    syncTouchUi()
   }else{
     playBook=[]
     runtimeLevel=null
     delete get('view').dataset.play
+    delete get('view').dataset.enemy
+  touchMoveId=touchLookId=null
+  for(const key of ['w','a','s','d'] as const)keys.delete(key)
     clearPrint()
     if(document.pointerLockElement)document.exitPointerLock()
     camera.fov=48;camera.updateProjectionMatrix();grid.visible=oldGrid;orbit.reset();rebuild();syncCrosshair()
   }
   syncNavigation()
+  syncTouchUi()
   refresh()
 }
 get('play').onclick=()=>setPlaying(!playing)
+const touchMove=get('touchMove'), touchLook=get('touchLook')
+touchMove.onpointerdown=event=>{
+  if(!touchControlsActive())return
+  event.preventDefault()
+  touchMoveId=event.pointerId
+  touchMove.setPointerCapture(event.pointerId)
+  const rect=touchMove.getBoundingClientRect()
+  touchMoveCenter.x=rect.left+rect.width/2
+  touchMoveCenter.y=rect.top+rect.height/2
+  steerMoveStick(event.clientX-touchMoveCenter.x,event.clientY-touchMoveCenter.y)
+}
+touchMove.onpointermove=event=>{
+  if(touchMoveId!==event.pointerId)return
+  steerMoveStick(event.clientX-touchMoveCenter.x,event.clientY-touchMoveCenter.y)
+}
+const finishMoveStick=(event:PointerEvent)=>{
+  if(touchMoveId!==event.pointerId)return
+  touchMoveId=null
+  try{touchMove.releasePointerCapture(event.pointerId)}catch{/* cancelled */}
+  steerMoveStick(0,0)
+}
+touchMove.onpointerup=finishMoveStick
+touchMove.onpointercancel=finishMoveStick
+touchLook.onpointerdown=event=>{
+  if(!touchControlsActive())return
+  event.preventDefault()
+  touchLookId=event.pointerId
+  touchLook.setPointerCapture(event.pointerId)
+}
+touchLook.onpointermove=event=>{
+  if(touchLookId!==event.pointerId||!event.buttons)return
+  yaw-=event.movementX*.0032
+  pitch=THREE.MathUtils.clamp(pitch-event.movementY*.0032,-1.5,1.5)
+}
+const finishLook=(event:PointerEvent)=>{
+  if(touchLookId!==event.pointerId)return
+  touchLookId=null
+  try{touchLook.releasePointerCapture(event.pointerId)}catch{/* cancelled */}
+}
+touchLook.onpointerup=finishLook
+touchLook.onpointercancel=finishLook
 get('simulate').onclick=()=>setPlaying(true,true)
 get('pause').onclick=()=>pause(!paused)
 get('step').onclick=()=>{if(spectator&&paused)tick()}
@@ -1853,13 +1924,22 @@ renderer.setAnimationLoop(now=>{
     else world.present(yaw,pitch)
     if(!spectator){
       const eye=world.eye
-      get('view').dataset.play=`${eye.x.toFixed(3)},${eye.y.toFixed(3)},${eye.z.toFixed(3)},${yaw.toFixed(4)},${pitch.toFixed(4)}`
+      const view=get('view')
+      view.dataset.play=`${eye.x.toFixed(3)},${eye.y.toFixed(3)},${eye.z.toFixed(3)},${yaw.toFixed(4)},${pitch.toFixed(4)}`
+      if(world.envKeyPublic)view.dataset.env=world.envKeyPublic
+      if(world.settings.dof)view.dataset.dof=world.dofFocusPublic.toFixed(3)
+      const enemy=world.live.find(actor=>actor.entry.kind==='Enemy'&&!actor.destroyed&&actor.entry.visible)
+      if(enemy){
+        enemy.object.getWorldPosition(touchProbe)
+        view.dataset.enemy=`${touchProbe.x.toFixed(3)},${touchProbe.y.toFixed(3)},${touchProbe.z.toFixed(3)}`
+      }else delete view.dataset.enemy
     }
     if(world.total&&started&&!finished)get('clock').textContent=((now-started)/1000).toFixed(1)+'s'
     score()
   }else orbit.update()
   last=now;frames++
   world.render(now/1000)
+  if(world.envKeyPublic)get('view').dataset.env=world.envKeyPublic
   if(now-sample>700){
     const rate=frames*1000/(now-sample)
     get('fps').textContent=Math.round(rate)+' FPS';frames=0;sample=now
@@ -1868,3 +1948,14 @@ renderer.setAnimationLoop(now=>{
     get('stats').textContent=`${renderer.info.render.calls} draws · ${(renderer.info.render.triangles/1000).toFixed(0)}k tris`
   }
 })
+;(window as Window & {__strataTerrainHit?:()=>{x:number,y:number}|null}).__strataTerrainHit=()=>{
+  const rect=canvas.getBoundingClientRect(), ray=new THREE.Raycaster()
+  for(let row=.32;row<=.82;row+=.04){
+    for(let col=.22;col<=.78;col+=.08){
+      const sx=rect.left+rect.width*col, sy=rect.top+rect.height*row
+      ray.setFromCamera(new THREE.Vector2((sx-rect.left)/rect.width*2-1,1-(sy-rect.top)/rect.height*2),camera)
+      if(ray.intersectObject(world.terrain.mesh)[0])return{x:sx,y:sy}
+    }
+  }
+  return null
+}
