@@ -96,7 +96,7 @@ function Hero() {
             <iframe title="Strata Valley, playable flagship demo" src={`${editor}#play&template=valley`} className="absolute inset-0 size-full" allow="fullscreen" />
           ) : (
             <button onClick={() => setLive(true)} className="group absolute inset-0 size-full cursor-pointer">
-              <img src={`${import.meta.env.BASE_URL}shots/valley.jpg`} alt="Strata Valley at dusk: third-person character on stepping stones, lighthouse, mist particles, and an outpost guard" className="size-full object-cover transition duration-700 group-hover:scale-[1.02]" />
+              <img src={`${import.meta.env.BASE_URL}shots/valley.jpg`} alt="Strata Valley at golden hour: sculpted hills, river and bridge, ruin crypt, birch forest, god-ray fog, and a patrolling guard" className="size-full object-cover transition duration-700 group-hover:scale-[1.02]" />
               <span className="absolute inset-0 bg-gradient-to-t from-black/60 via-transparent to-transparent" />
               <span className="absolute inset-0 m-auto flex h-14 w-max items-center gap-3 rounded-full bg-primary px-7 font-semibold text-primary-foreground shadow-2xl transition group-hover:scale-105">
                 <Play className="size-5 fill-current" /> Play Strata Valley

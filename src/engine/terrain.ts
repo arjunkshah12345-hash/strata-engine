@@ -152,6 +152,19 @@ export class TerrainSurface {
     return this.offsets.slice()
   }
 
+  fromHeightField(sample:(x:number,z:number)=>number):Terrain {
+    for(let index=0;index<coast;index++){
+      const x=this.positions.getX(index), z=this.positions.getZ(index)
+      this.offsets[index]=clamp(sample(x,z),minHeight,maxHeight)
+    }
+    this.refresh()
+    return this.read()
+  }
+
+  sampleHeight(x:number,z:number):number {
+    return this.height(x,z)
+  }
+
   private refresh(){
     const geometry = this.mesh.geometry
     for(let index=0;index<count;index++)this.positions.setY(index,this.offsets[index])

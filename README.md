@@ -76,7 +76,7 @@ Open one from **New project** in the editor, or use a link:
 | First Person Shooter arena | `#template=arena` | Click to clear six targets. One target spins from an On Tick blueprint. |
 | Third Person platformer | `#template=platformer` | Third-person jumps, coins, a jump pad, a moving platform, and a hazard. |
 | Physics playground | `#template=playground` | Dynamic crates and spheres. Walk into them or click to shove them. One sphere gets an On Start impulse from a blueprint. |
-| Strata Valley (showcase) | `#template=valley` | Third-person walkthrough with 8 relics, mist and ember particles, an outpost guard (patrol + chase), HUD widgets, and blueprint graphs (shrine message, guard catch, spinning relic). |
+| Strata Valley (showcase) | `#template=valley` | Third-person walkthrough across a sculpted valley: river, wooden bridge, ruin crypt, forest and cliffs, 8 relics, firefly and dust particles, a bridge guard (patrol + chase), HUD widgets, and blueprint graphs (shrine message, guard catch, spinning relic). |
 | Beacon Island, Sky Course, Physics Lab | `#template=beacon`, `#template=course`, `#template=laboratory` | Earlier samples. Sky Course is first person. Physics Lab can be walked or simulated. |
 | Stress grid (2000) | `#template=stress` | Editor orbit benchmark. Does not enter Play in CI. |
 

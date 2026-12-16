@@ -28,6 +28,7 @@ import { StaticBatcher, installActorLod, updateScenePerf, type PerfStats } from 
 import type { GameVar } from './variables'
 import { VarStore } from './variables'
 import type { HudWidget } from './hud'
+import { buildValleyScene } from './valley-scene'
 
 export const kinds = ['Tower','Pine','Boulder','Crate','Platform','Sphere','Lamp','Spawn','Coin','Pad','Column','Directional','Point','Spot','Model','PlayerStart','Emitter','Enemy','Waypoint'] as const
 export type Kind = typeof kinds[number]
@@ -183,42 +184,7 @@ export function course():Scene {
 
 /** Flagship sample: third-person pawn, HUD, enemy, particles, and blueprints. */
 export function valley():Scene {
-  const start=actor('PlayerStart',0,11,1)
-  start.pawn='third'
-  start.color='#7ee0ff'
-  start.rotation=[0,Math.PI,0]
-  const actors:Actor[]=[start]
-  actors.push({...actor('Tower',-7,-4),asset:'/assets/ruins/crypt.glb',scale:[.32,.32,.32]})
-  actors.push({...actor('Column',-1.5,5,0),color:'#cfc6b4',blueprint:shrineGraph()})
-  for(const [x,z,y,index] of [[0,7,0,0],[0,4,0,1],[-1,1.5,0,2],[1.5,-1,.25,3],[-.5,-4,.4,4]] as const){
-    actors.push({...actor('Platform',x,z,y),scale:[index===4?2.2:1.15,1,index===4?2.2:1.15],color:index%2?'#8aa0b4':'#c9c2b2'})
-  }
-  for(const [x,z,y] of [[0,8,1.2],[0,5.5,1.2],[-1,2.5,1.2],[1.5,0,1.5],[-2,-3,1.6],[2,-5,1.8],[-3,-6,1.5],[0,-7,2]] as const)actors.push(actor('Coin',x,z,y))
-  actors.push({...actor('Pad',-.5,-7,1)})
-  actors.push({...actor('Waypoint',-2,3,0),id:'wp-a',name:'Waypoint A'})
-  actors.push({...actor('Waypoint',4,-2,0),id:'wp-b',name:'Waypoint B'})
-  actors.push({
-    ...actor('Enemy',1.5,0,0),id:'guard',name:'Outpost Guard',color:'#ff6688',sight:9,speed:2.8,catchRadius:1.25,
-    patrol:['wp-a','wp-b'],blueprint:caughtGraph(),
-  })
-  actors.push({...actor('Emitter',-5.5,-3,.2),color:'#a8e8ff',emitRate:18,emitLife:2.2,emitVelocity:[0,1.2,0],emitSize:.12})
-  actors.push({...actor('Emitter',3,8,.3),color:'#ffb957',emitRate:32,emitLife:1.1,emitVelocity:[0,2.4,0],emitSize:.1})
-  for(const [x,z,s] of [[-4,8,1.2],[5,6,.9],[-6,2,1.1],[6,-5,1.3],[-3,-8,1],[4,3,.85]] as const)actors.push({...actor('Pine',x,z),asset:'/assets/trees/birch.glb',scale:[s,s,s]})
-  for(const [x,z] of [[-2,-1],[3,4],[5,-1]] as const)actors.push({...actor('Boulder',x,z),asset:'/assets/rocks/quaternius_rock.glb',scale:[.8,.8,.8]})
-  actors.push({...actor('Column',-4.5,-2,0),asset:'/assets/ruins/pillar_obelisk.glb',scale:[.7,.7,.7],color:'#b8a998'})
-  actors.push(actor('Lamp',-2,9),actor('Lamp',2,-6),actor('Lamp',-5,-2))
-  actors.push({...actor('Crate',5,1,0),scale:[.9,.9,.9],behaviors:['Spin']})
-  actors.push({...actor('Sphere',-.5,-9,1.05),color:'#53dcaf',behaviors:['Bob'],blueprint:spinGraph()})
-  const variables:GameVar[]=[{name:'Energy',type:'number',value:100},{name:'Motto',type:'string',value:'Strata Valley'}]
-  const hud:HudWidget[]=[
-    {id:'motto',kind:'text',name:'Motto',anchor:'top-center',x:0,y:14,w:360,h:40,text:'',bind:'Motto',color:'#e8fff4',size:20,min:0,max:1,amount:0},
-    {id:'energy',kind:'bar',name:'Energy',anchor:'bottom-left',x:16,y:-16,w:200,h:16,text:'',bind:'Energy',color:'#67e2bd',size:14,min:0,max:100,amount:100},
-  ]
-  return {
-    version:2,name:'Strata Valley',
-    settings:{...defaultSettings(),time:18.4,cycle:true,fog:.011,bloom:.9,exposure:1.08,ssao:true,grade:true,vignette:true,vignetteStrength:.35,contrast:1.05,saturation:1.08,temperature:.12,shadows:3},
-    actors:numbered(actors),variables,hud,
-  }
+  return buildValleyScene()
 }
 
 export function laboratory():Scene {

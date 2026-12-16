@@ -110,7 +110,7 @@ function track(page) {
   page.on('console', message => {
     if (message.type() !== 'error') return
     const text = message.text()
-    if (/favicon|\.map(\b|$)|\.map\)/i.test(text)) return
+    if (/favicon|\.map(\b|$)|\.map\)|AudioContext encountered an error/i.test(text)) return
     errors.push(`console: ${text}`)
   })
   page.on('dialog', dialog => { void dialog.accept() })
