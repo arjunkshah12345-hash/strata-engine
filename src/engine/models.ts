@@ -2,6 +2,19 @@ import * as THREE from 'three'
 import { clone } from 'three/examples/jsm/utils/SkeletonUtils.js'
 import type { Actor } from './runtime'
 import { actorUsesArt, isPackagedAsset, PAWN_ASSET, builtinPrefabs } from './builtin-assets'
+
+export function packagedAssetsForActors(entries: Actor[]) {
+  const urls = new Set<string>()
+  for (const entry of entries) {
+    if (entry.kind === 'Model' && typeof entry.asset === 'string' && isPackagedAsset(entry.asset)) urls.add(entry.asset)
+    else if (actorUsesArt(entry) && entry.asset) urls.add(entry.asset)
+  }
+  return [...urls]
+}
+
+export function packagedModelsReady(urls: string[]) {
+  return urls.length > 0 && urls.every(url => models.has(url))
+}
 import { installActorLod } from './perf'
 
 const maxBytes = 8 * 1024 * 1024

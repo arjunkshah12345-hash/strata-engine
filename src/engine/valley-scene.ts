@@ -183,15 +183,15 @@ export function buildValleyScene():Scene {
 
   const variables:GameVar[]=[{name:'Energy',type:'number',value:100},{name:'Motto',type:'string',value:'Strata Valley'}]
   const hud:HudWidget[]=[
-    {id:'motto',kind:'text',name:'Motto',anchor:'top-left',x:14,y:52,w:320,h:40,text:'',bind:'Motto',color:'#fff0d0',size:16,min:0,max:1,amount:0},
-    {id:'energy',kind:'bar',name:'Energy',anchor:'bottom-left',x:14,y:-22,w:176,h:12,text:'',bind:'Energy',color:'#67e2bd',size:13,min:0,max:100,amount:100},
+    {id:'motto',kind:'text',name:'Motto',anchor:'top-left',x:14,y:58,w:280,h:40,text:'',bind:'Motto',color:'#fff0d0',size:15,min:0,max:1,amount:0},
+    {id:'energy',kind:'bar',name:'Energy',anchor:'bottom-left',x:14,y:-50,w:176,h:12,text:'',bind:'Energy',color:'#67e2bd',size:13,min:0,max:100,amount:100},
   ]
 
   return {
     version:2,name:'Strata Valley',
     settings:{
-      ...defaultSettings(),time:17.35,cycle:false,fog:.0165,bloom:.95,exposure:1.28,ssao:true,
-      grade:true,vignette:true,vignetteStrength:.22,contrast:1.08,saturation:1.12,temperature:.22,shadows:3,
+      ...defaultSettings(),time:17.35,cycle:false,fog:.0165,bloom:.82,exposure:1.16,ssao:true,
+      grade:true,vignette:true,vignetteStrength:.22,contrast:1.06,saturation:1.08,temperature:.18,shadows:3,
     },
     actors:numbered(actors),variables,hud,terrain,
     bookmarks:[

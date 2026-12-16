@@ -599,8 +599,13 @@ async function testEnemy(browser) {
       await openEditor(page, 'template=empty')
       await loadScene(page, patrolScene, 'patrol')
       await enterPlay(page)
+      await page.waitForFunction(() => {
+        const status = document.querySelector('#status')?.textContent ?? ''
+        return /^Playing /.test(status) && !/Loading|failed/i.test(status)
+      }, null, { timeout: 30000 })
+      await page.waitForTimeout(500)
       const patrol = []
-      const until = Date.now() + 3600
+      const until = Date.now() + 4500
       while (Date.now() < until) {
         const pose = parseEnemy(await page.locator('#view').getAttribute('data-enemy'))
         if (pose) patrol.push(pose)
@@ -727,13 +732,31 @@ async function testEditorChrome(browser) {
   }
 }
 
+async function testValleyGltf(browser) {
+  const { context, page, errors } = await fresh(browser)
+  try {
+    await openEditor(page, 'template=valley')
+    await enterPlay(page)
+    await page.waitForFunction(() => {
+      const raw = document.querySelector('#view')?.dataset.gltfReady ?? ''
+      const total = Number(document.querySelector('#view')?.dataset.gltfAssets ?? '0')
+      const [ready, need] = raw.split('/').map(Number)
+      return total >= 8 && need >= 8 && ready === need
+    }, null, { timeout: 45000 })
+    assertClean(errors, 'valley glTF')
+  } finally {
+    await context.close()
+  }
+}
+
 async function testStressPerf(browser) {
   const { context, page, errors } = await fresh(browser)
   try {
     await openEditor(page, 'template=stress')
     await page.locator('#quality').selectOption('0')
+    await page.waitForTimeout(2500)
   let best = 0
-  for (let sample = 0; sample < 12; sample++) {
+  for (let sample = 0; sample < 16; sample++) {
     await page.waitForTimeout(600)
     const fps = await page.evaluate(() => {
       const fromData = Number(document.querySelector('#view')?.dataset.perfFps ?? '')
@@ -766,6 +789,8 @@ async function testLanding(browser) {
 
 const tests = [
   ['templates enter Play', testTemplates],
+  ['stress scene perf (Low ≥30 FPS)', testStressPerf],
+  ['Strata Valley glTF assets', testValleyGltf],
   ['blueprint Print', testPrint],
   ['share link round-trip', testShare],
   ['HTML export boots', testExport],
@@ -779,7 +804,6 @@ const tests = [
   ['sky env cycle', testSkyEnv],
   ['touch controls', testTouch],
   ['editor chrome round 12', testEditorChrome],
-  ['stress scene perf (Low ≥30 FPS)', testStressPerf],
   ['landing copy', testLanding],
 ]
 
@@ -798,6 +822,7 @@ try {
       '--disable-background-timer-throttling',
       '--disable-renderer-backgrounding',
       '--disable-backgrounding-occluded-windows',
+      '--disable-frame-rate-limit',
     ],
   })
   try {

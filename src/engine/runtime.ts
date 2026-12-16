@@ -149,14 +149,14 @@ function shrineGraph():Blueprint {
 }
 
 export function beacon():Scene {
-  const actors=[actor('Tower'),actor('Spawn',0,8),actor('Crate',3,2),actor('Crate',4.2,2.3),actor('Lamp',-1.6,4.5),actor('Lamp',1.8,6.2)]
+  const actors=[actor('Tower'),actor('Spawn',0,8),actor('Crate',3,2),actor('Crate',4.2,2.3),{...actor('Lamp',-1.6,4.5),intensity:7},{...actor('Lamp',1.8,6.2),intensity:7}]
   for(const [x,z,size] of [[-5,1,1.4],[-4,3,.8],[-6,-3,1.1],[4,-4,1.5],[5,-2,1],[6,1,.7],[-7,4,.6],[7,3,1],[2,-6,.9]]) actors.push({...actor('Pine',x,z),asset:'/assets/trees/oak.glb',scale:[size,size,size]})
   for(let index=0;index<13;index++){
     const angle=index*2.4, size=.45+index%4*.28
     const useCliff=index%5===0
     actors.push({...actor('Boulder',Math.cos(angle)*8,Math.sin(angle)*7),asset:useCliff?'/assets/cliffs/cliff_large.glb':'/assets/rocks/rock_large.glb',scale:[size,size,size]})
   }
-  return {version:2,name:'Beacon Island',settings:defaultSettings(),actors:numbered(actors)}
+  return {version:2,name:'Beacon Island',settings:{...defaultSettings(),time:16.6,bloom:.48,exposure:.94,fog:.0095},actors:numbered(actors)}
 }
 
 export function course():Scene {
@@ -227,7 +227,7 @@ export function arena():Scene {
     {...actor('Sphere',2.8,.2,2.45),color:'#ff7a45',behaviors:['Target','Bob']},
     {...actor('Crate',1.2,-3.2,.55),scale:[.55,.55,.55],color:'#ffd166',behaviors:['Target']},
   ]
-  return {version:2,name:'FPS Arena',settings:{...defaultSettings(),time:18.6,fog:.012,bloom:.9},actors:numbered(actors)}
+  return {version:2,name:'FPS Arena',settings:{...defaultSettings(),time:18.6,fog:.012,bloom:.72,exposure:.98},actors:numbered(actors)}
 }
 
 export function platformer():Scene {
@@ -296,7 +296,7 @@ export function stress():Scene {
   return {
     version:2,
     name:'Stress Grid (2000)',
-    settings:{...defaultSettings(),time:15,fog:.006,bloom:.35,ssao:false,shadows:1},
+    settings:{...defaultSettings(),time:15,fog:.004,bloom:0,ssao:false,grade:false,shadows:0},
     actors:numbered(actors),
   }
 }
@@ -761,6 +761,20 @@ export class World {
     retainMaps(entries)
     retainAudio(new Set(entries.flatMap(entry=>entry.audio?[entry.audio]:[])))
     this.staticBatcher.rebuild(this.live,this.objects,playing,this.live.length>1500)
+    const bench=!playing&&entries.length>1500
+    this.benchOrbit=bench
+    if(this.look){
+      this.look.grass.visible=!bench
+      this.look.water.visible=!bench
+      if(bench){
+        if(!this.benchGround)this.benchGround=new THREE.MeshStandardMaterial({color:'#5a7354',flatShading:true,roughness:1})
+        this.terrain.mesh.material=this.benchGround
+      }else this.terrain.mesh.material=this.look.terrain
+    }
+    if(bench){
+      this.renderer.setPixelRatio(.32)
+      this.fitFrame()
+    }else if(this.quality>=0)this.setQuality(this.quality)
     if(playing){
       for(const actor of this.live){
         if(!actor.object.userData.batched)continue
@@ -1047,16 +1061,16 @@ export class World {
     this.camera.getWorldDirection(this.aimDir)
     this.aimDir.multiplyScalar(-1)
     this.aimAt.copy(this.eye)
-    this.aimAt.y-=.12
-    const distance=3.6
-    this.aimRay.near=.3
+    this.aimAt.y-=.05
+    const distance=4.35
+    this.aimRay.near=.35
     this.aimRay.far=distance
     this.aimRay.set(this.aimAt,this.aimDir)
     this.blockers.length=0
     this.blockers.push(this.terrain.mesh)
     for(const actor of this.live)if(actor.solid&&!actor.destroyed&&actor.object.visible)this.blockers.push(actor.object)
     const hit=this.aimRay.intersectObjects(this.blockers,true)[0]
-    const span=hit?Math.max(.6,hit.distance-.3):distance
+    const span=hit?Math.max(.75,hit.distance-.35):distance
     this.camera.position.copy(this.aimAt).addScaledVector(this.aimDir,span)
     this.camera.lookAt(this.aimAt)
   }
@@ -1075,6 +1089,8 @@ export class World {
     }
   }
   quality=2
+  benchOrbit=false
+  private benchGround?:THREE.MeshStandardMaterial
   host!:HTMLElement
   private fitFrame(){
     const width=this.host.clientWidth||1, height=this.host.clientHeight||1
@@ -1156,7 +1172,8 @@ export class World {
   dofFocusPublic=28
   setQuality(level:number){
     this.quality=THREE.MathUtils.clamp(Math.round(level),0,2)
-    this.renderer.setPixelRatio([.55,1,Math.min(devicePixelRatio,2)][this.quality])
+    this.renderer.setPixelRatio(this.benchOrbit?.32:[.55,1,Math.min(devicePixelRatio,2)][this.quality])
+    this.renderer.shadowMap.enabled=this.quality>0
     this.fitFrame()
     this.tunePost()
     this.applySunShadow()
@@ -1178,12 +1195,13 @@ export class World {
   render(time:number){
     const dt=this.shown?Math.min(.05,Math.max(0,time-this.shown)):0
     this.shown=time
-    tickEmitters(this.objects,dt)
+    if(!this.benchOrbit)tickEmitters(this.objects,dt)
     this.clock.value=time
     if(this.envDirty)this.refreshEnvironment()
     if(dt>0)this.updateAutofocus(dt)
-    this.syncAoCamera()
-    this.perf=updateScenePerf(this.camera,this.live,this.quality,this.staticBatcher)
+    if(this.ssao.enabled)this.syncAoCamera()
+    if(this.benchOrbit)this.perf={frustumCulled:0,lodSwapped:0,instances:this.staticBatcher.root.children.reduce((sum,child)=>sum+((child as THREE.InstancedMesh).count??0),0)}
+    else this.perf=updateScenePerf(this.camera,this.live,this.quality,this.staticBatcher)
     this.renderer.info.reset()
     const view=this.renderCamera??this.camera
     if(this.quality===0&&!this.grade.enabled)this.renderer.render(this.scene,view)

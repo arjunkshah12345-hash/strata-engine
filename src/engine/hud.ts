@@ -104,6 +104,7 @@ function ensureStyle() {
   node.dataset.strata = 'hud'
   node.textContent = `#gameHud{position:absolute;inset:0;z-index:3;pointer-events:none;overflow:hidden}
 #gameHud .gw{position:absolute;box-sizing:border-box;pointer-events:none;color:#f4f7fb;text-shadow:0 1px 2px #000a;font-weight:650;line-height:1.2;white-space:pre}
+#gameHud .gw.text{max-width:min(280px,38vw);white-space:normal;line-height:1.35;padding:6px 11px;border-radius:8px;background:#0d1116c9;border:1px solid #ffffff24;backdrop-filter:blur(6px);text-shadow:none}
 #gameHud.editing .gw{pointer-events:auto;cursor:grab;outline:1px dashed #67e2bd99;outline-offset:2px}
 #gameHud .gw.bar{background:#0d1116cc;border:1px solid #ffffff2e;border-radius:99px;overflow:hidden;text-shadow:none}
 #gameHud .gw-fill{height:100%;width:0;border-radius:inherit}

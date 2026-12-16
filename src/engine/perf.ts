@@ -95,6 +95,7 @@ export class StaticBatcher {
         actor.object.visible = false
       }
     }
+    this.root.frustumCulled = true
     host.add(this.root)
   }
 

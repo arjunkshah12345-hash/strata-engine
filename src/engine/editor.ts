@@ -1,8 +1,8 @@
 import { terrainBrush } from './brush'
 import { defaultBody, validBody, type BodySettings } from './body'
 import { validTerrain, type Terrain } from './terrain'
-import { builtinActor, builtinPrefabs } from './builtin-assets'
-import { animationNames, assetStorageWeight, importModel, isPackagedAsset, prepareCatalogAssets, prepareModels, preparePackagedAssets, releaseModelsExcept } from './models'
+import { builtinActor, builtinPrefabs, PAWN_ASSET } from './builtin-assets'
+import { animationNames, assetStorageWeight, getPreparedModel, importModel, isPackagedAsset, packagedAssetsForActors, prepareCatalogAssets, prepareModels, preparePackagedAssets, releaseModelsExcept } from './models'
 import * as THREE from 'three'
 import { createIcons, Save, Play, Square, Undo2, Redo2, Download, FolderOpen, Move, RotateCw, Scaling, Focus, Box, Boxes, Eye, EyeOff, Copy, Trash2, Plus, Search, ChevronDown, Settings2, Layers, Grid3X3, Mountain, Trees, Package, Lightbulb, Flag, Circle, Castle, PanelBottom, Maximize, MousePointer2, Coins, ArrowUpFromLine, Landmark, Magnet, Share2, Globe, Puzzle, Trophy, Timer, Link, Github, X, Code, FileCode, Sun, Flashlight, Lamp, Workflow, PersonStanding, Sparkles, Volume2, Image, Axis3d, Ghost, MapPin } from 'lucide'
 import { World, actor, beacon, course, valley, empty, laboratory, arena, platformer, playground, stress, kinds, behaviors, behaviorHelp, model, defaultSettings, normalizeSettings, applyLook, isLight, lightSettings, playerAnchor, type Actor, type Kind, type Scene, type Behavior, type Prefab, type CameraBookmark, type Level } from './runtime'
@@ -68,6 +68,27 @@ function markHud(){
 function syncHud(){
   hudLayer.sync(playing?world.widgets:doc.hud,!playing)
   hudLayer.values(name=>playing?world.vars.get(name):doc.variables?.find(item=>item.name===name)?.value)
+  const view=get('view')
+  const overlay=playing&&!spectator&&(world.widgets?.length??0)>0
+  const scoreboard=playing&&!spectator&&!!world.total
+  view.classList.toggle('has-game-hud',overlay)
+  view.classList.toggle('has-score-hud',scoreboard)
+}
+function syncGltfStatus(level:Level){
+  const view=get('view')
+  const urls=new Set(packagedAssetsForActors(level.actors))
+  const third=level.actors.some(entry=>entry.visible&&entry.kind==='PlayerStart'&&entry.pawn==='third')
+  if(world.pawnKind==='third'||third)urls.add(PAWN_ASSET)
+  const list=[...urls]
+  if(!list.length){
+    delete view.dataset.gltfAssets
+    delete view.dataset.gltfReady
+    return
+  }
+  let ready=0
+  for(const url of list) if(getPreparedModel(url)) ready++
+  view.dataset.gltfAssets=String(list.length)
+  view.dataset.gltfReady=`${ready}/${list.length}`
 }
 const {renderer,camera,scene,objects} = world
 renderer.info.autoReset = false
@@ -1603,11 +1624,13 @@ async function bootLevel(level:Level,announce=false){
     world.load(level.actors,true,spectator)
     world.mountAi()
     get('hud').hidden=spectator||!world.total
+    syncHud()
     if(announce&&!spectator&&world.total){
       const targets=level.actors.some(entry=>entry.visible&&entry.behaviors?.includes('Target'))
       showBanner(`${icon('coins')}<div><b>Clear all ${world.total}</b><span>${targets?'Click targets. ':''}Click the view to capture the mouse</span></div>`)
     }
     if(!spectator)resetPlayer()
+    if(generation===simGeneration)syncGltfStatus(level)
     syncCrosshair()
     get('status').textContent='Loading physics…'
     try{
@@ -1683,6 +1706,8 @@ function setPlaying(next:boolean,simulate=false){
     runtimeLevel=null
     delete get('view').dataset.play
     delete get('view').dataset.enemy
+    delete get('view').dataset.gltfAssets
+    delete get('view').dataset.gltfReady
   touchMoveId=touchLookId=null
   for(const key of ['w','a','s','d'] as const)keys.delete(key)
     clearPrint()
