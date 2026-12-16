@@ -1,5 +1,5 @@
 import * as THREE from 'three'
-import { prepareModels } from './models'
+import { prepareModels, preparePackagedAssets } from './models'
 import { primeAudio } from './blueprint/effects'
 import { mountHud } from './hud'
 import { openLevelId, projectLevels } from './levels'
@@ -42,6 +42,7 @@ export async function boot(scene: Scene) {
   const book = projectLevels(scene)
   let current: Level = book.find(level => level.id === openLevelId(scene)) ?? book[0]
   try {
+    await preparePackagedAssets()
     await prepareModels(book.flatMap(level => level.actors))
     const world = new World(stage)
     const armed = () => world.pawnKind === 'first' && current.actors.some(entry => entry.visible && ((entry.behaviors ?? []).includes('Target') || entry.body?.mode === 'dynamic'))
@@ -139,12 +140,15 @@ export async function boot(scene: Scene) {
       while (accumulator >= 1 / 60 && !swap) {
         elapsed += 1 / 60
         const speed = keys.has('shift') ? 1.7 : 1
+        const moving = keys.has('w') || keys.has('a') || keys.has('s') || keys.has('d') || keys.has('arrowup') || keys.has('arrowdown') || keys.has('arrowleft') || keys.has('arrowright')
+        const horizSpeed = moving ? 5.2 * speed : 0
         forward.set(
           +(keys.has('d') || keys.has('arrowright')) - +(keys.has('a') || keys.has('arrowleft')),
           0,
           +(keys.has('s') || keys.has('arrowdown')) - +(keys.has('w') || keys.has('arrowup')),
         ).normalize().multiplyScalar(5.2 * speed / 60)
         world.animate(elapsed, 1 / 60)
+        world.updatePawnMotion(1 / 60, horizSpeed, keys.has('shift'))
         const problem = world.runScripts(elapsed, 1 / 60)
         if (problem) hint.textContent = problem
         world.step(forward.applyAxisAngle(up, yaw), keys.has(' '), false)

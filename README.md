@@ -24,7 +24,7 @@
 - **Performance (Round 13)**: Stress Grid template (`#template=stress`) places **2000** static props. Repeated static meshes are **instanced** automatically, primitives and imported models get **distance LOD**, and actors outside the view frustum are skipped before the render pass. **Simulate** (orbit, no player) can step Rapier on a **Web Worker** instead of blocking the main thread.
 - **Scenes are links**: the scene is deflated into the URL fragment. Share an editable link or a play-only link (`#play&scene=…`) that works in an iframe. Plain JSON export/import too.
 - **Templates**: Empty, First Person Shooter arena, Third Person platformer, and Physics playground are new projects and each plays. **Strata Valley** is the flagship sample (third person, HUD, enemy, particles, blueprints). Beacon Island, Sky Course, and Physics Lab remain as samples.
-- **18 prefabs** in the asset browser, including lights, Player Start, Enemy, Waypoint, and a particle emitter. Imported models are a separate kind and show up in the content browser.
+- **18 primitive prefabs** plus **11 CC0 mesh prefabs** (Kenney, Quaternius, Poly Haven — see `public/assets/CREDITS.md`) in the asset browser, including lights, Player Start, Enemy, Waypoint, and a particle emitter. Third-person play uses the Quaternius knight with blended idle / walk / run / jump. Imported models are a separate kind and show up in the content browser.
 
 ## Run it
 
@@ -153,6 +153,8 @@ Pushing to `main` builds and deploys to GitHub Pages through `.github/workflows/
 ## Third-party code
 
 `src/components/` and `src/lib/{ascii,dither,gradient-engine}` are vendored from [asciicn](https://github.com/opencoredev/asciicn) (MIT), [dithercn](https://github.com/opencoredev/dithercn) (MIT) and the free [gradients.sh](https://gradients.sh/license) components (MIT) through the shadcn CLI. The engine is built on [three.js](https://threejs.org) (MIT). Grass, rock, and sand albedo are painted in the browser by `src/engine/look.ts` (procedural stand-ins, not downloaded texture files).
+
+Bundled CC0 glTF/GLB environment art and the third-person knight live in `public/assets/` (~19 MiB). Sources and licenses: [public/assets/CREDITS.md](public/assets/CREDITS.md).
 
 ## License
 

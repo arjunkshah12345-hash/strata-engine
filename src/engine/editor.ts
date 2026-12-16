@@ -1,7 +1,8 @@
 import { terrainBrush } from './brush'
 import { defaultBody, validBody, type BodySettings } from './body'
 import { validTerrain, type Terrain } from './terrain'
-import { animationNames, importModel, prepareModels, releaseModelsExcept } from './models'
+import { builtinActor, builtinPrefabs } from './builtin-assets'
+import { animationNames, assetStorageWeight, importModel, isPackagedAsset, prepareCatalogAssets, prepareModels, preparePackagedAssets, releaseModelsExcept } from './models'
 import * as THREE from 'three'
 import { createIcons, Save, Play, Square, Undo2, Redo2, Download, FolderOpen, Move, RotateCw, Scaling, Focus, Box, Boxes, Eye, EyeOff, Copy, Trash2, Plus, Search, ChevronDown, Settings2, Layers, Grid3X3, Mountain, Trees, Package, Lightbulb, Flag, Circle, Castle, PanelBottom, Maximize, MousePointer2, Coins, ArrowUpFromLine, Landmark, Magnet, Share2, Globe, Puzzle, Trophy, Timer, Link, Github, X, Code, FileCode, Sun, Flashlight, Lamp, Workflow, PersonStanding, Sparkles, Volume2, Image, Axis3d, Ghost, MapPin } from 'lucide'
 import { World, actor, beacon, course, valley, empty, laboratory, arena, platformer, playground, stress, kinds, behaviors, behaviorHelp, model, defaultSettings, normalizeSettings, applyLook, isLight, lightSettings, playerAnchor, type Actor, type Kind, type Scene, type Behavior, type Prefab, type CameraBookmark, type Level } from './runtime'
@@ -20,7 +21,7 @@ import { readHud, mountHud } from './hud'
 import { cloneLevel, levelCatalog, maxLevels, openLevelId, openLevelName, projectLevels } from './levels'
 import { readVariables } from './variables'
 import { mountEnemyPanel, mountProjectPanel, usedLevelIds } from './gameplay-ui'
-import { mountEditorChrome, renderKindThumb, thumbForContent, type CommandAction } from './editor-chrome'
+import { mountEditorChrome, renderKindThumb, renderModelThumb, thumbForContent, type CommandAction } from './editor-chrome'
 
 const icons = { Save, Play, Square, Undo2, Redo2, Download, FolderOpen, Move, RotateCw, Scaling, Focus, Box, Boxes, Eye, EyeOff, Copy, Trash2, Plus, Search, ChevronDown, Settings2, Layers, Grid3X3, Mountain, Trees, Package, Lightbulb, Flag, Circle, Castle, PanelBottom, Maximize, MousePointer2, Coins, ArrowUpFromLine, Landmark, Magnet, Share2, Globe, Puzzle, Trophy, Timer, Link, Github, X, Code, FileCode, Sun, Flashlight, Lamp, Workflow, PersonStanding, Sparkles, Volume2, Image, Axis3d, Ghost, MapPin }
 const refresh = () => createIcons({icons})
@@ -129,6 +130,12 @@ function validExtras(entry:Actor){
   if(entry.audioPlayOnStart!==undefined&&typeof entry.audioPlayOnStart!=='boolean')return false
   if(entry.audioLoop!==undefined&&typeof entry.audioLoop!=='boolean')return false
   if(entry.audio!==undefined&&(typeof entry.audio!=='string'||entry.audio.length>2_100_000||!/^data:audio\/[-+.\w]+;base64,/i.test(entry.audio)))return false
+  if(entry.asset!==undefined){
+    if(typeof entry.asset!=='string'||!entry.asset)return false
+    if(entry.kind==='Model'&&!isPackagedAsset(entry.asset)&&entry.asset.length>1_700_000)return false
+    if(entry.kind!=='Model'&&!isPackagedAsset(entry.asset))return false
+  }
+  if(entry.animation!==undefined&&entry.kind!=='Model'&&!isPackagedAsset(entry.asset??''))return false
   if(entry.kind!=='Model'&&entry.loop!==undefined)return false
   if(entry.kind!=='PlayerStart'&&entry.pawn!==undefined)return false
   if(entry.kind!=='Emitter'&&(entry.emitRate!==undefined||entry.emitLife!==undefined||entry.emitSize!==undefined||entry.emitVelocity!==undefined))return false
@@ -253,6 +260,8 @@ function pruneModels(){
   for(const level of doc.levels??[])for(const entry of level.actors)if(entry.asset)keep.add(entry.asset)
   for(const prefab of doc.prefabs??[])for(const entry of prefab.actors)if(entry.asset)keep.add(entry.asset)
   for(const state of [...past,...future])for(const asset of state.assets)keep.add(asset)
+  for(const prefab of builtinPrefabs)keep.add(prefab.asset)
+  keep.add('/assets/character/knight.glb')
   releaseModelsExcept(keep)
 }
 let stable=snapshot()
@@ -882,7 +891,7 @@ function place(entry:Actor,point?:THREE.Vector3){
   insert(entry)
 }
 function insert(entry:Actor){
-  if(entry.asset&&doc.actors.reduce((size,item)=>size+(item.asset?.length??0),entry.asset.length)>maxSceneBytes-1024*1024){get('status').textContent=sceneLimit;return}
+  if(entry.asset&&doc.actors.reduce((size,item)=>size+assetStorageWeight(item.asset??''),assetStorageWeight(entry.asset))>maxSceneBytes-1024*1024){get('status').textContent=sceneLimit;return}
   if(doc.actors.length>=500){get('status').textContent='Scene limit: 500 actors';return}
   checkpoint();search.value='';selected=doc.actors.push(entry)-1;selection=[selected];anchor=selected;rebuild()
   get('list').scrollTop=get('list').scrollHeight
@@ -922,8 +931,8 @@ function cloneContained(indices:number[]){
 }
 function insertMany(entries:Actor[],message:string){
   if(!entries.length)return
-  const extra=entries.reduce((size,entry)=>size+(entry.asset?.length??0),0)
-  const used=doc.actors.reduce((size,item)=>size+(item.asset?.length??0),0)
+  const extra=entries.reduce((size,entry)=>size+assetStorageWeight(entry.asset??''),0)
+  const used=doc.actors.reduce((size,item)=>size+assetStorageWeight(item.asset??''),0)
   if(extra&&used+extra>maxSceneBytes-1024*1024){get('status').textContent=sceneLimit;return}
   if(doc.actors.length+entries.length>500){get('status').textContent='Scene limit: 500 actors';return}
   checkpoint()
@@ -1044,11 +1053,18 @@ function recallBookmark(slot:number){
   orbit.update()
   get('status').textContent=`Camera bookmark ${slot+1}`
 }
+async function primeSceneActors(actors:Actor[]){
+  await preparePackagedAssets()
+  await prepareModels(actors)
+}
 function load(next:Scene,message:string,frame=false){
   if(playing)setPlaying(false)
   if(playing)return
   frameOnRebuild=frame
-  checkpoint();doc=next;selected=-1;selection=[];anchor=-1;search.value='';displayTime=doc.settings.time;rebuild();get('status').textContent=message
+  void primeSceneActors(next.actors).then(()=>{
+    if(playing)return
+    checkpoint();doc=next;selected=-1;selection=[];anchor=-1;search.value='';displayTime=doc.settings.time;rebuild();get('status').textContent=message
+  }).catch(()=>{get('status').textContent='Scene assets failed to load'})
 }
 let beforeDrag=stable
 gizmo.addEventListener('dragging-changed',event=>{
@@ -1418,8 +1434,14 @@ canvas.ondrop=event=>{
     if(item)useContent(item,hit.point,item.kind==='model'?-1:hit.actorIndex)
     return
   }
-  const dropped=event.dataTransfer.getData(prefabType)
-  const kind=(dropped||(plain.startsWith('prefab:')?plain.slice(7):'')) as Kind
+  const dropped=event.dataTransfer.getData(prefabType)||(plain.startsWith('prefab:')?plain.slice(7):plain.startsWith('art:')?plain.slice(4):'')
+  if(dropped.startsWith('art:')||plain.startsWith('art:')){
+    const id=(dropped.startsWith('art:')?dropped:plain).slice(4)
+    const art=builtinPrefabs.find(entry=>entry.id===id)
+    if(art)place(builtinActor(art),hit.point)
+    return
+  }
+  const kind=dropped as Kind
   if(kinds.includes(kind)&&kind!=='Model')place(actor(kind),hit.point)
 }
 const sharePanel=get('sharePanel')
@@ -1440,16 +1462,31 @@ for(const [id,field] of [['copyEdit','editLink'],['copyPlay','playLink']]){
   }
 }
 function cards(){
+  const host=get('cards')
+  host.replaceChildren()
   kinds.forEach((kind:Kind)=>{
     if(kind==='Model')return
     const label=kind==='PlayerStart'?'Player Start':kind
     const src=renderKindThumb(kind,kinds)
-    const card=document.createElement('button');card.title=`Add ${label}`;card.innerHTML=`<img alt="" draggable="false" data-thumb="1" src="${src}"><span>${label}</span>`
+    const card=document.createElement('button');card.title=`Add ${label} (primitive)`;card.innerHTML=`<img alt="" draggable="false" data-thumb="1" src="${src}"><span>${label}</span>`
     card.draggable=true
     card.ondragstart=event=>{event.dataTransfer?.setData(prefabType,kind);event.dataTransfer?.setData('text/plain',`prefab:${kind}`)}
     card.onclick=()=>place(actor(kind,+(orbit.target.x+2).toFixed(1),+(orbit.target.z+2).toFixed(1)))
-    get('cards').append(card)
+    host.append(card)
   })
+  for(const prefab of builtinPrefabs){
+    const entry=builtinActor(prefab)
+    const thumb=renderModelThumb({...entry,kind:'Model'})??renderKindThumb(prefab.kind,kinds)
+    const card=document.createElement('button')
+    card.title=`Add ${prefab.label} · CC0 mesh`
+    card.innerHTML=`<img alt="" draggable="false" data-thumb="1" src="${thumb}"><span>${prefab.label}</span>`
+    card.draggable=true
+    card.className='cc0'
+    const placeArt=()=>place(builtinActor(prefab,+(orbit.target.x+2).toFixed(1),+(orbit.target.z+2).toFixed(1)))
+    card.ondragstart=event=>{event.dataTransfer?.setData(prefabType,`art:${prefab.id}`);event.dataTransfer?.setData('text/plain',`art:${prefab.id}`)}
+    card.onclick=placeArt
+    host.append(card)
+  }
 }
 
 const keys=new Set<string>()
@@ -1557,7 +1594,7 @@ async function bootLevel(level:Level,announce=false){
   runtimeLevel=level
   booting=true
   try{
-    try{await prepareModels(level.actors)}catch{if(generation===simGeneration)get('status').textContent='A model in this level failed to load'}
+    try{await preparePackagedAssets();await prepareModels(level.actors)}catch{if(generation===simGeneration)get('status').textContent='A model in this level failed to load'}
     if(generation!==simGeneration||!playing)return
     world.useBook(playBook,level.id)
     world.setTerrain(level.terrain)
@@ -1904,7 +1941,6 @@ const chrome=embed?null:mountEditorChrome({
   setPassCamera:cam=>world.setPassCamera(cam),
   getCommands:commandActions,
 })
-cards()
 const shared=params.get('scene')
 void prepareScene(async()=>{
   const raw=shared?await unpack(shared):params.has('template')?null:localStorage.getItem(storageKey)
@@ -1912,15 +1948,28 @@ void prepareScene(async()=>{
     doc=await decode(raw);saved=shared?'':JSON.stringify(doc);displayTime=doc.settings.time
   }
   get('status').textContent=shared?'Shared scene loaded':world.software?'Software GPU detected: Low quality':'Ready'
-},shared?'Could not read shared scene':'Local scene unavailable').then(()=>{rebuild();if(embed)refreshEmbedHint()})
+},shared?'Could not read shared scene':'Local scene unavailable').then(async()=>{
+  try{
+    await preparePackagedAssets()
+    await prepareModels(doc.actors)
+    cards()
+    rebuild()
+    if(embed)refreshEmbedHint()
+    get('status').textContent=shared?'Shared scene loaded':world.software?'Software GPU detected: Low quality':'Ready'
+    void prepareCatalogAssets().then(()=>cards()).catch(()=>{})
+  }catch{get('status').textContent='CC0 assets failed to load'}
+})
 let last=performance.now(),sample=last,frames=0,slow=0,lastFrameMs=0
 const forward=new THREE.Vector3(),up=new THREE.Vector3(0,1,0)
 function tick(){
   if(booting||!world.simulation)return
   elapsed+=1/60
   const speed=keys.has('shift')?1.7:1
+  const moving=keys.has('w')||keys.has('a')||keys.has('s')||keys.has('d')||keys.has('arrowup')||keys.has('arrowdown')||keys.has('arrowleft')||keys.has('arrowright')
+  const horizSpeed=moving?5.2*speed:0
   forward.set(+(keys.has('d')||keys.has('arrowright'))-+(keys.has('a')||keys.has('arrowleft')),0,+(keys.has('s')||keys.has('arrowdown'))-+(keys.has('w')||keys.has('arrowup'))).normalize().multiplyScalar(5.2*speed/60)
   world.animate(elapsed,1/60)
+  world.updatePawnMotion(1/60,horizSpeed,keys.has('shift'))
   const problem=world.runScripts(elapsed,1/60)
   if(problem)get('status').textContent=problem
   world.step(forward.applyAxisAngle(up,yaw),keys.has(' '),spectator)

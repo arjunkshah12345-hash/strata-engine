@@ -16,7 +16,8 @@ import { defaultBody, type BodySettings } from './body'
 import type { Simulation, WorkerSimulation } from './physics'
 import { instantiateModel, tickModel } from './models'
 import { beginActorAudio, bindListener, playActorSound, retainAudio, stopActorAudio } from './audio'
-import { disposeCharacter, makeCharacter } from './pawn'
+import { actorUsesArt } from './builtin-assets'
+import { disposeCharacter, makeCharacter, tickPawn } from './pawn'
 import { createEmitter, tickEmitters } from './particles'
 import { bindScripts, type ScriptSession } from './scripting'
 import { hasBlueprint, type Blueprint } from './blueprint/graph'
@@ -148,10 +149,11 @@ function shrineGraph():Blueprint {
 
 export function beacon():Scene {
   const actors=[actor('Tower'),actor('Spawn',0,8),actor('Crate',3,2),actor('Crate',4.2,2.3),actor('Lamp',-1.6,4.5),actor('Lamp',1.8,6.2)]
-  for(const [x,z,size] of [[-5,1,1.4],[-4,3,.8],[-6,-3,1.1],[4,-4,1.5],[5,-2,1],[6,1,.7],[-7,4,.6],[7,3,1],[2,-6,.9]]) actors.push({...actor('Pine',x,z),scale:[size,size,size]})
+  for(const [x,z,size] of [[-5,1,1.4],[-4,3,.8],[-6,-3,1.1],[4,-4,1.5],[5,-2,1],[6,1,.7],[-7,4,.6],[7,3,1],[2,-6,.9]]) actors.push({...actor('Pine',x,z),asset:'/assets/trees/oak.glb',scale:[size,size,size]})
   for(let index=0;index<13;index++){
     const angle=index*2.4, size=.45+index%4*.28
-    actors.push({...actor('Boulder',Math.cos(angle)*8,Math.sin(angle)*7),scale:[size,size,size]})
+    const useCliff=index%5===0
+    actors.push({...actor('Boulder',Math.cos(angle)*8,Math.sin(angle)*7),asset:useCliff?'/assets/cliffs/cliff_large.glb':'/assets/rocks/rock_large.glb',scale:[size,size,size]})
   }
   return {version:2,name:'Beacon Island',settings:defaultSettings(),actors:numbered(actors)}
 }
@@ -174,7 +176,7 @@ export function course():Scene {
     actors.push({...actor('Coin',Math.cos(angle)*2.2,Math.sin(angle)*2.2,15.6),behaviors:['Collectible','Spin','Bob']})
   }
   actors.push({...actor('Platform',Math.cos(top)*9.5*.5,Math.sin(top)*9.5*.5,11.8),scale:[.5,1,.5],color:'#ff6b57',behaviors:['Hazard','Bob']})
-  for(const [x,z,size] of [[-5,1,1.4],[-6,-3,1.1],[4,-4,1.5],[6,1,.7],[2,-6,.9]]) actors.push({...actor('Pine',x,z),scale:[size,size,size]})
+  for(const [x,z,size] of [[-5,1,1.4],[-6,-3,1.1],[4,-4,1.5],[6,1,.7],[2,-6,.9]]) actors.push({...actor('Pine',x,z),asset:'/assets/trees/oak.glb',scale:[size,size,size]})
   actors.push(actor('Lamp',-1.6,4.5),actor('Lamp',1.8,6.2))
   return {version:2,name:'Sky Course',settings:{...defaultSettings(),time:17.4,bloom:.8},actors:numbered(actors)}
 }
@@ -186,7 +188,7 @@ export function valley():Scene {
   start.color='#7ee0ff'
   start.rotation=[0,Math.PI,0]
   const actors:Actor[]=[start]
-  actors.push({...actor('Tower',-7,-4),scale:[.85,.85,.85]})
+  actors.push({...actor('Tower',-7,-4),asset:'/assets/ruins/crypt.glb',scale:[.32,.32,.32]})
   actors.push({...actor('Column',-1.5,5,0),color:'#cfc6b4',blueprint:shrineGraph()})
   for(const [x,z,y,index] of [[0,7,0,0],[0,4,0,1],[-1,1.5,0,2],[1.5,-1,.25,3],[-.5,-4,.4,4]] as const){
     actors.push({...actor('Platform',x,z,y),scale:[index===4?2.2:1.15,1,index===4?2.2:1.15],color:index%2?'#8aa0b4':'#c9c2b2'})
@@ -201,8 +203,9 @@ export function valley():Scene {
   })
   actors.push({...actor('Emitter',-5.5,-3,.2),color:'#a8e8ff',emitRate:18,emitLife:2.2,emitVelocity:[0,1.2,0],emitSize:.12})
   actors.push({...actor('Emitter',3,8,.3),color:'#ffb957',emitRate:32,emitLife:1.1,emitVelocity:[0,2.4,0],emitSize:.1})
-  for(const [x,z,s] of [[-4,8,1.2],[5,6,.9],[-6,2,1.1],[6,-5,1.3],[-3,-8,1],[4,3,.85]] as const)actors.push({...actor('Pine',x,z),scale:[s,s,s]})
-  for(const [x,z] of [[-2,-1],[3,4],[5,-1]] as const)actors.push({...actor('Boulder',x,z),scale:[.8,.8,.8]})
+  for(const [x,z,s] of [[-4,8,1.2],[5,6,.9],[-6,2,1.1],[6,-5,1.3],[-3,-8,1],[4,3,.85]] as const)actors.push({...actor('Pine',x,z),asset:'/assets/trees/birch.glb',scale:[s,s,s]})
+  for(const [x,z] of [[-2,-1],[3,4],[5,-1]] as const)actors.push({...actor('Boulder',x,z),asset:'/assets/rocks/quaternius_rock.glb',scale:[.8,.8,.8]})
+  actors.push({...actor('Column',-4.5,-2,0),asset:'/assets/ruins/pillar_obelisk.glb',scale:[.7,.7,.7],color:'#b8a998'})
   actors.push(actor('Lamp',-2,9),actor('Lamp',2,-6),actor('Lamp',-5,-2))
   actors.push({...actor('Crate',5,1,0),scale:[.9,.9,.9],behaviors:['Spin']})
   actors.push({...actor('Sphere',-.5,-9,1.05),color:'#53dcaf',behaviors:['Bob'],blueprint:spinGraph()})
@@ -280,7 +283,7 @@ export function platformer():Scene {
     const angle=index/4*Math.PI*2
     actors.push({...actor('Coin',Math.cos(angle)*1.6,-18+Math.sin(angle)*2.4,5),behaviors:['Collectible','Spin','Bob']})
   }
-  actors.push(actor('Lamp',-2.2,6.2),actor('Column',5.2,4.5),actor('Tower',-7.2,6.5))
+  actors.push(actor('Lamp',-2.2,6.2),{...actor('Column',5.2,4.5),asset:'/assets/ruins/gravestone.glb',scale:[.5,.5,.5]},{...actor('Tower',-7.2,6.5),asset:'/assets/ruins/crypt.glb',scale:[.25,.25,.25]})
   return {version:2,name:'Third Person Platformer',settings:{...defaultSettings(),time:17.2,bloom:.75},actors:numbered(actors)}
 }
 
@@ -406,8 +409,24 @@ function markLight<T extends THREE.DirectionalLight|THREE.PointLight|THREE.SpotL
   return light
 }
 
+function artMesh(entry:Actor){
+  if(!actorUsesArt(entry))return null
+  const mesh=instantiateModel({...entry,kind:'Model'})
+  const bounds=new THREE.Box3().setFromObject(mesh)
+  mesh.position.y-=bounds.min.y
+  return mesh
+}
+
 export function model(entry:Actor){
   const root=new THREE.Group(), color=entry.color, dark='#263842', red='#c84b32'
+  const art=artMesh(entry)
+  if(art){
+    root.add(art)
+    applyLook(root,entry)
+    root.position.fromArray(entry.position);root.rotation.set(...entry.rotation as [number,number,number]);root.scale.fromArray(entry.scale);root.visible=entry.visible
+    installActorLod(root)
+    return root
+  }
   switch(entry.kind){
     case 'Model': root.add(instantiateModel(entry));break
     case 'Tower': {
@@ -986,10 +1005,19 @@ export class World {
     const blueprintError=this.blueprintSession&&this.blueprintSession.errors.length>blueprintBefore?this.blueprintSession.errors[this.blueprintSession.errors.length-1]:''
     return blueprintError||scriptError||''
   }
+  pawnAirborne(){
+    const sim=this.simulation
+    if(!sim||!('grounded' in sim))return false
+    return !sim.grounded||sim.velocity>.2
+  }
+  updatePawnMotion(seconds:number,horizontalSpeed:number,running:boolean){
+    if(this.pawnKind!=='third')return
+    tickPawn(this.pawn,seconds,horizontalSpeed,running,this.pawnAirborne())
+  }
   animate(time:number,seconds:number){
     for(const actor of this.live){
       if(actor.destroyed||actor.collected)continue
-      if(actor.entry.kind==='Model'&&actor.object.visible)tickModel(actor.object,seconds)
+      if((actor.entry.kind==='Model'||actorUsesArt(actor.entry))&&actor.object.visible)tickModel(actor.object,seconds)
       if(!actor.moving||!actor.entry.visible)continue
       const tags=actor.entry.behaviors!
       if(tags.includes('Spin'))actor.object.rotation.y+=seconds*2
