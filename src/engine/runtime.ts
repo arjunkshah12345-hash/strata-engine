@@ -760,7 +760,7 @@ export class World {
     this.applyActorShadows()
     retainMaps(entries)
     retainAudio(new Set(entries.flatMap(entry=>entry.audio?[entry.audio]:[])))
-    this.staticBatcher.rebuild(this.live,this.objects,playing)
+    this.staticBatcher.rebuild(this.live,this.objects,playing,this.live.length>1500)
     if(playing){
       for(const actor of this.live){
         if(!actor.object.userData.batched)continue

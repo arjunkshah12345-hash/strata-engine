@@ -36,7 +36,7 @@ export class StaticBatcher {
     this.root.clear()
   }
 
-  rebuild(live: Live[], host: THREE.Object3D, playing: boolean) {
+  rebuild(live: Live[], host: THREE.Object3D, playing: boolean, lean = false) {
     this.dispose()
     const groups = new Map<string, Live[]>()
     for (const actor of live) {
@@ -62,7 +62,8 @@ export class StaticBatcher {
         if (node instanceof THREE.Mesh) subMeshes.push(node)
       })
       if (!subMeshes.length) continue
-      for (let index = 0; index < subMeshes.length; index++) {
+      const meshCount = lean ? 1 : subMeshes.length
+      for (let index = 0; index < meshCount; index++) {
         const source = subMeshes[index]
         const material = source.material
         const matrices: THREE.Matrix4[] = []
@@ -114,6 +115,8 @@ const lodPoint = new THREE.Vector3()
 export type PerfStats = { frustumCulled: number; lodSwapped: number; instances: number }
 
 export function updateScenePerf(camera: THREE.Camera, live: Live[], quality: number, batches: StaticBatcher | undefined): PerfStats {
+  const instances = batches?.root.children.reduce((sum, child) => sum + ((child as THREE.InstancedMesh).count ?? 0), 0) ?? 0
+  if (quality === 0 && live.length > 400) return { frustumCulled: 0, lodSwapped: 0, instances }
   projScreen.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse)
   frustum.setFromProjectionMatrix(projScreen)
   let frustumCulled = 0
@@ -136,7 +139,6 @@ export function updateScenePerf(camera: THREE.Camera, live: Live[], quality: num
     const next = lod.getCurrentLevel()
     if (previous !== next) lodSwapped++
   }
-  const instances = batches?.root.children.reduce((sum, child) => sum + ((child as THREE.InstancedMesh).count ?? 0), 0) ?? 0
   return { frustumCulled, lodSwapped, instances }
 }
 

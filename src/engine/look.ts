@@ -242,7 +242,7 @@ normal = normalize( mat3( viewMatrix ) * strataWorldNormal );`)
   return material
 }
 
-const grassCounts = [260,900,2000]
+const grassCounts = [120,900,2000]
 function grassGeometry(){
   const positions:number[]=[], normals:number[]=[], uvs:number[]=[]
   const card=(yaw:number)=>{

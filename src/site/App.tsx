@@ -174,7 +174,7 @@ function Templates() {
       <ScrambleText as="p" trigger="in-view" mode="glyphs" className="font-mono text-sm text-primary">// new project</ScrambleText>
       <h2 className="mt-4 max-w-3xl text-4xl font-semibold tracking-[-0.03em] text-balance sm:text-5xl">Start from a scene that already plays.</h2>
       <p className="mt-5 max-w-2xl text-lg leading-relaxed text-muted-foreground">
-        <a className="text-primary underline underline-offset-4" href={`${editor}#template=valley`}>Strata Valley</a> is the flagship sample: third-person pawn, variables, HUD, particles, an enemy, and blueprint graphs in one dusk scene. Beacon Island, Sky Course, and Physics Lab stay in the menu. These four are the new-project set.
+        <a className="text-primary underline underline-offset-4" href={`${editor}#template=valley`}>Strata Valley</a> is the flagship sample: third-person pawn, variables, HUD, particles, an enemy, and blueprint graphs in one golden-hour valley scene. Beacon Island, Sky Course, and Physics Lab stay in the menu. These four are the new-project set.
       </p>
       <div className="mt-10 grid gap-4 sm:grid-cols-2">
         {projects.map(({ href, title, body, icon: Icon }) => (

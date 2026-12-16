@@ -95,8 +95,13 @@ export async function preparePackagedAssets() {
   await prepare(PAWN_ASSET)
 }
 
+/** Browser thumbnails — skips the 19 MiB Poly Haven pack (loads on placement via prepareModels). */
 export async function prepareCatalogAssets() {
-  for (const prefab of builtinPrefabs) await prepare(prefab.asset)
+  for (const prefab of builtinPrefabs) {
+    if (prefab.asset.includes('/polyhaven/')) continue
+    await prepare(prefab.asset)
+    await new Promise<void>(resolve => { setTimeout(resolve, 0) })
+  }
 }
 
 export async function importModel(file: File) {

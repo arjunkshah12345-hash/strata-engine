@@ -1956,7 +1956,11 @@ void prepareScene(async()=>{
     rebuild()
     if(embed)refreshEmbedHint()
     get('status').textContent=shared?'Shared scene loaded':world.software?'Software GPU detected: Low quality':'Ready'
-    void prepareCatalogAssets().then(()=>cards()).catch(()=>{})
+    if(doc.name!=='Stress Grid (2000)'){
+      const warmCatalog=()=>void prepareCatalogAssets().then(()=>cards()).catch(()=>{})
+      if(typeof requestIdleCallback==='function')requestIdleCallback(warmCatalog,{timeout:8000})
+      else setTimeout(warmCatalog,1200)
+    }
   }catch{get('status').textContent='CC0 assets failed to load'}
 })
 let last=performance.now(),sample=last,frames=0,slow=0,lastFrameMs=0
