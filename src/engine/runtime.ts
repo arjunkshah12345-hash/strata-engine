@@ -339,10 +339,21 @@ export function retainMaps(entries:Actor[]){
   const keep=new Set(entries.flatMap(entry=>entry.map?[entry.map]:[]))
   for(const [url,texture] of textures)if(!keep.has(url)){texture.dispose();textures.delete(url)}
 }
+function pbrMapsFromColor(url:string){
+  const match=url.match(/^(.+\/)color\.jpg$/i)
+  if(!match)return null
+  const base=match[1]!
+  return {
+    color:mapTexture(url),
+    normal:mapTexture(`${base}normal.jpg`),
+    rough:mapTexture(`${base}roughness.jpg`),
+  }
+}
 export function applyLook(root:THREE.Object3D,entry:Actor){
   const custom=entry.metalness!==undefined||entry.roughness!==undefined||entry.emissive!==undefined||entry.emissiveIntensity!==undefined||!!entry.map
   const tint=new THREE.Color(entry.color)
   const recolor=entry.kind==='Model'&&tint.getHex()!==0xffffff
+  const pbr=entry.map?pbrMapsFromColor(entry.map):null
   if(!custom&&!recolor)return
   root.traverse(object=>{
     if(!(object instanceof THREE.Mesh))return
@@ -358,7 +369,15 @@ export function applyLook(root:THREE.Object3D,entry:Actor){
       if(entry.roughness!==undefined)unique.roughness=entry.roughness
       if(entry.emissive!==undefined)unique.emissive.set(entry.emissive)
       if(entry.emissiveIntensity!==undefined)unique.emissiveIntensity=entry.emissiveIntensity
-      if(entry.map){unique.map=mapTexture(entry.map);unique.flatShading=false}
+      if(entry.map){
+        if(pbr){
+          unique.map=pbr.color
+          unique.normalMap=pbr.normal
+          unique.roughnessMap=pbr.rough
+          unique.normalScale=new THREE.Vector2(.75,.75)
+        }else{unique.map=mapTexture(entry.map)}
+        unique.flatShading=false
+      }
       changed=true
       return unique
     })
@@ -393,7 +412,6 @@ export function model(entry:Actor){
     root.add(art)
     applyLook(root,entry)
     root.position.fromArray(entry.position);root.rotation.set(...entry.rotation as [number,number,number]);root.scale.fromArray(entry.scale);root.visible=entry.visible
-    installActorLod(root)
     return root
   }
   switch(entry.kind){
@@ -802,7 +820,7 @@ export class World {
     const {createSimulation}=await import('./physics')
     return createSimulation(actors,terrain,withPlayer)
   }
-  placePlayer(entries:Actor[]){
+  private resolveSpawn(entries:Actor[]){
     const anchor=playerAnchor(entries)
     this.pawnKind=anchor.pawn
     const start=this.live.find(item=>item.entry.visible&&item.entry.kind==='PlayerStart')??this.live.find(item=>item.entry.visible&&item.entry.kind==='Spawn')
@@ -820,9 +838,22 @@ export class World {
       const {x,y,z}=this.spawn
       if(x>=bounds.min.x&&x<=bounds.max.x&&z>=bounds.min.z&&z<=bounds.max.z&&bounds.min.y<y&&bounds.max.y>y-1.7)this.spawn.y=bounds.max.y+1.72
     }
+    return {anchor,yaw}
+  }
+  placePlayer(entries:Actor[]){
+    const {anchor,yaw}=this.resolveSpawn(entries)
     this.mountPawn(anchor.color)
     this.respawn()
     return yaw
+  }
+  /** Orbit / simulate — show the third-person knight without moving the editor camera. */
+  showSpectatorPawn(entries:Actor[]){
+    const {anchor,yaw}=this.resolveSpawn(entries)
+    if(this.pawnKind!=='third')return
+    this.mountPawn(anchor.color)
+    if(!this.pawn)return
+    this.pawn.position.set(this.spawn.x,this.spawn.y-1.7,this.spawn.z)
+    this.pawn.rotation.set(0,yaw,0)
   }
   private mountPawn(color:string){
     this.clearPawn()

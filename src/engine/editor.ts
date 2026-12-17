@@ -1635,6 +1635,7 @@ async function bootLevel(level:Level,announce=false){
       showBanner(`${icon('coins')}<div><b>Clear all ${world.total}</b><span>${targets?'Click targets. ':''}Click the view to capture the mouse</span></div>`)
     }
     if(!spectator)resetPlayer()
+    else world.showSpectatorPawn(playActors())
     if(generation===simGeneration)syncGltfStatus(level)
     syncCrosshair()
     get('status').textContent='Loading physics…'

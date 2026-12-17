@@ -62,9 +62,12 @@ export class StaticBatcher {
       }
       const template = actors[0].object
       template.updateWorldMatrix(true, true)
+      const batchRoot = lodFullMeshRoot(template)
       const subMeshes: THREE.Mesh[] = []
-      template.traverse(node => {
-        if (node instanceof THREE.Mesh) subMeshes.push(node)
+      batchRoot.traverse(node => {
+        if (!(node instanceof THREE.Mesh)) return
+        if (node.userData.strataLodImpostor) return
+        subMeshes.push(node)
       })
       if (!subMeshes.length) continue
       const meshCount = subMeshes.length
@@ -185,7 +188,15 @@ export function updateScenePerf(
   return { frustumCulled, lodSwapped, instances }
 }
 
-export function installActorLod(root: THREE.Group) {
+export function lodFullMeshRoot(root: THREE.Object3D) {
+  const lod = root.userData.lod as THREE.LOD | undefined
+  if (!lod) return root
+  const full = lod.children.find(child => child.name === 'lod-full')
+  return full ?? lod.children[0] ?? root
+}
+
+/** Grey box impostors are for simple primitives only — foliage and GLB art keep full meshes at every distance. */
+export function installActorLod(root: THREE.Group, options?: { impostor?: boolean }) {
   if (root.userData.lod) return
   const full = new THREE.Group()
   full.name = 'lod-full'
@@ -196,7 +207,8 @@ export function installActorLod(root: THREE.Group) {
     return
   }
   const size = bounds.getSize(new THREE.Vector3())
-  if (Math.max(size.x, size.y, size.z) < 2.4) {
+  const useImpostor = options?.impostor !== false
+  if (!useImpostor || Math.max(size.x, size.y, size.z) < 2.4) {
     root.add(full)
     return
   }
@@ -204,8 +216,10 @@ export function installActorLod(root: THREE.Group) {
   const paint = new THREE.MeshStandardMaterial({ color: '#7c8578', flatShading: true })
   const mid = new THREE.Mesh(new THREE.BoxGeometry(size.x * .92, size.y * .92, size.z * .92), paint)
   mid.position.copy(center)
+  mid.userData.strataLodImpostor = true
   const far = new THREE.Mesh(new THREE.BoxGeometry(size.x * .75, size.y * .75, size.z * .75), paint.clone())
   far.position.copy(center)
+  far.userData.strataLodImpostor = true
   const lod = new THREE.LOD()
   lod.addLevel(full, 0)
   lod.addLevel(mid, 48)

@@ -101,7 +101,7 @@ export function buildValleyScene():Scene {
     const x=-3+step*1
     actors.push({
       ...actor('Platform',x,bridgeZ,deckY),scale:[1.05,.34,2.75],
-      color:'#fff2e2',map:'/assets/pbr/terrain/dirt/color.jpg',roughness:.86,
+      color:'#dcc8a8',map:'/assets/pbr/stone/color.jpg',roughness:.88,
     })
   }
   for(const side of [-3.05,3.15] as const){
@@ -120,7 +120,7 @@ export function buildValleyScene():Scene {
     const y=ground(x,z)+.05
     actors.push({
       ...actor('Platform',x,z,y),scale:[index<5?1.2:1,.92,index<5?1.2:1],
-      color:index%2?'#efe8dc':'#e4ded2',map:'/assets/pbr/terrain/rock/color.jpg',roughness:.9,
+      color:index%2?'#d6ccc0':'#cbc3b6',map:'/assets/pbr/stone/color.jpg',roughness:.9,
     })
   })
 
@@ -199,7 +199,7 @@ export function buildValleyScene():Scene {
     },
     actors:numbered(actors),variables,hud,terrain,
     bookmarks:[
-      {position:[12.4,5.4,11.2],target:[-.8,.75,-2.4]},
+      {position:[11.6,5.35,10.4],target:[.15,1.05,bridgeZ]},
       {position:[10.2,4.8,9.6],target:[-1.2,.7,bridgeZ]},
       {position:[-8.6,4.5,5.8],target:[-7.2,1.8,-4.6]},
       null,null,null,null,null,

@@ -180,7 +180,9 @@ export function instantiateModel(entry: Actor): THREE.Group {
     action.play()
     mixers.set(instance, mixer)
   }
-  installActorLod(instance)
+  const asset = entry.asset ?? ''
+  const richArt = /\/trees\/|\/foliage\/|\/cliffs\/|\/ruins\/|\/rocks\//.test(asset)
+  installActorLod(instance, { impostor: !richArt })
   return instance
 }
 

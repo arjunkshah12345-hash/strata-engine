@@ -267,7 +267,7 @@ normal = normalize( mat3( viewMatrix ) * strataBlend );`)
   return material
 }
 
-const grassCounts = [72,420,1050]
+const grassCounts = [96,520,1250]
 function grassGeometry(){
   const positions:number[]=[], normals:number[]=[], uvs:number[]=[]
   const card=(yaw:number)=>{
@@ -282,7 +282,7 @@ function grassGeometry(){
       uvs.push(...uv[index])
     }
   }
-  card(0);card(Math.PI/2)
+  card(0);card(Math.PI/2);card(Math.PI/4);card(-Math.PI/4)
   const geometry=new THREE.BufferGeometry()
   geometry.setAttribute('position',new THREE.Float32BufferAttribute(positions,3))
   geometry.setAttribute('normal',new THREE.Float32BufferAttribute(normals,3))
@@ -315,7 +315,7 @@ function buildGrass(surface:Surface,clock:{value:number},level:number){
   const max=grassCounts[2]
   const geometry=grassGeometry()
   const material=new THREE.MeshStandardMaterial({
-    color:'#ffffff',map:bladeMap(),roughness:.86,metalness:0,side:THREE.DoubleSide,alphaTest:.4,
+    color:'#ffffff',map:bladeMap(),roughness:.86,metalness:0,side:THREE.DoubleSide,alphaTest:.32,
   })
   material.onBeforeCompile=shader=>{
     attachFog(shader as Shader)
@@ -363,16 +363,16 @@ if ( strataGrassFade < 0.995 && fract( sin( dot( gl_FragCoord.xy, vec2( 12.9898,
   const tint=new THREE.Color()
   let seed=12011, placed=0, tries=0
   const random=()=>(seed=seed*16807%2147483647)/2147483647
-  while(placed<max&&tries<22000){
+  while(placed<max&&tries<28000){
     tries++
     const x=random()*20-10, z=random()*20-10
-    if(Math.hypot(x,z)>8.55)continue
-    if(!(z<1||Math.abs(x-Math.sin((z-2)*.67))>.9))continue
+    if(Math.hypot(x,z)>9.1)continue
     const height=surface.height(x,z)
-    position.set(x,(height===-100?0:height)-.02,z)
+    if(height===-100||height<-.12)continue
+    position.set(x,height-.02,z)
     quaternion.setFromAxisAngle(up,random()*Math.PI)
-    const width=.95+random()*.75
-    scale.set(width,.38+random()*.55,width)
+    const width=.9+random()*.65
+    scale.set(width,width,width)
     mesh.setMatrixAt(placed,matrix.compose(position,quaternion,scale))
     tint.set(placed%11===0?'#c6b15a':placed%4===0?'#6f9a3e':'#4f7d32')
     mesh.setColorAt(placed,tint)

@@ -57,7 +57,7 @@ await page.keyboard.press('Digit1')
 await page.waitForTimeout(800)
 await page.locator('#simulate').click()
 await page.waitForFunction(() => (document.querySelector('#status')?.textContent ?? '').startsWith('Simulating'), null, { timeout: 45000 })
-await page.waitForTimeout(2600)
+await page.waitForTimeout(3400)
 await page.evaluate(() => {
   document.querySelector('#hint')?.setAttribute('hidden', '')
   const hud = document.querySelector('#gameHud')
