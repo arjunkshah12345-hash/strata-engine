@@ -1,0 +1,324 @@
+import * as THREE from 'three'
+
+export type PbrMaps = {color:THREE.Texture,normal:THREE.Texture,roughness:THREE.Texture}
+
+const loader=new THREE.TextureLoader()
+const sets=new Map<string,PbrMaps>()
+const inflight=new Map<string,Promise<PbrMaps>>()
+
+function wireTexture(texture:THREE.Texture,color:boolean){
+  texture.wrapS=texture.wrapT=THREE.RepeatWrapping
+  texture.anisotropy=8
+  texture.colorSpace=color?THREE.SRGBColorSpace:THREE.NoColorSpace
+  return texture
+}
+
+function wait(texture:THREE.Texture){
+  const image=texture.image as HTMLImageElement|undefined
+  if(image?.complete&&image.naturalWidth)return Promise.resolve()
+  if(!image)return Promise.resolve()
+  return new Promise<void>((resolve,reject)=>{
+    image.onload=()=>resolve()
+    image.onerror=()=>reject(new Error('PBR texture failed'))
+  })
+}
+
+export function pbrTerrainBase(layer:'grass'|'dirt'|'rock'){return `/assets/pbr/terrain/${layer}`}
+
+export async function loadPbrSet(base:string){
+  const cached=sets.get(base)
+  if(cached)return cached
+  const pending=inflight.get(base)
+  if(pending)return pending
+  const job=(async()=>{
+    const maps:PbrMaps={
+      color:wireTexture(loader.load(`${base}/color.jpg`),true),
+      normal:wireTexture(loader.load(`${base}/normal.jpg`),false),
+      roughness:wireTexture(loader.load(`${base}/roughness.jpg`),false),
+    }
+    await Promise.all([wait(maps.color),wait(maps.normal),wait(maps.roughness)])
+    sets.set(base,maps)
+    return maps
+  })().finally(()=>inflight.delete(base))
+  inflight.set(base,job)
+  return job
+}
+
+export async function prepareValleyPbr(){
+  await Promise.all([
+    loadPbrSet(pbrTerrainBase('grass')),
+    loadPbrSet(pbrTerrainBase('dirt')),
+    loadPbrSet(pbrTerrainBase('rock')),
+    loadPbrSet('/assets/pbr/stone'),
+  ])
+  const stone=valleyStoneMaterial()
+  const tri=valleyTriplanarStoneMaterial()
+  const maps=[stone.map,stone.normalMap,stone.roughnessMap,tri.map,tri.normalMap,tri.roughnessMap,kenneyColormapTexture(),foliageAlphaTexture()].filter((tex):tex is THREE.Texture=>!!tex)
+  await Promise.all(maps.map(wait))
+}
+
+let stoneMaterial:THREE.MeshStandardMaterial|undefined
+export function valleyStoneMaterial(){
+  if(stoneMaterial)return stoneMaterial
+  const base='/assets/pbr/stone'
+  stoneMaterial=new THREE.MeshStandardMaterial({
+    color:'#ffffff',
+    map:wireTexture(loader.load(`${base}/color.jpg`),true),
+    normalMap:wireTexture(loader.load(`${base}/normal.jpg`),false),
+    roughnessMap:wireTexture(loader.load(`${base}/roughness.jpg`),false),
+    metalness:0,
+    roughness:1,
+    envMapIntensity:.95,
+  })
+  stoneMaterial.normalScale=new THREE.Vector2(1.15,1.15)
+  return stoneMaterial
+}
+
+let triplanarStone:THREE.MeshStandardMaterial|undefined
+function installTriplanar(material:THREE.MeshStandardMaterial,scale=.34){
+  material.onBeforeCompile=shader=>{
+    shader.uniforms.strataTriScale={value:scale}
+    shader.vertexShader=`varying vec3 vStrataTriWorld;
+varying vec3 vStrataTriNormal;
+`+shader.vertexShader.replace('#include <begin_vertex>',`#include <begin_vertex>
+vStrataTriWorld = ( modelMatrix * vec4( transformed, 1.0 ) ).xyz;
+vStrataTriNormal = normalize( mat3( modelMatrix ) * objectNormal );`)
+    shader.fragmentShader=`uniform float strataTriScale;
+varying vec3 vStrataTriWorld;
+varying vec3 vStrataTriNormal;
+vec3 strataTriSample( sampler2D tex, vec3 world, vec3 normal, float texScale ) {
+  vec3 blend = pow( abs( normalize( normal ) ), vec3( 4.0 ) );
+  blend /= max( dot( blend, vec3( 1.0 ) ), 0.0001 );
+  vec2 uvx = world.zy * texScale;
+  vec2 uvy = world.xz * texScale;
+  vec2 uvz = world.xy * texScale;
+  return texture2D( tex, uvx ).rgb * blend.x + texture2D( tex, uvy ).rgb * blend.y + texture2D( tex, uvz ).rgb * blend.z;
+}
+`+shader.fragmentShader.replace('#include <map_fragment>',`#ifdef USE_MAP
+  diffuseColor.rgb *= strataTriSample( map, vStrataTriWorld, vStrataTriNormal, strataTriScale );
+#endif`)
+      .replace('#include <normalmap_fragment>',`#include <normalmap_fragment>
+#ifdef USE_NORMALMAP
+  vec3 tx = texture2D( normalMap, vStrataTriWorld.zy * strataTriScale ).xyz * 2.0 - 1.0;
+  vec3 ty = texture2D( normalMap, vStrataTriWorld.xz * strataTriScale ).xyz * 2.0 - 1.0;
+  vec3 tz = texture2D( normalMap, vStrataTriWorld.xy * strataTriScale ).xyz * 2.0 - 1.0;
+  vec3 tn = normalize( tx + ty + tz );
+  normal = normalize( mat3( viewMatrix ) * ( normalize( vStrataTriNormal ) + tn * 0.35 ) );
+#endif`)
+      .replace('#include <roughnessmap_fragment>',`#ifdef USE_ROUGHNESSMAP
+  float rx = texture2D( roughnessMap, vStrataTriWorld.zy * strataTriScale ).r;
+  float ry = texture2D( roughnessMap, vStrataTriWorld.xz * strataTriScale ).r;
+  float rz = texture2D( roughnessMap, vStrataTriWorld.xy * strataTriScale ).r;
+  roughnessFactor = clamp( ( rx + ry + rz ) / 3.0, 0.55, 1.0 );
+#endif`)
+  }
+}
+
+export function valleyTriplanarStoneMaterial(){
+  if(triplanarStone)return triplanarStone
+  const base=valleyStoneMaterial().clone()
+  base.envMapIntensity=.9
+  installTriplanar(base,.36)
+  triplanarStone=base
+  return triplanarStone
+}
+
+let woodMaterial:THREE.MeshStandardMaterial|undefined
+export function valleyWoodMaterial(){
+  if(woodMaterial)return woodMaterial
+  const base=pbrTerrainBase('dirt')
+  woodMaterial=new THREE.MeshStandardMaterial({
+    color:'#fff6ea',
+    map:wireTexture(loader.load(`${base}/color.jpg`),true),
+    normalMap:wireTexture(loader.load(`${base}/normal.jpg`),false),
+    roughnessMap:wireTexture(loader.load(`${base}/roughness.jpg`),false),
+    metalness:0,
+    roughness:1,
+    envMapIntensity:.82,
+  })
+  woodMaterial.normalScale=new THREE.Vector2(.65,.65)
+  return woodMaterial
+}
+
+let pathStoneMaterial:THREE.MeshStandardMaterial|undefined
+export function valleyPathStoneMaterial(){
+  if(pathStoneMaterial)return pathStoneMaterial
+  const base=pbrTerrainBase('rock')
+  pathStoneMaterial=new THREE.MeshStandardMaterial({
+    color:'#f2ece4',
+    map:wireTexture(loader.load(`${base}/color.jpg`),true),
+    normalMap:wireTexture(loader.load(`${base}/normal.jpg`),false),
+    roughnessMap:wireTexture(loader.load(`${base}/roughness.jpg`),false),
+    metalness:0,
+    roughness:1,
+    envMapIntensity:.88,
+  })
+  pathStoneMaterial.normalScale=new THREE.Vector2(.85,.85)
+  return pathStoneMaterial
+}
+
+let kenneyColormap:THREE.Texture|undefined
+function kenneyColormapTexture(){
+  if(kenneyColormap)return kenneyColormap
+  kenneyColormap=wireTexture(loader.load('/assets/nature_colormap.png'),true)
+  kenneyColormap.magFilter=THREE.NearestFilter
+  kenneyColormap.minFilter=THREE.LinearMipmapLinearFilter
+  return kenneyColormap
+}
+
+let foliageAlpha:THREE.Texture|undefined
+function foliageAlphaTexture(){
+  if(foliageAlpha)return foliageAlpha
+  const canvas=document.createElement('canvas')
+  canvas.width=64;canvas.height=64
+  const ctx=canvas.getContext('2d')!
+  ctx.clearRect(0,0,64,64)
+  ctx.fillStyle='#fff'
+  for(let row=0;row<6;row++){
+  for(let col=0;col<4;col++){
+    const x=8+col*14+(row%2)*4, y=4+row*10
+    ctx.beginPath()
+    ctx.moveTo(x,y+9)
+    ctx.quadraticCurveTo(x+5,y,x+3,y)
+    ctx.quadraticCurveTo(x,y-7,x+5,y)
+    ctx.fill()
+  }}
+  foliageAlpha=new THREE.CanvasTexture(canvas)
+  foliageAlpha.wrapS=foliageAlpha.wrapT=THREE.RepeatWrapping
+  foliageAlpha.colorSpace=THREE.NoColorSpace
+  foliageAlpha.needsUpdate=true
+  return foliageAlpha
+}
+
+const foliageNames=/grass|leaf|green|flower|plant|bush/i
+const barkNames=/wood|bark|dirt|stone|rock|white|black|brown|trunk/i
+
+function materialName(material:THREE.Material){
+  const name=(material.name||'').toLowerCase()
+  if(name)return name
+  const factor=(material as THREE.MeshStandardMaterial).color
+  if(factor&&factor.g>.55&&factor.b<.55)return 'grass'
+  return 'wood'
+}
+
+function makeArtMaterial(kind:'foliage'|'bark'|'kenney',source?:THREE.Material){
+  const name=source?materialName(source):''
+  if(kind==='kenney'){
+    const material=new THREE.MeshStandardMaterial({
+      color:'#ffffff',
+      map:kenneyColormapTexture(),
+      metalness:0,
+      roughness:.92,
+      envMapIntensity:.92,
+    })
+    material.name=source?.name??'kenney'
+    material.userData.owned=true
+    return material
+  }
+  const base=kind==='foliage'?pbrTerrainBase('grass'):pbrTerrainBase('dirt')
+  const material=new THREE.MeshStandardMaterial({
+    color:kind==='foliage'?'#e8f2d8':'#ffffff',
+    map:wireTexture(loader.load(`${base}/color.jpg`),true),
+    normalMap:wireTexture(loader.load(`${base}/normal.jpg`),false),
+    roughnessMap:wireTexture(loader.load(`${base}/roughness.jpg`),false),
+    alphaMap:kind==='foliage'?foliageAlphaTexture():undefined,
+    alphaTest:kind==='foliage'?.38:0,
+    side:kind==='foliage'?THREE.DoubleSide:THREE.FrontSide,
+    metalness:0,
+    roughness:1,
+    envMapIntensity:.8,
+  })
+  material.name=source?.name??kind
+  material.userData.owned=true
+  if(kind==='foliage'&&!foliageNames.test(name))material.color.set('#7aa84f')
+  return material
+}
+
+export function usesValleyCliff(asset:string){return /\/cliffs\//.test(asset)}
+export function usesValleyRuin(asset:string){return /\/ruins\//.test(asset)}
+export function usesValleyStone(asset:string){return usesValleyCliff(asset)||usesValleyRuin(asset)}
+
+export function usesKenneyNature(asset:string){
+  return /\/(foliage|rocks)\/|rock_large\.glb/.test(asset)
+}
+
+export function usesQuaterniusTree(asset:string){
+  return /\/trees\/(oak|birch)\.glb/.test(asset)
+}
+
+export function applyValleyStone(root:THREE.Object3D,asset:string){
+  const source=usesValleyCliff(asset)?valleyTriplanarStoneMaterial():valleyStoneMaterial()
+  root.traverse(object=>{
+    if(!(object instanceof THREE.Mesh))return
+    const material=source.clone()
+    material.userData.owned=true
+    object.material=material
+  })
+}
+
+export function applyKenneyNature(root:THREE.Object3D){
+  root.traverse(object=>{
+    if(!(object instanceof THREE.Mesh))return
+    const source=object.material
+    const materials=Array.isArray(source)?source:[source]
+    const next=materials.map(entry=>{
+      if(!(entry instanceof THREE.MeshStandardMaterial))return entry
+      const name=materialName(entry)
+      if(foliageNames.test(name))return makeArtMaterial('foliage',entry)
+      if(barkNames.test(name))return makeArtMaterial('kenney',entry)
+      return makeArtMaterial('kenney',entry)
+    })
+    object.material=Array.isArray(source)?next:next[0]!
+  })
+}
+
+export function applyQuaterniusTree(root:THREE.Object3D){
+  root.traverse(object=>{
+    if(!(object instanceof THREE.Mesh))return
+    const hasUv=!!object.geometry.getAttribute('uv')
+    const source=object.material
+    const materials=Array.isArray(source)?source:[source]
+    const next=materials.map(entry=>{
+      if(!(entry instanceof THREE.MeshStandardMaterial))return entry
+      const name=materialName(entry)
+      if(foliageNames.test(name)){
+        if(!hasUv){
+          const leaf=entry.clone()
+          leaf.metalness=0
+          leaf.roughness=.92
+          leaf.flatShading=true
+          leaf.color.copy(entry.color).lerp(new THREE.Color('#4f7d38'),.38)
+          leaf.emissive.set('#000000')
+          leaf.emissiveIntensity=0
+          leaf.userData.owned=true
+          return leaf
+        }
+        const leaf=makeArtMaterial('foliage',entry)
+        leaf.color.copy(entry.color).lerp(new THREE.Color('#6d9a44'),.55)
+        return leaf
+      }
+      const bark=hasUv?makeArtMaterial('bark',entry):entry.clone()
+      bark.metalness=0
+      bark.roughness=.9
+      bark.color.copy(entry.color)
+      bark.userData.owned=true
+      return bark
+    })
+    object.material=Array.isArray(source)?next:next[0]!
+  })
+}
+
+const hdrCache=new Map<string,THREE.Texture>()
+
+export async function loadHdriEnvironment(url:string,pmrem:THREE.PMREMGenerator){
+  let hdr=hdrCache.get(url)
+  if(!hdr){
+    const {RGBELoader}=await import('three/examples/jsm/loaders/RGBELoader.js')
+    const raw=await new RGBELoader().loadAsync(url)
+    raw.mapping=THREE.EquirectangularReflectionMapping
+    hdrCache.set(url,raw)
+    hdr=raw
+  }
+  const env=pmrem.fromEquirectangular(hdr)
+  return env
+}

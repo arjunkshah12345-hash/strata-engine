@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { ArrowRight, Box, Boxes, Globe, Link2, MousePointerClick, Play, Puzzle, Gauge, Sun, Undo2, Check, X } from 'lucide-react'
+import { ArrowRight, Box, Boxes, Globe, Link2, MousePointerClick, Play, Puzzle, Gauge, Sun, Undo2, Check, X, Workflow, Crosshair, PersonStanding, FileCode } from 'lucide-react'
 import { DitherCountUp } from 'dither-kit/DitherCountUp'
 import { DitherTicker } from 'dither-kit/DitherTicker'
 import { HeroBackground } from '@/components/hero-background'
@@ -44,6 +44,7 @@ function Nav() {
         </a>
         <div className="hidden items-center gap-7 text-sm text-muted-foreground md:flex">
           <a className="transition hover:text-foreground" href="#features">Features</a>
+          <a className="transition hover:text-foreground" href="#templates">Templates</a>
           <a className="transition hover:text-foreground" href="#compare">Compare</a>
           <a className="transition hover:text-foreground" href="#share">Share</a>
           <a className="transition hover:text-foreground" href="#start">Get started</a>
@@ -72,7 +73,7 @@ function Hero() {
       speed={0.5}
       className="min-h-0 px-6 pt-36 pb-10"
     >
-      <AsciiBadge tone="ok" shape="square" dot>v0.2 · MIT licensed · runs in your browser</AsciiBadge>
+      <AsciiBadge tone="ok" shape="square" dot>v0.3 · MIT licensed · runs in your browser</AsciiBadge>
       <h1 className="mt-7 max-w-4xl text-5xl leading-[1.02] font-semibold tracking-[-0.035em] text-balance sm:text-7xl">
         The game engine that{' '}
         <GradientText kind="linear-flow" colors={['#67e2bd', '#b8ffe9', '#ffb03a']} className="inline">opens in a tab.</GradientText>
@@ -92,15 +93,15 @@ function Hero() {
       <GradientBorder kind="linear-flow" colors={['#67e2bd', '#ffb03a', '#4d7cff', '#67e2bd']} borderWidth={1.5} radius={20} className="mt-16 w-full max-w-5xl">
         <div className="relative aspect-[16/9] overflow-hidden rounded-[19px] bg-[#0b0d10] shadow-[0_40px_120px_-30px_rgba(103,226,189,0.35)]">
           {live ? (
-            <iframe title="Strata Sky Course, playable" src={`${editor}#play&template=course`} className="absolute inset-0 size-full" allow="fullscreen" />
+            <iframe title="Strata Valley, playable flagship demo" src={`${editor}#play&template=valley`} className="absolute inset-0 size-full" allow="fullscreen" />
           ) : (
             <button onClick={() => setLive(true)} className="group absolute inset-0 size-full cursor-pointer">
-              <img src={`${import.meta.env.BASE_URL}shots/course.jpg`} alt="The Sky Course scene in Strata at golden hour: a lighthouse on an island ringed by floating platforms and glowing coins" className="size-full object-cover transition duration-700 group-hover:scale-[1.02]" />
+              <img src={`${import.meta.env.BASE_URL}shots/valley.jpg`} alt="Strata Valley at golden hour: sculpted hills, river and bridge, ruin crypt, birch forest, god-ray fog, and a patrolling guard" className="size-full object-cover transition duration-700 group-hover:scale-[1.02]" />
               <span className="absolute inset-0 bg-gradient-to-t from-black/60 via-transparent to-transparent" />
               <span className="absolute inset-0 m-auto flex h-14 w-max items-center gap-3 rounded-full bg-primary px-7 font-semibold text-primary-foreground shadow-2xl transition group-hover:scale-105">
-                <Play className="size-5 fill-current" /> Play the Sky Course
+                <Play className="size-5 fill-current" /> Play Strata Valley
               </span>
-              <span className="absolute bottom-5 left-6 text-left text-sm text-white/80">Live engine, not a video. 16 coins, one jump pad, one moving hazard.</span>
+              <span className="absolute bottom-5 left-6 text-left text-sm text-white/80">Live engine, not a video. Third person, HUD, blueprints, enemy patrol, particles, and the new grade stack.</span>
             </button>
           )}
         </div>
@@ -115,12 +116,18 @@ function Hero() {
   )
 }
 
-const tickerItems = ['Physical sky', 'Time of day', 'Bloom', 'Selection outlines', 'Soft shadows', 'Animated water', 'Behaviors', 'Play-in-editor', 'Jump pads', 'Collectibles', 'Hazards', 'Undo / redo', 'Grid snapping', 'Share links', 'Embeddable player', 'Adaptive quality', 'MIT']
+const tickerItems = ['Strata Valley', 'Physical sky', 'Blueprints', 'Game variables', 'HUD widgets', 'Enemy patrol', 'Particles', 'Project templates', 'Content browser', 'HTML export', 'Third person', 'Hitscan targets', 'Play-in-editor', 'Jump pads', 'Collectibles', 'Undo / redo', 'Share links', 'Adaptive quality', 'MIT']
 
 const features = [
-  { icon: Boxes, title: 'A real editor', body: 'Outliner, inspector, move/rotate/scale gizmos, grid snapping, 100-step undo, duplicate, frame selection and an asset browser with live-rendered prefabs.', glow: 'top-right' as const },
-  { icon: Play, title: 'Play-in-editor', body: 'Press P and you are in the level: first-person movement, mouse look, jumping, gravity, collision and moving platforms. Press Esc and you are back where you were.', glow: 'top-right' as const },
-  { icon: Puzzle, title: 'Behaviors, not boilerplate', body: 'Tick Spin, Bob, Collectible, JumpPad or Hazard on any actor. Strata runs the game loop, keeps score, times the run and calls the finish.', glow: 'top-right' as const },
+  { icon: Gauge, title: 'Rigid-body simulation', body: 'Roll a ball down a ramp into a stack of crates. Set mass, friction and bounce, then pause, step one frame or keep the resulting transforms.', glow: 'top-right' as const },
+  { icon: Globe, title: 'Sculpt the ground', body: 'Raise a ridge, smooth a slope or flatten a building site. The terrain you paint becomes the surface you walk on.', glow: 'top-right' as const },
+  { icon: Box, title: 'Bring your own models', body: 'Drop a self-contained GLB onto the ground, choose an animation clip and preview it in the scene. Export JSON to take the model with you.', glow: 'top-right' as const },
+  { icon: Boxes, title: 'A real editor', body: 'Outliner with parenting, multi-select, group gizmos, copy and paste, saved prefabs, camera bookmarks, grid snapping, 100-step undo, duplicate, and frame selection.', glow: 'top-right' as const },
+  { icon: Play, title: 'Play-in-editor', body: 'Press P and you are in the level. A Player Start chooses first or third person. Mouse look, jumping, gravity, collision, and moving platforms are included. Press Esc and you are back where you were.', glow: 'top-right' as const },
+  { icon: Puzzle, title: 'Behaviors, not boilerplate', body: 'Tick Spin, Bob, Collectible, JumpPad, Hazard, or Target on any actor. Touch picks up collectibles. A click in first person clears targets. Strata keeps score, times the run, and calls the finish.', glow: 'top-right' as const },
+  { icon: Workflow, title: 'Blueprint graphs', body: 'Each actor can store a node graph: On Start, On Tick, On Key, On Collision, and On Player Caught, then Move, Rotate, Set Position, Apply Impulse, Play Sound, Spawn, Destroy, Print, set a variable, or load a level, plus a little math. A project holds up to 12 levels. The graph is saved in the scene and runs in Play and in exported HTML, beside the JavaScript snippet. It is not Unreal’s Blueprint VM.', glow: 'top-right' as const },
+  { icon: Crosshair, title: 'Four projects that play', body: 'Empty, a first-person arena with six click-to-clear targets, a third-person platformer, and a physics playground. The arena and playground also include a small blueprint. There is no weapon model or ammo. Add an Enemy from the asset browser when you want patrol and chase.', glow: 'top-right' as const },
+  { icon: FileCode, title: 'One HTML file', body: 'Export HTML inlines the runtime and the scene. The file plays with no server and no editor. Models and audio are embedded, so it can be large. It is not a desktop or console build. Share links still stop at 750,000 compressed bytes.', glow: 'top-right' as const },
   { icon: Sun, title: 'Light that moves', body: 'A physical sky with a sun you drag through the day, stars at night, fog, ACES tone mapping, soft shadows, animated water and bloom on anything emissive.', glow: 'top-right' as const },
   { icon: Link2, title: 'Scenes are links', body: 'The whole scene is compressed into the URL. Share an editable copy or a play-only link you can drop in an iframe. Nothing is uploaded anywhere.', glow: 'top-right' as const },
   { icon: Gauge, title: 'Scales to the hardware', body: 'Epic, High and Low presets. Strata spots software GPUs and lowers quality on its own when the frame rate drops, so it stays playable on a school laptop.', glow: 'top-right' as const },
@@ -129,7 +136,8 @@ const features = [
 function Features() {
   return (
     <section id="features" className="mx-auto max-w-6xl scroll-mt-24 px-6 py-28">
-      <ScrambleText as="p" trigger="in-view" mode="glyphs" className="font-mono text-sm text-primary">// everything in v0.2</ScrambleText>
+      <ScrambleText as="p" trigger="in-view" mode="glyphs" className="font-mono text-sm text-primary">// inside v0.3</ScrambleText>
+      <a className="mt-4 inline-block text-primary underline underline-offset-4" href={`${editor}#template=laboratory`}>Open Physics Lab →</a>
       <h2 className="mt-4 max-w-3xl text-4xl font-semibold tracking-[-0.03em] text-balance sm:text-5xl">An engine you can read in an afternoon and ship a level with tonight.</h2>
       <div className="mt-14 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
         {features.map(({ icon: Icon, title, body, glow }) => (
@@ -148,10 +156,38 @@ function Features() {
 
 const stats = [
   { to: 0, label: 'bytes to install', suffix: '' },
-  { to: 11, label: 'prefabs in the asset browser', suffix: '' },
-  { to: 5, label: 'gameplay behaviors', suffix: '' },
-  { to: 60, label: 'fps on an Apple M4 laptop', suffix: '' },
+  { to: 18, label: 'prefabs in the asset browser', suffix: '' },
+  { to: 6, label: 'gameplay behaviors', suffix: '' },
+  { to: 60, label: 'physics steps per simulated second', suffix: '' },
 ]
+
+const projects = [
+  { href: `${editor}#template=empty`, title: 'Empty', body: 'A Player Start on the island. Press Play and walk.', icon: Box },
+  { href: `${editor}#template=arena`, title: 'First Person Shooter arena', body: 'Six targets. Click to hitscan them. One spins from a blueprint. No weapon or ammo.', icon: Crosshair },
+  { href: `${editor}#template=platformer`, title: 'Third Person platformer', body: 'A third-person pawn, platforms, coins, a jump pad, and a hazard.', icon: PersonStanding },
+  { href: `${editor}#template=playground`, title: 'Physics playground', body: 'Dynamic crates and spheres. Push them, or click to shove them. One sphere launches from an On Start blueprint.', icon: Gauge },
+]
+
+function Templates() {
+  return (
+    <section id="templates" className="mx-auto max-w-6xl scroll-mt-24 px-6 pb-8">
+      <ScrambleText as="p" trigger="in-view" mode="glyphs" className="font-mono text-sm text-primary">// new project</ScrambleText>
+      <h2 className="mt-4 max-w-3xl text-4xl font-semibold tracking-[-0.03em] text-balance sm:text-5xl">Start from a scene that already plays.</h2>
+      <p className="mt-5 max-w-2xl text-lg leading-relaxed text-muted-foreground">
+        <a className="text-primary underline underline-offset-4" href={`${editor}#template=valley`}>Strata Valley</a> is the flagship sample: third-person pawn, variables, HUD, particles, an enemy, and blueprint graphs in one golden-hour valley scene. Beacon Island, Sky Course, and Physics Lab stay in the menu. These four are the new-project set.
+      </p>
+      <div className="mt-10 grid gap-4 sm:grid-cols-2">
+        {projects.map(({ href, title, body, icon: Icon }) => (
+          <a key={title} href={href} className="rounded-2xl border border-white/8 bg-card p-6 transition hover:border-primary/40">
+            <Icon className="size-5 text-primary" />
+            <h3 className="mt-4 text-lg font-semibold tracking-tight">{title}</h3>
+            <p className="mt-2 text-[15px] leading-relaxed text-muted-foreground">{body}</p>
+          </a>
+        ))}
+      </div>
+    </section>
+  )
+}
 
 function Stats() {
   return (
@@ -176,6 +212,9 @@ const rows: [string, string | boolean, string | boolean][] = [
   ['Time to first scene', 'Seconds', 'Minutes to hours'],
   ['Share a level', 'Copy a link', 'Package and upload a build'],
   ['Embed a playable level in a web page', true, false],
+  ['Blueprint graphs on actors', 'Events, variables, level loads, and math. Strata Valley ships three graphs in the hero demo', 'Full Blueprint virtual machine'],
+  ['Third-person character mesh', 'Capsule pawn in Play (see Strata Valley)', 'Skeletal meshes, animation blueprints, IK'],
+  ['Standalone export', 'One HTML file with the runtime inlined', 'Cooked game build'],
   ['Read the whole engine source in one sitting', true, false],
   ['Nanite, Lumen, MetaHumans, AAA scale', false, true],
 ]
@@ -184,10 +223,9 @@ function Compare() {
   return (
     <section id="compare" className="mx-auto max-w-6xl scroll-mt-24 px-6 py-28">
       <ScrambleText as="p" trigger="in-view" mode="glyphs" className="font-mono text-sm text-accent">// honest comparison</ScrambleText>
-          <h2 className="mt-4 max-w-3xl text-4xl font-semibold tracking-[-0.03em] text-balance sm:text-5xl">Better where it counts for most people.</h2>
+          <h2 className="mt-4 max-w-3xl text-4xl font-semibold tracking-[-0.03em] text-balance sm:text-5xl">What fits in a browser?</h2>
           <p className="mt-5 max-w-xl text-lg leading-relaxed text-muted-foreground">
-            Unreal is the best renderer on the planet, and if you need photoreal AAA you should use it. Strata wins on
-            everything between having an idea and someone else playing it.
+            Strata is built for small 3D levels you can edit and share in a browser. It doesn’t match Unreal’s rendering, world streaming or production tooling.
           </p>
       <div className="mt-12 grid items-stretch gap-6 lg:grid-cols-[1.15fr_1fr]">
           <div className="overflow-hidden rounded-2xl border border-white/8">
@@ -211,7 +249,7 @@ function Compare() {
           </div>
           <div className="rounded-2xl border border-white/8 bg-card p-6">
             <p className="text-sm font-medium">The entire engine, by bundle chunk</p>
-            <p className="mt-1 text-sm text-muted-foreground">Kilobytes over the wire (gzip), measured from this build. Total: {bundle.reduce((sum, chunk) => sum + chunk.kb, 0)} KB.</p>
+            <p className="mt-1 text-sm text-muted-foreground">Approximate v0.3 editor download including physics: {bundle.reduce((sum, chunk) => sum + chunk.kb, 0)} KB gzipped.</p>
             <div className="mt-6">
               <BarChart data={bundle} x={(chunk) => chunk.name} series={[{ label: 'KB gzipped', value: (chunk) => chunk.kb, color: 'green' }]} height={260} highlight="max" axes tooltip format={(value: number) => `${value} KB`} />
             </div>
@@ -228,16 +266,15 @@ function Share() {
       <div className="absolute inset-0 -z-10 bg-gradient-to-r from-background from-30% via-background/70 via-50% to-transparent" />
       <div className="mx-auto max-w-6xl px-6 py-32">
         <ScrambleText as="p" trigger="in-view" mode="glyphs" className="font-mono text-sm text-primary">// #play&amp;scene=xZlNjxpHEIb_…</ScrambleText>
-        <h2 className="mt-4 max-w-xl text-4xl font-semibold tracking-[-0.03em] text-balance sm:text-5xl">Every scene fits in a link.</h2>
+        <h2 className="mt-4 max-w-xl text-4xl font-semibold tracking-[-0.03em] text-balance sm:text-5xl">Share a playable link.</h2>
         <p className="mt-5 max-w-lg text-lg leading-relaxed text-muted-foreground">
-          Strata deflates the scene and packs it into the URL fragment, which never leaves the browser. A 42-actor course
-          is about 1.6 KB. Send the editor link to collaborate, or the play link to show off.
+          Strata compresses small scenes into the URL fragment. Send an editable copy or a play-only link. Larger scenes, and anything you want to play without the editor, can be a JSON file or one standalone HTML file. The HTML file inlines the runtime and the scene. It is not a native build, and share links still stop at 750,000 compressed bytes.
         </p>
         <ul className="mt-8 grid max-w-lg gap-3 text-[15px] text-foreground/85">
           <li className="flex gap-3"><Link2 className="mt-0.5 size-4 shrink-0 text-primary" /> Editor links open a full, editable copy</li>
           <li className="flex gap-3"><MousePointerClick className="mt-0.5 size-4 shrink-0 text-primary" /> Play links hide the editor and go straight to the game</li>
           <li className="flex gap-3"><Globe className="mt-0.5 size-4 shrink-0 text-primary" /> Drop either into an iframe on any site, like the one at the top of this page</li>
-          <li className="flex gap-3"><Undo2 className="mt-0.5 size-4 shrink-0 text-primary" /> Export and import plain JSON when you want files</li>
+          <li className="flex gap-3"><Undo2 className="mt-0.5 size-4 shrink-0 text-primary" /> Export JSON, or one HTML file that plays on its own</li>
         </ul>
       </div>
     </section>
@@ -256,7 +293,7 @@ const script: TerminalStep[] = [
   { kind: 'wait', duration: 2600 },
 ]
 
-const shortcuts: [string, string][] = [['Q', 'Select'], ['W', 'Move'], ['E', 'Rotate'], ['R', 'Scale'], ['G', 'Toggle grid snapping'], ['F', 'Frame selection'], ['P', 'Play / stop'], ['Mod+Z', 'Undo'], ['Mod+D', 'Duplicate'], ['Mod+S', 'Save locally'], ['Tab', 'Maximise viewport']]
+const shortcuts: [string, string][] = [['W', 'Move'], ['E', 'Rotate'], ['R', 'Scale'], ['X', 'World / local'], ['F', 'Frame selection'], ['Mod+C', 'Copy'], ['Mod+V', 'Paste'], ['Mod+D', 'Duplicate'], ['1–9', 'Camera bookmarks'], ['Delete', 'Delete actor'], ['P', 'Play / stop']]
 
 function Start() {
   return (
@@ -264,8 +301,7 @@ function Start() {
       <ScrambleText as="p" trigger="in-view" mode="glyphs" className="font-mono text-sm text-primary">// get started</ScrambleText>
       <h2 className="mt-4 text-4xl font-semibold tracking-[-0.03em] sm:text-5xl">Hack on the engine itself.</h2>
       <p className="mt-5 max-w-2xl text-lg leading-relaxed text-muted-foreground">
-        Two TypeScript files hold the whole thing: <code className="font-mono text-foreground">runtime.ts</code> for the world, prefabs and physics,
-        <code className="font-mono text-foreground"> editor.ts</code> for the tools. Add a prefab in a dozen lines and it shows up in the asset browser.
+        Start in <code className="font-mono text-foreground">src/engine</code>. The editor, runtime, terrain, GLB loader and Rapier simulation are separate TypeScript modules. <code className="font-mono text-foreground">npm run test:e2e</code> runs Chrome smoke tests against the production build: every template (including Strata Valley) plays cleanly, blueprint Print, share links, HTML export, undo, clearing the arena, Sky Course jump pad, terrain sculpt, GLB/audio import, enemy patrol/chase, sky cycle, touch pads, editor chrome, stress FPS, and landing copy. It needs system Chrome and an existing <code className="font-mono text-foreground">playwright-core</code>. <code className="font-mono text-foreground">npm install</code> does not download Playwright.
       </p>
       <div className="mt-12 grid gap-8 lg:grid-cols-[1.25fr_1fr]">
         <TerminalWindow script={script} title="~/code" loop rows={12} className="min-h-[340px]" />
@@ -331,6 +367,7 @@ export function App() {
           <DitherTicker items={tickerItems} speed={40} gap={40} ariaLabel="Strata features" />
         </div>
         <Features />
+        <Templates />
         <Stats />
         <Compare />
         <Share />

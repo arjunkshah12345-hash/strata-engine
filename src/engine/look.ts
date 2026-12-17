@@ -1,0 +1,697 @@
+import * as THREE from 'three'
+import { UniformsLib, UniformsUtils } from 'three'
+import { loadPbrSet, pbrTerrainBase, prepareValleyPbr } from './pbr'
+
+export { prepareValleyPbr }
+
+type Shader = {vertexShader:string,fragmentShader:string,uniforms:Record<string,{value:unknown}>}
+type Surface = {height(x:number,z:number):number}
+
+const sunDirection = new THREE.Vector3(0,1,0)
+const sunColor = new THREE.Color('#fff1d6')
+const sunDirectionUniform = {value:sunDirection}
+const sunColorUniform = {value:sunColor}
+
+function attachFog(shader:Shader){
+  if(!shader.fragmentShader.includes('fog_pars_fragment')&&!shader.fragmentShader.includes('strataSunDirection'))return
+  shader.uniforms.strataSunDirection=sunDirectionUniform
+  shader.uniforms.strataSunColor=sunColorUniform
+}
+
+function installLook(){
+  const material = THREE.Material.prototype as THREE.Material&{strataLook?:boolean}
+  if(!material.strataLook){
+    const base = material.onBeforeCompile
+    material.onBeforeCompile=function(shader,renderer){
+      base.call(this,shader,renderer)
+      attachFog(shader as Shader)
+    }
+    material.strataLook=true
+  }
+  const shadow = THREE.ShaderChunk.shadowmap_pars_fragment
+  if(!shadow.includes('strataBlocker')){
+    const start = shadow.indexOf('#elif defined( SHADOWMAP_TYPE_PCF_SOFT )')
+    const end = shadow.indexOf('#elif defined( SHADOWMAP_TYPE_VSM )')
+    if(start<0||end<0)throw Error('Contact-hardening shadow patch could not find the PCF soft block')
+    THREE.ShaderChunk.shadowmap_pars_fragment=shadow.slice(0,start)+pcss+shadow.slice(end)
+  }
+  if(!THREE.ShaderChunk.fog_vertex.includes('vStrataWorld')){
+    THREE.ShaderChunk.fog_pars_vertex=`#ifdef USE_FOG
+	varying float vFogDepth;
+	varying vec3 vStrataWorld;
+#endif
+`
+    THREE.ShaderChunk.fog_vertex=`#ifdef USE_FOG
+	vFogDepth = - mvPosition.z;
+	vec4 strataWorldPos = vec4( position, 1.0 );
+	#ifdef USE_BATCHING
+		strataWorldPos = batchingMatrix * strataWorldPos;
+	#endif
+	#ifdef USE_INSTANCING
+		strataWorldPos = instanceMatrix * strataWorldPos;
+	#endif
+	vStrataWorld = ( modelMatrix * strataWorldPos ).xyz;
+#endif
+`
+    THREE.ShaderChunk.fog_pars_fragment=`#ifdef USE_FOG
+	uniform vec3 fogColor;
+	varying float vFogDepth;
+	varying vec3 vStrataWorld;
+	uniform vec3 strataSunDirection;
+	uniform vec3 strataSunColor;
+	#ifdef FOG_EXP2
+		uniform float fogDensity;
+	#else
+		uniform float fogNear;
+		uniform float fogFar;
+	#endif
+#endif
+`
+    THREE.ShaderChunk.fog_fragment=`#ifdef USE_FOG
+	float strataHeightFog = exp( - max( vStrataWorld.y + 1.15, 0.0 ) * 0.075 );
+	#ifdef FOG_EXP2
+		float fogFactor = 1.0 - exp( - fogDensity * fogDensity * vFogDepth * vFogDepth * strataHeightFog );
+	#else
+		float fogFactor = smoothstep( fogNear, fogFar, vFogDepth );
+	#endif
+	vec3 strataView = normalize( cameraPosition - vStrataWorld );
+	float strataScatter = pow( max( dot( strataView, normalize( strataSunDirection ) ), 0.0 ), 7.0 );
+	vec3 strataFogColor = fogColor + strataSunColor * strataScatter * 0.95;
+	gl_FragColor.rgb = mix( gl_FragColor.rgb, strataFogColor, clamp( fogFactor, 0.0, 1.0 ) );
+#endif
+`
+  }
+}
+
+const pcss = `#elif defined( SHADOWMAP_TYPE_PCF_SOFT )
+
+			vec2 strataTexel = vec2( 1.0 ) / shadowMapSize;
+			vec2 strataPoisson[ 8 ];
+			strataPoisson[ 0 ] = vec2( -0.94201624, -0.39906216 );
+			strataPoisson[ 1 ] = vec2( 0.94558609, -0.76890725 );
+			strataPoisson[ 2 ] = vec2( -0.09418410, -0.92938870 );
+			strataPoisson[ 3 ] = vec2( 0.34495938, 0.29387760 );
+			strataPoisson[ 4 ] = vec2( -0.91588581, 0.45771432 );
+			strataPoisson[ 5 ] = vec2( -0.81544232, -0.87912464 );
+			strataPoisson[ 6 ] = vec2( 0.97484398, 0.75648379 );
+			strataPoisson[ 7 ] = vec2( 0.44323325, -0.97511554 );
+			float strataBlocker = 0.0;
+			float strataBlockers = 0.0;
+			for ( int i = 0; i < 8; i ++ ) {
+				float strataDepth = unpackRGBAToDepth( texture2D( shadowMap, shadowCoord.xy + strataPoisson[ i ] * strataTexel * 6.0 ) );
+				if ( strataDepth < shadowCoord.z ) {
+					strataBlocker += strataDepth;
+					strataBlockers += 1.0;
+				}
+			}
+			if ( strataBlockers < 0.5 ) {
+				shadow = 1.0;
+			} else {
+				float strataAverage = strataBlocker / strataBlockers;
+				float strataPenumbra = clamp( ( shadowCoord.z - strataAverage ) / max( strataAverage, 0.001 ), 0.0, 1.0 );
+				float strataRadius = mix( 0.55, 6.0, strataPenumbra ) * max( shadowRadius, 0.75 );
+				shadow = 0.0;
+				for ( int i = 0; i < 8; i ++ ) {
+					shadow += texture2DCompare( shadowMap, shadowCoord.xy + strataPoisson[ i ] * strataTexel * strataRadius, shadowCoord.z );
+				}
+				shadow *= 0.125;
+			}
+
+		`
+
+function hash(x:number,y:number){
+  const n = Math.sin(x*127.1+y*311.7)*43758.5453
+  return n-Math.floor(n)
+}
+function valueNoise(x:number,y:number){
+  const x0=Math.floor(x), y0=Math.floor(y)
+  const fx=x-x0, fy=y-y0
+  const sx=fx*fx*(3-2*fx), sy=fy*fy*(3-2*fy)
+  const a=hash(x0,y0), b=hash(x0+1,y0), c=hash(x0,y0+1), d=hash(x0+1,y0+1)
+  return a+(b-a)*sx+(c-a)*sy+(a-b-c+d)*sx*sy
+}
+function fbm(x:number,y:number){
+  let sum=0, amp=.5, freq=1
+  for(let octave=0;octave<5;octave++){
+    sum+=amp*valueNoise(x*freq,y*freq)
+    freq*=2
+    amp*=.5
+  }
+  return sum
+}
+function channel(value:number){return Math.max(0,Math.min(255,Math.round(value)))}
+function paintField(size:number,pixel:(x:number,y:number)=>[number,number,number,number]){
+  const canvas=document.createElement('canvas')
+  canvas.width=canvas.height=size
+  const context=canvas.getContext('2d')
+  if(!context)throw Error('Could not paint terrain textures')
+  const image=context.createImageData(size,size)
+  for(let y=0;y<size;y++)for(let x=0;x<size;x++){
+    const [r,g,b,a]=pixel(x/size,y/size)
+    const index=(y*size+x)*4
+    image.data[index]=channel(r)
+    image.data[index+1]=channel(g)
+    image.data[index+2]=channel(b)
+    image.data[index+3]=channel(a)
+  }
+  context.putImageData(image,0,0)
+  const texture=new THREE.CanvasTexture(canvas)
+  texture.colorSpace=THREE.SRGBColorSpace
+  texture.wrapS=texture.wrapT=THREE.RepeatWrapping
+  texture.anisotropy=8
+  texture.needsUpdate=true
+  return texture
+}
+
+let terrainMaps:Promise<THREE.Texture[]>|undefined
+function terrainTextures(){
+  return terrainMaps??=prepareValleyPbr().then(async()=>{
+    const grass=await loadPbrSet(pbrTerrainBase('grass'))
+    const dirt=await loadPbrSet(pbrTerrainBase('dirt'))
+    const rock=await loadPbrSet(pbrTerrainBase('rock'))
+    return [
+      grass.color,grass.normal,grass.roughness,
+      dirt.color,dirt.normal,dirt.roughness,
+      rock.color,rock.normal,rock.roughness,
+    ]
+  })
+}
+
+function flatTex(rgb:number[],linear=false):THREE.Texture{
+  const data=new Uint8Array([rgb[0],rgb[1],rgb[2],255])
+  const texture=new THREE.DataTexture(data,1,1)
+  texture.colorSpace=linear?THREE.NoColorSpace:THREE.SRGBColorSpace
+  texture.needsUpdate=true
+  texture.wrapS=texture.wrapT=THREE.RepeatWrapping
+  return texture
+}
+
+function terrainMaterial(){
+  const grassMap={value:flatTex([92,118,64])}, grassNormal={value:flatTex([128,128,255],true)}, grassRough={value:flatTex([210,210,210],true)}
+  const dirtMap={value:flatTex([118,98,72])}, dirtNormal={value:flatTex([128,128,255],true)}, dirtRough={value:flatTex([200,200,200],true)}
+  const rockMap={value:flatTex([96,88,78])}, rockNormal={value:flatTex([128,128,255],true)}, rockRough={value:flatTex([220,220,220],true)}
+  terrainTextures().then(([gC,gN,gR,dC,dN,dR,rC,rN,rR])=>{
+    grassMap.value=gC; grassNormal.value=gN; grassRough.value=gR
+    dirtMap.value=dC; dirtNormal.value=dN; dirtRough.value=dR
+    rockMap.value=rC; rockNormal.value=rN; rockRough.value=rR
+  }).catch(()=>{/* procedural fallbacks remain blank until retry */})
+  const material=new THREE.MeshStandardMaterial({color:'#ffffff',roughness:1,metalness:0})
+  material.envMapIntensity=1.05
+  material.shadowSide=THREE.BackSide
+  material.onBeforeCompile=shader=>{
+    attachFog(shader as Shader)
+    shader.uniforms.strataGrass=grassMap
+    shader.uniforms.strataGrassN=grassNormal
+    shader.uniforms.strataGrassR=grassRough
+    shader.uniforms.strataDirt=dirtMap
+    shader.uniforms.strataDirtN=dirtNormal
+    shader.uniforms.strataDirtR=dirtRough
+    shader.uniforms.strataRock=rockMap
+    shader.uniforms.strataRockN=rockNormal
+    shader.uniforms.strataRockR=rockRough
+    shader.vertexShader=`attribute float coastMask;
+varying float vCoast;
+varying vec3 vTerrainWorld;
+varying vec3 vTerrainNormal;
+`+shader.vertexShader.replace('#include <begin_vertex>',`#include <begin_vertex>
+vCoast = coastMask;
+vTerrainWorld = ( modelMatrix * vec4( position, 1.0 ) ).xyz;
+vTerrainNormal = normalize( mat3( modelMatrix ) * normal );`)
+    shader.fragmentShader=`uniform sampler2D strataGrass;
+uniform sampler2D strataGrassN;
+uniform sampler2D strataGrassR;
+uniform sampler2D strataDirt;
+uniform sampler2D strataDirtN;
+uniform sampler2D strataDirtR;
+uniform sampler2D strataRock;
+uniform sampler2D strataRockN;
+uniform sampler2D strataRockR;
+varying float vCoast;
+varying vec3 vTerrainWorld;
+varying vec3 vTerrainNormal;
+`+shader.fragmentShader
+      .replace('#include <color_fragment>',`#include <color_fragment>
+vec2 strataUv = vTerrainWorld.xz * 0.38;
+vec3 strataGrassTex = texture2D( strataGrass, strataUv ).rgb;
+vec3 strataDirtTex = texture2D( strataDirt, strataUv * 0.94 ).rgb;
+vec3 strataRockTex = texture2D( strataRock, strataUv * 0.68 ).rgb;
+float strataSlope = 1.0 - clamp( normalize( vTerrainNormal ).y, 0.0, 1.0 );
+float strataRockW = smoothstep( 0.16, 0.52, strataSlope );
+float strataLow = 1.0 - smoothstep( -0.55, 0.02, vTerrainWorld.y );
+float strataDirtW = ( 1.0 - strataRockW ) * max( smoothstep( 0.12, 0.72, vCoast ), strataLow * 0.9 );
+float strataGrassW = clamp( 1.0 - strataRockW - strataDirtW, 0.0, 1.0 );
+float strataSum = max( strataGrassW + strataRockW + strataDirtW, 0.0001 );
+strataGrassW /= strataSum; strataRockW /= strataSum; strataDirtW /= strataSum;
+vec3 strataAlbedo = strataGrassTex * strataGrassW + strataDirtTex * strataDirtW + strataRockTex * strataRockW;
+float strataMacro = 0.94 + 0.06 * sin( vTerrainWorld.x * 0.17 + vTerrainWorld.z * 0.13 );
+float strataCavity = 1.0 - smoothstep( 0.08, 0.82, dot( normalize( vTerrainNormal ), normalize( vec3( 0.35, 1.0, 0.25 ) ) ) );
+diffuseColor.rgb = strataAlbedo * strataMacro * mix( 1.0, 0.78, strataCavity * 0.42 );
+float strataRough = texture2D( strataGrassR, strataUv ).r * strataGrassW
+  + texture2D( strataDirtR, strataUv * 0.94 ).r * strataDirtW
+  + texture2D( strataRockR, strataUv * 0.68 ).r * strataRockW;`)
+      .replace('#include <roughnessmap_fragment>',`#include <roughnessmap_fragment>
+roughnessFactor = clamp( strataRough, 0.55, 1.0 );`)
+      .replace('#include <normal_fragment_begin>',`#include <normal_fragment_begin>
+vec3 gMapN = texture2D( strataGrassN, strataUv ).xyz * 2.0 - 1.0;
+vec3 dMapN = texture2D( strataDirtN, strataUv * 0.94 ).xyz * 2.0 - 1.0;
+vec3 rMapN = texture2D( strataRockN, strataUv * 0.68 ).xyz * 2.0 - 1.0;
+vec3 strataMapN = normalize( gMapN * strataGrassW + dMapN * strataDirtW + rMapN * strataRockW );
+vec3 strataGeom = normalize( vTerrainNormal );
+vec3 strataBlend = normalize( vec3(
+  strataGeom.x + strataMapN.x * 0.42,
+  strataGeom.y * ( 0.82 + strataMapN.y * 0.28 ),
+  strataGeom.z + strataMapN.z * 0.42
+) );
+normal = normalize( mat3( viewMatrix ) * strataBlend );`)
+  }
+  return material
+}
+
+const grassCounts = [72,420,1050]
+function grassGeometry(){
+  const positions:number[]=[], normals:number[]=[], uvs:number[]=[]
+  const card=(yaw:number)=>{
+    const c=Math.cos(yaw), s=Math.sin(yaw)
+    const rot=(x:number,y:number,z:number):[number,number,number]=>[x*c-z*s,y,x*s+z*c]
+    const corners=[rot(-.11,0,0),rot(.11,0,0),rot(-.02,.46,0),rot(.02,.46,0)]
+    const normal=rot(0,0,1)
+    const uv:[[number,number],[number,number],[number,number],[number,number]]=[[0,0],[1,0],[.42,1],[.58,1]]
+    for(const index of [0,1,3,0,3,2]){
+      positions.push(...corners[index])
+      normals.push(...normal)
+      uvs.push(...uv[index])
+    }
+  }
+  card(0);card(Math.PI/2)
+  const geometry=new THREE.BufferGeometry()
+  geometry.setAttribute('position',new THREE.Float32BufferAttribute(positions,3))
+  geometry.setAttribute('normal',new THREE.Float32BufferAttribute(normals,3))
+  geometry.setAttribute('uv',new THREE.Float32BufferAttribute(uvs,2))
+  return geometry
+}
+function bladeMap(){
+  const canvas=document.createElement('canvas')
+  canvas.width=32;canvas.height=64
+  const context=canvas.getContext('2d')
+  if(!context)throw Error('Could not paint grass blades')
+  context.clearRect(0,0,32,64)
+  const gradient=context.createLinearGradient(0,0,0,64)
+  gradient.addColorStop(0,'#f4f7ea')
+  gradient.addColorStop(1,'#d5ddc4')
+  context.fillStyle=gradient
+  context.beginPath()
+  context.moveTo(16,1)
+  context.quadraticCurveTo(30,28,21,63)
+  context.lineTo(11,63)
+  context.quadraticCurveTo(2,28,16,1)
+  context.fill()
+  const texture=new THREE.CanvasTexture(canvas)
+  texture.colorSpace=THREE.SRGBColorSpace
+  texture.needsUpdate=true
+  return texture
+}
+
+function buildGrass(surface:Surface,clock:{value:number},level:number){
+  const max=grassCounts[2]
+  const geometry=grassGeometry()
+  const material=new THREE.MeshStandardMaterial({
+    color:'#ffffff',map:bladeMap(),roughness:.86,metalness:0,side:THREE.DoubleSide,alphaTest:.4,
+  })
+  material.onBeforeCompile=shader=>{
+    attachFog(shader as Shader)
+    shader.uniforms.time=clock
+    shader.vertexShader=`uniform float time;
+varying vec3 vGrassWorld;
+`+shader.vertexShader
+      .replace('#include <begin_vertex>',`vec3 transformed = vec3( position );
+#ifdef USE_ALPHAHASH
+	vPosition = vec3( position );
+#endif
+#ifdef USE_INSTANCING
+	vec3 strataPivot = instanceMatrix[ 3 ].xyz;
+#else
+	vec3 strataPivot = vec3( 0.0 );
+#endif
+float strataTip = smoothstep( 0.05, 0.9, position.y );
+float strataBend = sin( time * 1.55 + strataPivot.x * 0.35 + strataPivot.z * 0.22 );
+float strataBend2 = sin( time * 0.65 + strataPivot.z * 0.17 );
+transformed.x += ( strataBend * 0.22 + strataBend2 * 0.08 ) * strataTip;
+transformed.z += strataBend2 * 0.18 * strataTip;`)
+      .replace('#include <project_vertex>',`vec4 strataGrassWorld = vec4( transformed, 1.0 );
+#ifdef USE_INSTANCING
+	strataGrassWorld = instanceMatrix * strataGrassWorld;
+#endif
+vGrassWorld = ( modelMatrix * strataGrassWorld ).xyz;
+#include <project_vertex>`)
+    shader.fragmentShader=`varying vec3 vGrassWorld;
+`+shader.fragmentShader.replace('#include <clipping_planes_fragment>',`#include <clipping_planes_fragment>
+float strataGrassAway = distance( cameraPosition, vGrassWorld );
+float strataGrassFade = 1.0 - smoothstep( 22.0, 48.0, strataGrassAway );
+if ( strataGrassFade < 0.04 ) discard;
+if ( strataGrassFade < 0.995 && fract( sin( dot( gl_FragCoord.xy, vec2( 12.9898, 78.233 ) ) ) * 43758.5453 ) > strataGrassFade ) discard;`)
+  }
+  const mesh=new THREE.InstancedMesh(geometry,material,max)
+  mesh.userData.foliage='grass'
+  mesh.userData.capacity=max
+  mesh.castShadow=false
+  mesh.receiveShadow=false
+  mesh.layers.set(2)
+  mesh.count=grassCounts[level]??max
+  const matrix=new THREE.Matrix4()
+  const position=new THREE.Vector3(), quaternion=new THREE.Quaternion(), scale=new THREE.Vector3()
+  const up=new THREE.Vector3(0,1,0)
+  const tint=new THREE.Color()
+  let seed=12011, placed=0, tries=0
+  const random=()=>(seed=seed*16807%2147483647)/2147483647
+  while(placed<max&&tries<22000){
+    tries++
+    const x=random()*20-10, z=random()*20-10
+    if(Math.hypot(x,z)>8.55)continue
+    if(!(z<1||Math.abs(x-Math.sin((z-2)*.67))>.9))continue
+    const height=surface.height(x,z)
+    position.set(x,(height===-100?0:height)-.02,z)
+    quaternion.setFromAxisAngle(up,random()*Math.PI)
+    const width=.95+random()*.75
+    scale.set(width,.38+random()*.55,width)
+    mesh.setMatrixAt(placed,matrix.compose(position,quaternion,scale))
+    tint.set(placed%11===0?'#c6b15a':placed%4===0?'#6f9a3e':'#4f7d32')
+    mesh.setColorAt(placed,tint)
+    placed++
+  }
+  mesh.instanceMatrix.needsUpdate=true
+  if(mesh.instanceColor)mesh.instanceColor.needsUpdate=true
+  mesh.computeBoundingSphere()
+  return mesh
+}
+
+const waterVertex=`uniform mat4 textureMatrix;
+uniform float time;
+varying vec3 vWorld;
+varying vec4 vMirror;
+#include <common>
+#include <fog_pars_vertex>
+void main() {
+  vec4 world = modelMatrix * vec4( position, 1.0 );
+  world.y += sin( world.x * 0.32 + time * 1.2 ) * 0.16 + sin( world.z * 0.27 - time * 0.9 ) * 0.13 + sin( ( world.x + world.z ) * 0.71 + time * 2.1 ) * 0.05;
+  vWorld = world.xyz;
+  vMirror = textureMatrix * world;
+  vec4 mvPosition = viewMatrix * world;
+  gl_Position = projectionMatrix * mvPosition;
+  #include <fog_vertex>
+}`
+
+const waterFragment=`uniform sampler2D reflectionMap;
+uniform sampler2D refractionMap;
+uniform sampler2D refractionDepth;
+uniform float time;
+uniform float strataPlanes;
+uniform vec2 resolution;
+uniform vec3 waterColor;
+uniform vec3 sunDirection;
+uniform vec3 sunColor;
+uniform float cameraNear;
+uniform float cameraFar;
+varying vec3 vWorld;
+varying vec4 vMirror;
+#include <common>
+#include <packing>
+#include <fog_pars_fragment>
+void main() {
+  float dx = cos( vWorld.x * 0.32 + time * 1.2 ) * 0.051 + cos( ( vWorld.x + vWorld.z ) * 0.71 + time * 2.1 ) * 0.035 + cos( vWorld.x * 1.7 + time * 2.4 ) * 0.04;
+  float dz = cos( vWorld.z * 0.27 - time * 0.9 ) * 0.035 + cos( ( vWorld.x + vWorld.z ) * 0.71 + time * 2.1 ) * 0.035 + cos( vWorld.z * 1.5 - time * 1.8 ) * 0.04;
+  vec3 normal = normalize( vec3( -dx, 1.0, -dz ) );
+  vec3 viewDir = normalize( cameraPosition - vWorld );
+  float fresnel = 0.06 + 0.94 * pow( 1.0 - max( dot( normal, viewDir ), 0.0 ), 4.0 );
+  float sunShade = clamp( dot( normal, normalize( sunDirection ) ) * 0.5 + 0.55, 0.35, 1.0 );
+  vec3 deep = waterColor * sunShade;
+  vec3 reflected = deep;
+  vec3 refracted = deep;
+  vec3 foamColor = vec3( 0.84, 0.92, 0.9 );
+  if ( strataPlanes > 0.5 ) {
+    vec2 reflectUv = clamp( vMirror.xy / vMirror.w + normal.xz * 0.035, 0.002, 0.998 );
+    vec2 screenUv = gl_FragCoord.xy / resolution;
+    vec2 refractUv = clamp( screenUv + normal.xz * 0.02, 0.002, 0.998 );
+    vec3 mirror = texture2D( reflectionMap, reflectUv ).rgb;
+    vec3 through = texture2D( refractionMap, refractUv ).rgb;
+    float sceneDepth = texture2D( refractionDepth, screenUv ).x;
+    float sceneView = perspectiveDepthToViewZ( sceneDepth, cameraNear, cameraFar );
+    float waterView = perspectiveDepthToViewZ( gl_FragCoord.z, cameraNear, cameraFar );
+    float separation = max( waterView - sceneView, 0.0 );
+    float shore = 1.0 - smoothstep( 0.2, 2.6, separation );
+    float throughLuma = dot( through, vec3( 0.299, 0.587, 0.114 ) );
+    shore *= 1.0 - smoothstep( 0.62, 0.92, throughLuma );
+    reflected = mix( mirror, deep, 0.16 );
+    refracted = mix( deep, through, shore * 0.62 );
+    float dist = length( vWorld.xz );
+    float radial = smoothstep( 11.0, 11.45, dist ) * ( 1.0 - smoothstep( 12.6, 13.8, dist ) ) * 0.42;
+    float lap = 0.62 + 0.38 * sin( dist * 7.5 + time * 2.3 );
+    float foam = clamp( max( shore * 0.82, radial ) * lap, 0.0, 1.0 );
+    refracted = mix( refracted, foamColor, foam * 0.88 );
+    reflected = mix( reflected, foamColor, foam * 0.38 );
+  } else {
+    float dist = length( vWorld.xz );
+    float radial = smoothstep( 11.0, 11.45, dist ) * ( 1.0 - smoothstep( 12.6, 13.8, dist ) ) * 0.35;
+    float foam = radial * ( 0.62 + 0.38 * sin( dist * 7.5 + time * 2.3 ) );
+    refracted = mix( refracted, foamColor, clamp( foam, 0.0, 1.0 ) );
+  }
+  vec3 color = mix( refracted, reflected, fresnel );
+  vec3 halfDir = normalize( viewDir + normalize( sunDirection ) );
+  color += sunColor * pow( max( dot( normal, halfDir ), 0.0 ), 160.0 ) * 0.55;
+  gl_FragColor = vec4( color, 1.0 );
+  #include <tonemapping_fragment>
+  #include <colorspace_fragment>
+  #include <fog_fragment>
+}`
+
+export type Look = {
+  terrain:THREE.MeshStandardMaterial
+  grass:THREE.InstancedMesh
+  water:THREE.Mesh
+  sync(direction:THREE.Vector3,color:THREE.Color):void
+  setQuality(level:number):void
+  setPlayLean(lean:boolean):void
+  setBenchMode(bench:boolean):void
+  resize(width:number,height:number):void
+}
+
+export function createLook(options:{
+  scene:THREE.Scene
+  renderer:THREE.WebGLRenderer
+  camera:THREE.PerspectiveCamera
+  clock:{value:number}
+  surface:Surface
+  foliage:()=>THREE.Object3D[]
+}):Look {
+  installLook()
+  const {scene,renderer,camera,clock,surface,foliage}=options
+  const terrain=terrainMaterial()
+  const grass=buildGrass(surface,clock,2)
+  const planesUniform={value:1}
+  const resolutionUniform={value:new THREE.Vector2(1,1)}
+  const nearUniform={value:camera.near}
+  const farUniform={value:camera.far}
+  const textureMatrix=new THREE.Matrix4()
+  const textureMatrixUniform={value:textureMatrix}
+  const waterColorUniform={value:new THREE.Color('#1b6d86')}
+  const depth=new THREE.DepthTexture(4,4)
+  const refraction=new THREE.WebGLRenderTarget(4,4,{type:THREE.HalfFloatType,samples:0,depthBuffer:true,depthTexture:depth})
+  const reflection=new THREE.WebGLRenderTarget(4,4,{type:THREE.HalfFloatType,samples:0,depthBuffer:true})
+  for(const target of [refraction,reflection]){
+    target.texture.generateMipmaps=false
+    target.texture.minFilter=THREE.LinearFilter
+    target.texture.magFilter=THREE.LinearFilter
+  }
+  const reflectionUniform={value:reflection.texture}
+  const refractionUniform={value:refraction.texture}
+  const depthUniform={value:depth}
+  const material=new THREE.ShaderMaterial({
+    uniforms:UniformsUtils.merge([UniformsLib.fog,{
+      textureMatrix:textureMatrixUniform,
+      time:clock,
+      reflectionMap:reflectionUniform,
+      refractionMap:refractionUniform,
+      refractionDepth:depthUniform,
+      strataPlanes:planesUniform,
+      resolution:resolutionUniform,
+      waterColor:waterColorUniform,
+      sunDirection:sunDirectionUniform,
+      sunColor:sunColorUniform,
+      cameraNear:nearUniform,
+      cameraFar:farUniform,
+    }]),
+    vertexShader:waterVertex,
+    fragmentShader:waterFragment,
+    fog:true,
+  })
+  material.onBeforeCompile=shader=>{
+    attachFog(shader as Shader)
+    shader.uniforms.time=clock
+    shader.uniforms.sunDirection=sunDirectionUniform
+    shader.uniforms.sunColor=sunColorUniform
+    shader.uniforms.strataPlanes=planesUniform
+    shader.uniforms.textureMatrix=textureMatrixUniform
+    shader.uniforms.reflectionMap=reflectionUniform
+    shader.uniforms.refractionMap=refractionUniform
+    shader.uniforms.refractionDepth=depthUniform
+    shader.uniforms.resolution=resolutionUniform
+    shader.uniforms.waterColor=waterColorUniform
+    shader.uniforms.cameraNear=nearUniform
+    shader.uniforms.cameraFar=farUniform
+  }
+  const waterSegments=[32,56,80]
+  let waterSegmentsLevel=2
+  const waterGeom=new THREE.PlaneGeometry(420,420,waterSegments[2],waterSegments[2])
+  const water=new THREE.Mesh(waterGeom,material)
+  water.rotation.x=-Math.PI/2
+  water.position.y=-1.35
+  water.layers.set(2)
+  water.frustumCulled=false
+  scene.add(grass,water)
+
+  const mirrorCamera=new THREE.PerspectiveCamera()
+  const mirrorPlane=new THREE.Plane()
+  const normal=new THREE.Vector3()
+  const mirrorWorld=new THREE.Vector3()
+  const cameraWorld=new THREE.Vector3()
+  const rotationMatrix=new THREE.Matrix4()
+  const lookAt=new THREE.Vector3()
+  const view=new THREE.Vector3()
+  const target=new THREE.Vector3()
+  const q=new THREE.Vector4()
+  const clipPlane=new THREE.Vector4()
+  const clear=new THREE.Color()
+  let level=2
+  let playLean=false
+  let benchMode=false
+  let width=4
+  let height=4
+  let busy=false
+  let renderedAt=-1
+
+  const grassForLevel=()=>{
+    const tier=playLean&&level===2?1:level
+    return grassCounts[tier]??grassCounts[2]
+  }
+
+  let waterFrame=0
+  const sampleWater=()=>{
+    if(busy||level===0||scene.overrideMaterial)return
+    if(playLean&&((waterFrame++)&1))return
+    if(renderedAt===clock.value)return
+    const reflectPass=level>1&&!playLean
+    busy=true
+    const hidden:THREE.Object3D[]=[]
+    const previousTarget=renderer.getRenderTarget()
+    const previousAlpha=renderer.getClearAlpha()
+    renderer.getClearColor(clear)
+    const previousXr=renderer.xr.enabled
+    const previousShadows=renderer.shadowMap.autoUpdate
+    const previousAutoClear=renderer.autoClear
+    try{
+      renderedAt=clock.value
+      nearUniform.value=(camera as THREE.PerspectiveCamera).near
+      farUniform.value=(camera as THREE.PerspectiveCamera).far
+      const destW=previousTarget?previousTarget.width:renderer.domElement.width
+      const destH=previousTarget?previousTarget.height:renderer.domElement.height
+      resolutionUniform.value.set(Math.max(1,destW),Math.max(1,destH))
+      for(const object of foliage())if(object.visible){object.visible=false;hidden.push(object)}
+      water.visible=false
+      renderer.xr.enabled=false
+      renderer.shadowMap.autoUpdate=false
+      renderer.autoClear=true
+      renderer.setClearColor('#9ec8df',1)
+      renderer.setRenderTarget(refraction)
+      renderer.clear(true,true,true)
+      renderer.render(scene,camera)
+
+      if(reflectPass){
+      mirrorWorld.setFromMatrixPosition(water.matrixWorld)
+      cameraWorld.setFromMatrixPosition(camera.matrixWorld)
+      rotationMatrix.extractRotation(water.matrixWorld)
+      normal.set(0,0,1).applyMatrix4(rotationMatrix)
+      view.subVectors(mirrorWorld,cameraWorld)
+      if(view.dot(normal)<=0){
+        view.reflect(normal).negate().add(mirrorWorld)
+        rotationMatrix.extractRotation(camera.matrixWorld)
+        lookAt.set(0,0,-1).applyMatrix4(rotationMatrix).add(cameraWorld)
+        target.subVectors(mirrorWorld,lookAt).reflect(normal).negate().add(mirrorWorld)
+        mirrorCamera.position.copy(view)
+        mirrorCamera.up.set(0,1,0).applyMatrix4(rotationMatrix).reflect(normal)
+        mirrorCamera.lookAt(target)
+        mirrorCamera.far=camera.far
+        mirrorCamera.layers.enable(1)
+        mirrorCamera.layers.enable(2)
+        mirrorCamera.updateMatrixWorld()
+        mirrorCamera.projectionMatrix.copy(camera.projectionMatrix)
+        textureMatrix.set(0.5,0,0,0.5, 0,0.5,0,0.5, 0,0,0.5,0.5, 0,0,0,1)
+        textureMatrix.multiply(mirrorCamera.projectionMatrix)
+        textureMatrix.multiply(mirrorCamera.matrixWorldInverse)
+        mirrorPlane.setFromNormalAndCoplanarPoint(normal,mirrorWorld)
+        mirrorPlane.applyMatrix4(mirrorCamera.matrixWorldInverse)
+        clipPlane.set(mirrorPlane.normal.x,mirrorPlane.normal.y,mirrorPlane.normal.z,mirrorPlane.constant)
+        const projection=mirrorCamera.projectionMatrix
+        q.x=(Math.sign(clipPlane.x)+projection.elements[8])/projection.elements[0]
+        q.y=(Math.sign(clipPlane.y)+projection.elements[9])/projection.elements[5]
+        q.z=-1
+        q.w=(1+projection.elements[10])/projection.elements[14]
+        clipPlane.multiplyScalar(2/clipPlane.dot(q))
+        projection.elements[2]=clipPlane.x
+        projection.elements[6]=clipPlane.y
+        projection.elements[10]=clipPlane.z+1-0.003
+        projection.elements[14]=clipPlane.w
+        renderer.setRenderTarget(reflection)
+        renderer.clear(true,true,true)
+        renderer.render(scene,mirrorCamera)
+      }
+      }
+    }finally{
+      water.visible=true
+      for(const object of hidden)object.visible=true
+      renderer.xr.enabled=previousXr
+      renderer.shadowMap.autoUpdate=previousShadows
+      renderer.autoClear=previousAutoClear
+      renderer.setClearColor(clear,previousAlpha)
+      renderer.setRenderTarget(previousTarget)
+      busy=false
+    }
+  }
+  water.onBeforeRender=(_renderer,_scene,renderCamera)=>{
+    if(renderCamera!==camera)return
+    sampleWater()
+  }
+
+  const resize=(nextWidth:number,nextHeight:number)=>{
+    width=Math.max(2,Math.floor(nextWidth))
+    height=Math.max(2,Math.floor(nextHeight))
+    if(level===0)return
+    const reflect=level>1&&!playLean?512:0
+    const scale=level>1&&!playLean?.45:.32
+    const refractW=Math.max(2,Math.floor(width*scale))
+    const refractH=Math.max(2,Math.floor(height*scale))
+    if(reflect>0&&reflection.width!==reflect)reflection.setSize(reflect,reflect)
+    if(refraction.width!==refractW||refraction.height!==refractH)refraction.setSize(refractW,refractH)
+  }
+
+  return {
+    terrain,grass,water,
+    sync(direction,color){sunDirection.copy(direction);sunColor.copy(color)},
+    setPlayLean(lean){playLean=lean;grass.count=grassForLevel();grass.computeBoundingSphere();resize(width,height)},
+    setBenchMode(bench){benchMode=bench;if(bench){water.visible=false;grass.visible=false}},
+    setQuality(next){
+      level=THREE.MathUtils.clamp(Math.round(next),0,2)
+      planesUniform.value=level>0&&!benchMode?1:0
+      water.visible=level>0&&!benchMode
+      grass.visible=level>0&&!benchMode
+      grass.count=grassForLevel()
+      grass.computeBoundingSphere()
+      const segments=waterSegments[level]??waterSegments[2]
+      if(segments!==waterSegmentsLevel){
+        waterSegmentsLevel=segments
+        water.geometry.dispose()
+        water.geometry=new THREE.PlaneGeometry(420,420,segments,segments)
+      }
+      resize(width,height)
+    },
+    resize,
+  }
+}
