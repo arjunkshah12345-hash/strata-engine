@@ -222,6 +222,7 @@ async function testShare(browser) {
     if (!link.includes('#scene=')) throw new Error(`edit link missing scene: ${link}`)
     await page.goto(link, { waitUntil: 'domcontentloaded' })
     await page.waitForFunction(() => document.querySelector('#status')?.textContent === 'Shared scene loaded' && document.body.inert === false, null, { timeout: 30000 })
+    await page.waitForFunction(() => document.querySelector('#sceneName')?.value === 'Round Trip' && document.querySelector('#project')?.textContent === 'Round Trip', null, { timeout: 15000 })
     const name = (await page.locator('#project').innerText()).trim()
     const field = await page.locator('#sceneName').inputValue()
     if (name !== 'Round Trip' || field !== 'Round Trip') throw new Error(`share round-trip restored "${name}" / "${field}"`)
@@ -749,6 +750,41 @@ async function testValleyGltf(browser) {
   }
 }
 
+async function testValleyPerf(browser) {
+  const { context, page, errors } = await fresh(browser)
+  try {
+    await openEditor(page, 'template=valley')
+    await page.locator('#quality').selectOption('0')
+    await page.evaluate(() => {
+      const select = document.querySelector('#quality')
+      if (select) select.dispatchEvent(new Event('change', { bubbles: true }))
+    })
+    await enterPlay(page)
+    await page.waitForFunction(() => {
+      const raw = document.querySelector('#view')?.dataset.gltfReady ?? ''
+      const total = Number(document.querySelector('#view')?.dataset.gltfAssets ?? '0')
+      const [ready, need] = raw.split('/').map(Number)
+      return total >= 8 && need >= 8 && ready === need
+    }, null, { timeout: 45000 })
+    await page.waitForTimeout(2500)
+    let best = 0
+    for (let sample = 0; sample < 16; sample++) {
+      await page.waitForTimeout(600)
+      const fps = await page.evaluate(() => {
+        const fromData = Number(document.querySelector('#view')?.dataset.perfFps ?? '')
+        if (Number.isFinite(fromData) && fromData > 0) return fromData
+        const text = document.querySelector('#fps')?.textContent ?? ''
+        return Number(text.replace(/[^\d]/g, ''))
+      })
+      if (Number.isFinite(fps)) best = Math.max(best, fps)
+    }
+    if (!Number.isFinite(best) || best < 30) throw new Error(`valley Play Low FPS ${best}`)
+    assertClean(errors, 'valley perf')
+  } finally {
+    await context.close()
+  }
+}
+
 async function testStressPerf(browser) {
   const { context, page, errors } = await fresh(browser)
   try {
@@ -790,6 +826,7 @@ async function testLanding(browser) {
 const tests = [
   ['templates enter Play', testTemplates],
   ['stress scene perf (Low ≥30 FPS)', testStressPerf],
+  ['Strata Valley perf (Play Low ≥30 FPS)', testValleyPerf],
   ['Strata Valley glTF assets', testValleyGltf],
   ['blueprint Print', testPrint],
   ['share link round-trip', testShare],

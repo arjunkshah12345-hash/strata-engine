@@ -242,7 +242,7 @@ normal = normalize( mat3( viewMatrix ) * strataWorldNormal );`)
   return material
 }
 
-const grassCounts = [120,900,2000]
+const grassCounts = [48,320,960]
 function grassGeometry(){
   const positions:number[]=[], normals:number[]=[], uvs:number[]=[]
   const card=(yaw:number)=>{
@@ -511,7 +511,10 @@ export function createLook(options:{
     shader.uniforms.cameraNear=nearUniform
     shader.uniforms.cameraFar=farUniform
   }
-  const water=new THREE.Mesh(new THREE.PlaneGeometry(420,420,96,96),material)
+  const waterSegments=[32,56,80]
+  let waterSegmentsLevel=2
+  const waterGeom=new THREE.PlaneGeometry(420,420,waterSegments[2],waterSegments[2])
+  const water=new THREE.Mesh(waterGeom,material)
   water.rotation.x=-Math.PI/2
   water.position.y=-1.35
   water.layers.set(2)
@@ -539,6 +542,7 @@ export function createLook(options:{
   const sampleWater=()=>{
     if(busy||level===0||scene.overrideMaterial)return
     if(renderedAt===clock.value)return
+    const reflectPass=level>1
     busy=true
     const hidden:THREE.Object3D[]=[]
     const previousTarget=renderer.getRenderTarget()
@@ -564,6 +568,7 @@ export function createLook(options:{
       renderer.clear(true,true,true)
       renderer.render(scene,camera)
 
+      if(reflectPass){
       mirrorWorld.setFromMatrixPosition(water.matrixWorld)
       cameraWorld.setFromMatrixPosition(camera.matrixWorld)
       rotationMatrix.extractRotation(water.matrixWorld)
@@ -602,6 +607,7 @@ export function createLook(options:{
         renderer.clear(true,true,true)
         renderer.render(scene,mirrorCamera)
       }
+      }
     }finally{
       water.visible=true
       for(const object of hidden)object.visible=true
@@ -622,11 +628,11 @@ export function createLook(options:{
     width=Math.max(2,Math.floor(nextWidth))
     height=Math.max(2,Math.floor(nextHeight))
     if(level===0)return
-    const reflect=level>1?640:384
-    const scale=level>1?.5:.35
+    const reflect=level>1?512:0
+    const scale=level>1?.45:.32
     const refractW=Math.max(2,Math.floor(width*scale))
     const refractH=Math.max(2,Math.floor(height*scale))
-    if(reflection.width!==reflect)reflection.setSize(reflect,reflect)
+    if(reflect>0&&reflection.width!==reflect)reflection.setSize(reflect,reflect)
     if(refraction.width!==refractW||refraction.height!==refractH)refraction.setSize(refractW,refractH)
   }
 
@@ -636,8 +642,16 @@ export function createLook(options:{
     setQuality(next){
       level=THREE.MathUtils.clamp(Math.round(next),0,2)
       planesUniform.value=level>0?1:0
+      water.visible=level>0
+      grass.visible=level>0
       grass.count=grassCounts[level]??grassCounts[2]
       grass.computeBoundingSphere()
+      const segments=waterSegments[level]??waterSegments[2]
+      if(segments!==waterSegmentsLevel){
+        waterSegmentsLevel=segments
+        water.geometry.dispose()
+        water.geometry=new THREE.PlaneGeometry(420,420,segments,segments)
+      }
       resize(width,height)
     },
     resize,

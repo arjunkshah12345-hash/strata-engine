@@ -50,10 +50,12 @@ function validateEmbeddedGlb(buffer: ArrayBuffer) {
 function finishModel(scene: THREE.Group, animations: THREE.AnimationClip[], asset: string) {
   const bounds = new THREE.Box3().setFromObject(scene)
   if (bounds.isEmpty() || !Number.isFinite(bounds.getSize(new THREE.Vector3()).length())) throw Error('GLB has no usable geometry')
+  const softShadow = /\/foliage\/|flowers\.glb|bush_detailed|\/trees\//.test(asset)
   scene.traverse(object => {
     if (!object.name) object.name = object.uuid
     if (object instanceof THREE.Mesh) {
-      object.castShadow = object.receiveShadow = true
+      object.castShadow = !softShadow
+      object.receiveShadow = true
       if (object instanceof THREE.SkinnedMesh) object.frustumCulled = false
     }
   })

@@ -125,8 +125,10 @@ function step(points: THREE.Points, spray: Spray, dt: number) {
   attribute.needsUpdate = true
 }
 
-export function tickEmitters(root: THREE.Object3D, dt: number) {
-  if (dt <= 0) return
+export function tickEmitters(root: THREE.Object3D, dt: number, quality = 2) {
+  if (dt <= 0 || quality === 0) return
+  const rateScale = quality === 0 ? .55 : quality === 1 ? .78 : 1
+  if (rateScale < 1) dt *= rateScale
   root.traverse(object => {
     const spray = object.userData.emitter as Spray | undefined
     if (spray && object instanceof THREE.Points) step(object, spray, dt)

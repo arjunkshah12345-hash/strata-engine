@@ -24,7 +24,7 @@ import { hasBlueprint, type Blueprint } from './blueprint/graph'
 import { bindBlueprints, type BlueprintSession, type SpawnResult } from './blueprint/interpret'
 import { ensureActors, linkObjects, writeWorldPosition } from './hierarchy'
 import { buildSession, isSlab, isWall, tickEnemy, type AiSession, type Box, type Point } from './ai'
-import { StaticBatcher, installActorLod, updateScenePerf, type PerfStats } from './perf'
+import { StaticBatcher, applyShadowCasters, installActorLod, updateScenePerf, type PerfStats } from './perf'
 import type { GameVar } from './variables'
 import { VarStore } from './variables'
 import type { HudWidget } from './hud'
@@ -582,6 +582,7 @@ export class World {
   perf:PerfStats={frustumCulled:0,lodSwapped:0,instances:0}
   private viewSize=new THREE.Vector2()
   private dofSmoothed=28
+  private shadowTick=0
   private readonly centerRay=new THREE.Raycaster()
   private readonly ndcCenter=new THREE.Vector2(0,0)
   constructor(host:HTMLElement){
@@ -715,7 +716,7 @@ export class World {
     const requested=THREE.MathUtils.clamp(Math.round(this.settings.shadows),0,3)
     if(this.quality===0||requested===0)return 0
     const size=[0,512,1024,2048][requested]
-    return this.quality===1?Math.min(size,1024):size
+    return this.quality===1?Math.min(size,this.playMode?512:768):size
   }
   private applySunShadow(){
     const size=this.shadowResolution(), sun=this.sun, cast=size>0
@@ -724,15 +725,20 @@ export class World {
       if(cast)sun.shadow.mapSize.set(size,size)
       sun.shadow.map?.dispose();sun.shadow.map=null
     }
-    sun.shadow.bias=-0.0005;sun.shadow.normalBias=.08;sun.shadow.radius=1.5
+  const span=this.quality===2?26:this.quality===1?20:16
+  Object.assign(sun.shadow.camera,{left:-span,right:span,top:span,bottom:-span,near:.8,far:this.quality===2?96:76})
+  sun.shadow.bias=-0.0005;sun.shadow.normalBias=.08;sun.shadow.radius=this.quality===2?1.35:.75
   }
   applyActorShadows(){
     const size=this.shadowResolution()
+    let pointLights=0
+    const pointCap=this.quality===2?2:this.quality===1?1:0
     this.objects.traverse(object=>{
       if(!(object instanceof THREE.DirectionalLight||object instanceof THREE.PointLight||object instanceof THREE.SpotLight)||!object.userData.actor)return
       const point=object instanceof THREE.PointLight
-      const enabled=size>0&&!!object.userData.shadows
-      const map=point?Math.min(size||512,512):Math.min(size||1024,1024)
+      let enabled=size>0&&!!object.userData.shadows
+      if(point&&enabled){pointLights++;if(pointLights>pointCap)enabled=false}
+      const map=point?Math.min(size||512,384):Math.min(size||1024,768)
       if(object.castShadow!==enabled||(enabled&&object.shadow.mapSize.x!==map)){
         object.castShadow=enabled
         if(enabled)object.shadow.mapSize.set(map,map)
@@ -744,6 +750,7 @@ export class World {
   }
   load(entries:Actor[],playing=false,spectator=false){
     void spectator
+    this.playMode=playing
     this.simulation?.dispose();this.simulation=undefined;this.scriptSession=undefined;this.blueprintSession=undefined;this.aiSession=undefined;this.caughtActors.clear()
     this.spawnedActors=0
     this.clearPawn()
@@ -761,7 +768,9 @@ export class World {
     this.applyActorShadows()
     retainMaps(entries)
     retainAudio(new Set(entries.flatMap(entry=>entry.audio?[entry.audio]:[])))
-    this.staticBatcher.rebuild(this.live,this.objects,playing,this.live.length>1500)
+    const leanBatch=this.live.length>1500||(playing&&this.live.length>42)
+    const coarseBatch=playing&&(leanBatch||this.quality===0)
+    this.staticBatcher.rebuild(this.live,this.objects,playing,leanBatch||this.quality===0,coarseBatch)
     const bench=!playing&&entries.length>1500
     this.benchOrbit=bench
     if(this.look){
@@ -1093,6 +1102,7 @@ export class World {
     }
   }
   quality=2
+  playMode=false
   benchOrbit=false
   private benchGround?:THREE.MeshStandardMaterial
   host!:HTMLElement
@@ -1121,19 +1131,21 @@ export class World {
   }
   private tunePost(){
     const settings=this.settings, expensive=this.quality>0, span=Math.max(1,this.camera.far-this.camera.near)
-    this.ssao.kernelRadius=1.35;this.ssao.minDistance=.12/span;this.ssao.maxDistance=2.6/span
-    this.ssao.enabled=expensive&&settings.ssao
+    this.ssao.kernelRadius=this.quality===2?1.35:1.05;this.ssao.minDistance=.12/span;this.ssao.maxDistance=2.6/span
+    this.ssao.enabled=expensive&&settings.ssao&&this.quality===2
     this.dof.enabled=expensive&&settings.dof
     const dof=this.dof.materialBokeh.uniforms
     if(!settings.dof)dof.focus.value=settings.dofFocus
     dof.aperture.value=settings.dofAperture;dof.maxblur.value=Math.min(.02,.003+settings.dofAperture)
-    this.bloom.strength=settings.bloom;this.bloom.enabled=expensive&&settings.bloom>.001
-    this.outline.enabled=expensive
-    this.smaa.enabled=expensive
+    this.bloom.strength=settings.bloom*(this.quality===2?1:.72)
+    this.bloom.enabled=expensive&&settings.bloom>.001&&!(this.playMode&&this.quality===1)
+    this.bloom.radius=this.quality===2?.45:.34
+    this.outline.enabled=expensive&&!this.playMode
+    this.smaa.enabled=expensive&&(!this.playMode||this.quality===2)
     const grade=this.grade.uniforms
     grade.contrast.value=settings.contrast;grade.saturation.value=settings.saturation;grade.temperature.value=settings.temperature
     grade.vignette.value=settings.vignetteStrength;grade.gradeOn.value=settings.grade?1:0;grade.vignetteOn.value=settings.vignette?1:0
-    this.grade.enabled=settings.grade||settings.vignette
+    this.grade.enabled=this.quality>0&&(settings.grade||settings.vignette)&&!(this.playMode&&this.quality===1)
   }
   private refreshEnvironment(force=false){
     const source=this.sky.material.uniforms, target=this.probe.material.uniforms
@@ -1147,7 +1159,8 @@ export class World {
     const key=cycling
       ?`${sun.x.toFixed(2)}:${sun.y.toFixed(2)}:${sun.z.toFixed(2)}:${size}`
       :`${bucket.toFixed(1)}:${size}`
-    const minGap=cycling?200:1200
+    const minGap=cycling?200:this.playMode?6000:1200
+    if(!force&&this.playMode&&!cycling&&this.scene.environment){this.envDirty=false;return}
     if(!force&&key===this.envKey&&this.scene.environment){this.envDirty=false;return}
     const now=performance.now()
     if(!force&&this.envKey&&(document.hidden||now-this.envAt<minGap)){this.envDirty=true;return}
@@ -1176,13 +1189,31 @@ export class World {
   dofFocusPublic=28
   setQuality(level:number){
     this.quality=THREE.MathUtils.clamp(Math.round(level),0,2)
-    this.renderer.setPixelRatio(this.benchOrbit?.32:[.55,1,Math.min(devicePixelRatio,2)][this.quality])
+    const ratio=[.55,this.playMode?.85:1,Math.min(devicePixelRatio,1.75)][this.quality]
+    this.renderer.setPixelRatio(this.benchOrbit?.32:ratio)
     this.renderer.shadowMap.enabled=this.quality>0
+    this.renderer.shadowMap.type=this.quality===2?THREE.PCFSoftShadowMap:THREE.PCFShadowMap
     this.fitFrame()
     this.tunePost()
     this.applySunShadow()
     this.applyActorShadows()
     this.look?.setQuality(this.quality)
+    if(this.look){
+      if(this.playMode&&this.quality===0){
+        if(!this.benchGround)this.benchGround=new THREE.MeshStandardMaterial({color:'#5a7354',flatShading:true,roughness:1})
+        this.terrain.mesh.material=this.benchGround
+      }else this.terrain.mesh.material=this.look.terrain
+    }
+    if(this.playMode&&this.live.length){
+      const lean=this.live.length>1500||this.live.length>42
+      const coarse=lean||this.quality===0
+      this.staticBatcher.rebuild(this.live,this.objects,true,coarse,coarse)
+      for(const actor of this.live){
+        if(!actor.object.userData.batched)continue
+        actor.object.getWorldPosition(this.aiPoint)
+        actor.bounds.setFromCenterAndSize(this.aiPoint,new THREE.Vector3(.6,.6,.6))
+      }
+    }
     this.refreshEnvironment(true)
   }
   get software(){
@@ -1199,16 +1230,30 @@ export class World {
   render(time:number){
     const dt=this.shown?Math.min(.05,Math.max(0,time-this.shown)):0
     this.shown=time
-    if(!this.benchOrbit)tickEmitters(this.objects,dt)
+    if(!this.benchOrbit)tickEmitters(this.objects,dt,this.quality)
     this.clock.value=time
     if(this.envDirty)this.refreshEnvironment()
     if(dt>0)this.updateAutofocus(dt)
     if(this.ssao.enabled)this.syncAoCamera()
     if(this.benchOrbit)this.perf={frustumCulled:0,lodSwapped:0,instances:this.staticBatcher.root.children.reduce((sum,child)=>sum+((child as THREE.InstancedMesh).count??0),0)}
-    else this.perf=updateScenePerf(this.camera,this.live,this.quality,this.staticBatcher)
+    else{
+      this.perf=updateScenePerf(this.camera,this.live,this.quality,this.staticBatcher)
+      if(!this.benchOrbit&&++this.shadowTick%6===0){
+        const scenery:THREE.Object3D[]=[]
+        this.scene.traverse(node=>{
+          if(node===this.sky||node===this.stars||node===this.objects||node===this.staticBatcher.root||node===this.terrain.mesh)return
+          if(node===this.look?.water||node===this.look?.grass||node===this.pawn)return
+          if(node instanceof THREE.InstancedMesh||node instanceof THREE.Mesh)scenery.push(node)
+        })
+        applyShadowCasters(this.camera,this.quality,[this.objects,this.staticBatcher.root,...scenery],[])
+        this.terrain.mesh.castShadow=false
+        this.sun.castShadow=this.shadowResolution()>0
+      }
+    }
     this.renderer.info.reset()
     const view=this.renderCamera??this.camera
-    if(this.quality===0&&!this.grade.enabled)this.renderer.render(this.scene,view)
+    const litePlay=this.playMode&&this.quality===1&&!this.dof.enabled&&!this.ssao.enabled&&!this.bloom.enabled&&!this.grade.enabled
+    if(this.quality===0||litePlay)this.renderer.render(this.scene,view)
     else this.composer.render()
   }
 }

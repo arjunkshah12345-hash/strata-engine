@@ -190,8 +190,8 @@ export function buildValleyScene():Scene {
   return {
     version:2,name:'Strata Valley',
     settings:{
-      ...defaultSettings(),time:17.35,cycle:false,fog:.0165,bloom:.82,exposure:1.16,ssao:true,
-      grade:true,vignette:true,vignetteStrength:.22,contrast:1.06,saturation:1.08,temperature:.18,shadows:3,
+      ...defaultSettings(),time:17.35,cycle:false,fog:.0165,bloom:.72,exposure:1.14,ssao:true,
+      grade:true,vignette:true,vignetteStrength:.2,contrast:1.05,saturation:1.06,temperature:.16,shadows:2,
     },
     actors:numbered(actors),variables,hud,terrain,
     bookmarks:[

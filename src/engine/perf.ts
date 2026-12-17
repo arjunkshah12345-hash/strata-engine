@@ -1,13 +1,18 @@
 import * as THREE from 'three'
 import type { Actor, Live } from './runtime'
+import { actorUsesArt } from './builtin-assets'
 import { defaultBody } from './body'
 import { hasBlueprint } from './blueprint/graph'
 
-const batchKinds = new Set<Actor['kind']>(['Pine', 'Boulder', 'Column', 'Crate', 'Sphere', 'Coin', 'Pad'])
+const batchKinds = new Set<Actor['kind']>(['Pine', 'Boulder', 'Column', 'Crate', 'Sphere', 'Coin', 'Pad', 'Platform'])
+
+function quantScale(scale: number[]) {
+  return scale.map(value => (Math.round(value * 4) / 4).toFixed(2)).join(',')
+}
 
 export function canBatch(live: Live, playing: boolean) {
   if (!live.entry.visible || live.destroyed) return false
-  if (!batchKinds.has(live.entry.kind)) return false
+  if (!actorUsesArt(live.entry) && !batchKinds.has(live.entry.kind)) return false
   const tags = live.entry.behaviors ?? []
   if (tags.some(tag => tag === 'Spin' || tag === 'Bob')) return false
   if (live.entry.script?.trim() || hasBlueprint(live.entry.blueprint)) return false
@@ -18,9 +23,11 @@ export function canBatch(live: Live, playing: boolean) {
   return true
 }
 
-function batchKey(live: Live) {
-  const scale = live.entry.scale
-  return `${live.entry.kind}|${live.entry.color}|${scale[0].toFixed(3)}|${scale[1].toFixed(3)}|${scale[2].toFixed(3)}`
+function batchKey(live: Live, coarse = false) {
+  const entry = live.entry
+  const id = entry.asset && actorUsesArt(entry) ? entry.asset : entry.kind
+  const scale = coarse && entry.asset ? '' : `|${quantScale(entry.scale)}`
+  return `${id}|${entry.color}${scale}`
 }
 
 export class StaticBatcher {
@@ -28,15 +35,13 @@ export class StaticBatcher {
   private slots: THREE.InstancedMesh[] = []
 
   dispose() {
-    for (const mesh of this.slots) {
-      this.root.remove(mesh)
-    }
+    for (const mesh of this.slots) this.root.remove(mesh)
     this.slots = []
     this.root.removeFromParent()
     this.root.clear()
   }
 
-  rebuild(live: Live[], host: THREE.Object3D, playing: boolean, lean = false) {
+  rebuild(live: Live[], host: THREE.Object3D, playing: boolean, lean = false, coarse = false) {
     this.dispose()
     const groups = new Map<string, Live[]>()
     for (const actor of live) {
@@ -44,7 +49,7 @@ export class StaticBatcher {
         delete actor.object.userData.batched
         continue
       }
-      const key = batchKey(actor)
+      const key = batchKey(actor, coarse)
       const bucket = groups.get(key)
       if (bucket) bucket.push(actor)
       else groups.set(key, [actor])
@@ -112,8 +117,38 @@ export class StaticBatcher {
 const frustum = new THREE.Frustum()
 const projScreen = new THREE.Matrix4()
 const lodPoint = new THREE.Vector3()
+const shadowCenter = new THREE.Vector3()
 
 export type PerfStats = { frustumCulled: number; lodSwapped: number; instances: number }
+
+const shadowBudget = [0, 22, 44]
+
+export function applyShadowCasters(camera: THREE.Camera, quality: number, roots: THREE.Object3D[], always: THREE.Object3D[] = []) {
+  const budget = shadowBudget[THREE.MathUtils.clamp(quality, 0, 2)] ?? 44
+  const casters: THREE.Object3D[] = []
+  const collect = (root: THREE.Object3D) => {
+    root.traverse(node => {
+      if ((node instanceof THREE.Mesh || node instanceof THREE.InstancedMesh) && node.userData.strataShadow !== false) {
+        casters.push(node)
+      }
+    })
+  }
+  for (const root of roots) collect(root)
+  for (const mesh of always) mesh.castShadow = true
+  if (budget <= 0) {
+    for (const node of casters) node.castShadow = false
+    return
+  }
+  const cam = camera.position
+  casters.sort((a, b) => {
+    shadowCenter.setFromMatrixPosition(a.matrixWorld)
+    const da = cam.distanceToSquared(shadowCenter)
+    shadowCenter.setFromMatrixPosition(b.matrixWorld)
+    const db = cam.distanceToSquared(shadowCenter)
+    return da - db
+  })
+  for (let index = 0; index < casters.length; index++) casters[index].castShadow = index < budget
+}
 
 export function updateScenePerf(camera: THREE.Camera, live: Live[], quality: number, batches: StaticBatcher | undefined): PerfStats {
   const instances = batches?.root.children.reduce((sum, child) => sum + ((child as THREE.InstancedMesh).count ?? 0), 0) ?? 0
@@ -122,19 +157,20 @@ export function updateScenePerf(camera: THREE.Camera, live: Live[], quality: num
   frustum.setFromProjectionMatrix(projScreen)
   let frustumCulled = 0
   let lodSwapped = 0
-  const near = quality === 0 ? 38 : quality === 1 ? 52 : 72
-  const far = quality === 0 ? 110 : quality === 1 ? 160 : 240
+  const near = quality === 0 ? 34 : quality === 1 ? 48 : 68
+  const far = quality === 0 ? 96 : quality === 1 ? 142 : 220
   for (const actor of live) {
     if (actor.destroyed || actor.object.userData.batched) continue
     if (!actor.bounds.isEmpty()) {
-      const visible = actor.entry.visible && frustum.intersectsBox(actor.bounds)
+      lodPoint.copy(actor.bounds.getCenter(new THREE.Vector3()))
+      const dist = camera.position.distanceTo(lodPoint)
+      const visible = actor.entry.visible && dist < far && frustum.intersectsBox(actor.bounds)
       if (!visible) frustumCulled++
       if (actor.object.visible !== visible) actor.object.visible = visible
     }
     const lod = actor.object.userData.lod as THREE.LOD | undefined
     if (!lod || !actor.object.visible) continue
     actor.bounds.getCenter(lodPoint)
-    const distance = camera.position.distanceTo(lodPoint)
     const previous = lod.getCurrentLevel()
     lod.update(camera)
     const next = lod.getCurrentLevel()
@@ -154,6 +190,10 @@ export function installActorLod(root: THREE.Group) {
     return
   }
   const size = bounds.getSize(new THREE.Vector3())
+  if (Math.max(size.x, size.y, size.z) < 2.4) {
+    root.add(full)
+    return
+  }
   const center = bounds.getCenter(new THREE.Vector3())
   const paint = new THREE.MeshStandardMaterial({ color: '#7c8578', flatShading: true })
   const mid = new THREE.Mesh(new THREE.BoxGeometry(size.x * .92, size.y * .92, size.z * .92), paint)
@@ -162,8 +202,8 @@ export function installActorLod(root: THREE.Group) {
   far.position.copy(center)
   const lod = new THREE.LOD()
   lod.addLevel(full, 0)
-  lod.addLevel(mid, 36)
-  lod.addLevel(far, 88)
+  lod.addLevel(mid, 48)
+  lod.addLevel(far, 110)
   root.add(lod)
   root.userData.lod = lod
 }

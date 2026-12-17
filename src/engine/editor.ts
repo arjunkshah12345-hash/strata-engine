@@ -262,7 +262,7 @@ async function unpack(code:string){
 const params=new URLSearchParams(location.hash.slice(1)||location.search.slice(1))
 window.addEventListener('hashchange',()=>location.reload())
 const embed=params.has('play')
-let doc:Scene=beacon(), selected=-1, selection:number[]=[], anchor=-1, playing=false, saved='', mode:'select'|'translate'|'rotate'|'scale'='translate', snapping=false, gizmoSpace:'world'|'local'='world', displayTime=doc.settings.time, hudFocus=''
+let doc:Scene=beacon(), selected=-1, selection:number[]=[], anchor=-1, playing=false, playPerfAt=0, saved='', mode:'select'|'translate'|'rotate'|'scale'='translate', snapping=false, gizmoSpace:'world'|'local'='world', displayTime=doc.settings.time, hudFocus=''
 let frameOnRebuild=params.has('template')&&!params.get('scene')
 if(params.get('template')&&templates[params.get('template')!])doc=templates[params.get('template')!]()
 displayTime=doc.settings.time
@@ -1622,6 +1622,9 @@ async function bootLevel(level:Level,announce=false){
     world.apply(level.settings)
     displayTime=level.settings.time
     world.load(level.actors,true,spectator)
+    world.setQuality(+quality.value)
+    if(+quality.value<2)autoQuality=false
+    playPerfAt=performance.now()
     world.mountAi()
     get('hud').hidden=spectator||!world.total
     syncHud()
@@ -2062,8 +2065,11 @@ renderer.setAnimationLoop(now=>{
     view.dataset.perfFps=String(Math.round(rate))
     view.dataset.perfInst=String(world.perf.instances)
     view.dataset.perfCull=String(world.perf.frustumCulled)
+    view.dataset.perfDraws=String(renderer.info.render.calls)
+    view.dataset.perfTris=String(renderer.info.render.triangles)
+    view.dataset.perfQuality=String(world.quality)
     slow=rate<28?slow+1:0
-    if(autoQuality&&slow>=3&&now>4000&&world.quality>0&&document.visibilityState==='visible'){slow=0;world.setQuality(world.quality-1);quality.value=String(world.quality);get('status').textContent='Lowered render quality to keep the frame rate up'}
+    if(autoQuality&&slow>=3&&now>playPerfAt+12000&&now>4000&&world.quality>0&&document.visibilityState==='visible'){slow=0;world.setQuality(world.quality-1);quality.value=String(world.quality);get('status').textContent='Lowered render quality to keep the frame rate up'}
     get('stats').textContent=`${lastFrameMs.toFixed(1)} ms · ${renderer.info.render.calls} draws · ${(renderer.info.render.triangles/1000).toFixed(0)}k tris`
   }
 })
