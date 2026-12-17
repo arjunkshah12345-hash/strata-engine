@@ -150,9 +150,15 @@ export function applyShadowCasters(camera: THREE.Camera, quality: number, roots:
   for (let index = 0; index < casters.length; index++) casters[index].castShadow = index < budget
 }
 
-export function updateScenePerf(camera: THREE.Camera, live: Live[], quality: number, batches: StaticBatcher | undefined): PerfStats {
+export function updateScenePerf(
+  camera: THREE.Camera,
+  live: Live[],
+  quality: number,
+  batches: StaticBatcher | undefined,
+  bench = false,
+): PerfStats {
   const instances = batches?.root.children.reduce((sum, child) => sum + ((child as THREE.InstancedMesh).count ?? 0), 0) ?? 0
-  if (quality === 0 && live.length > 400) return { frustumCulled: 0, lodSwapped: 0, instances }
+  if (quality === 0 && live.length > 400 && !bench) return { frustumCulled: 0, lodSwapped: 0, instances }
   projScreen.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse)
   frustum.setFromProjectionMatrix(projScreen)
   let frustumCulled = 0

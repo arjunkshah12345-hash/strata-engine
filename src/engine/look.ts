@@ -470,6 +470,7 @@ export type Look = {
   sync(direction:THREE.Vector3,color:THREE.Color):void
   setQuality(level:number):void
   setPlayLean(lean:boolean):void
+  setBenchMode(bench:boolean):void
   resize(width:number,height:number):void
 }
 
@@ -561,6 +562,7 @@ export function createLook(options:{
   const clear=new THREE.Color()
   let level=2
   let playLean=false
+  let benchMode=false
   let width=4
   let height=4
   let busy=false
@@ -674,11 +676,12 @@ export function createLook(options:{
     terrain,grass,water,
     sync(direction,color){sunDirection.copy(direction);sunColor.copy(color)},
     setPlayLean(lean){playLean=lean;grass.count=grassForLevel();grass.computeBoundingSphere();resize(width,height)},
+    setBenchMode(bench){benchMode=bench;if(bench){water.visible=false;grass.visible=false}},
     setQuality(next){
       level=THREE.MathUtils.clamp(Math.round(next),0,2)
-      planesUniform.value=level>0?1:0
-      water.visible=level>0
-      grass.visible=level>0
+      planesUniform.value=level>0&&!benchMode?1:0
+      water.visible=level>0&&!benchMode
+      grass.visible=level>0&&!benchMode
       grass.count=grassForLevel()
       grass.computeBoundingSphere()
       const segments=waterSegments[level]??waterSegments[2]

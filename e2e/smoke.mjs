@@ -159,6 +159,38 @@ function assertClean(errors, label) {
   throw new Error(`${label} console errors:\n${errors.join('\n')}`)
 }
 
+async function readFps(page) {
+  return page.evaluate(() => {
+    const fromData = Number(document.querySelector('#view')?.dataset.perfFps ?? '')
+    if (Number.isFinite(fromData) && fromData > 0) return fromData
+    const text = document.querySelector('#fps')?.textContent ?? ''
+    return Number(text.replace(/[^\d]/g, ''))
+  })
+}
+
+/** @param {'min' | 'max'} mode */
+async function sampleFps(page, samples, gapMs, mode) {
+  let value = mode === 'min' ? Infinity : 0
+  for (let sample = 0; sample < samples; sample++) {
+    await page.waitForTimeout(gapMs)
+    const fps = await readFps(page)
+    if (!Number.isFinite(fps)) continue
+    value = mode === 'min' ? Math.min(value, fps) : Math.max(value, fps)
+  }
+  return value
+}
+
+async function setRenderQuality(page, value) {
+  await page.locator('#quality').selectOption(String(value))
+  await page.evaluate((v) => {
+    const select = document.querySelector('#quality')
+    if (select) {
+      select.value = String(v)
+      select.dispatchEvent(new Event('change', { bubbles: true }))
+    }
+  }, value)
+}
+
 async function readPlay(page) {
   const raw = await page.locator('#view').getAttribute('data-play')
   if (!raw) return null
@@ -754,11 +786,7 @@ async function testValleyPerf(browser) {
   const { context, page, errors } = await fresh(browser)
   try {
     await openEditor(page, 'template=valley')
-    await page.locator('#quality').selectOption('0')
-    await page.evaluate(() => {
-      const select = document.querySelector('#quality')
-      if (select) select.dispatchEvent(new Event('change', { bubbles: true }))
-    })
+    await setRenderQuality(page, '0')
     await enterPlay(page)
     await page.waitForFunction(() => {
       const raw = document.querySelector('#view')?.dataset.gltfReady ?? ''
@@ -766,19 +794,9 @@ async function testValleyPerf(browser) {
       const [ready, need] = raw.split('/').map(Number)
       return total >= 8 && need >= 8 && ready === need
     }, null, { timeout: 45000 })
-    await page.waitForTimeout(2500)
-    let best = 0
-    for (let sample = 0; sample < 16; sample++) {
-      await page.waitForTimeout(600)
-      const fps = await page.evaluate(() => {
-        const fromData = Number(document.querySelector('#view')?.dataset.perfFps ?? '')
-        if (Number.isFinite(fromData) && fromData > 0) return fromData
-        const text = document.querySelector('#fps')?.textContent ?? ''
-        return Number(text.replace(/[^\d]/g, ''))
-      })
-      if (Number.isFinite(fps)) best = Math.max(best, fps)
-    }
-    if (!Number.isFinite(best) || best < 30) throw new Error(`valley Play Low FPS ${best}`)
+    await page.waitForTimeout(4500)
+    const worst = await sampleFps(page, 28, 600, 'min')
+    if (!Number.isFinite(worst) || worst < 30) throw new Error(`valley Play Low FPS min ${worst}`)
     assertClean(errors, 'valley perf')
   } finally {
     await context.close()
@@ -789,20 +807,21 @@ async function testStressPerf(browser) {
   const { context, page, errors } = await fresh(browser)
   try {
     await openEditor(page, 'template=stress')
-    await page.locator('#quality').selectOption('0')
-    await page.waitForTimeout(2500)
-  let best = 0
-  for (let sample = 0; sample < 16; sample++) {
-    await page.waitForTimeout(600)
-    const fps = await page.evaluate(() => {
-      const fromData = Number(document.querySelector('#view')?.dataset.perfFps ?? '')
-      if (Number.isFinite(fromData) && fromData > 0) return fromData
-      const text = document.querySelector('#fps')?.textContent ?? ''
-      return Number(text.replace(/[^\d]/g, ''))
-    })
-    if (Number.isFinite(fps)) best = Math.max(best, fps)
-  }
-  if (!Number.isFinite(best) || best < 30) throw new Error(`stress Low FPS ${best}`)
+  // Low → High → Epic (higher preset = lower FPS). "Medium" maps to World Settings shadow tiers, not this selector.
+    const presetFps = []
+    for (const value of [0, 1, 2]) {
+      await setRenderQuality(page, value)
+      await page.waitForTimeout(2200)
+      const peak = await sampleFps(page, 14, 600, 'max')
+      presetFps.push(peak)
+    }
+    const [low, high, epic] = presetFps
+    const tol = 4
+    if (!Number.isFinite(low) || low < 30) throw new Error(`stress Low FPS ${low}`)
+    if (!Number.isFinite(high) || high < 55) throw new Error(`stress High FPS ${high} (want ~60 on Apple Silicon)`)
+    if (low + tol < high) throw new Error(`stress preset FPS not monotonic: Low ${low} < High ${high} (tol ${tol})`)
+    if (high + tol < epic) throw new Error(`stress preset FPS not monotonic: High ${high} < Epic ${epic} (tol ${tol})`)
+    await setRenderQuality(page, '0')
     const inst = Number(await page.locator('#view').getAttribute('data-perf-inst'))
     if (!Number.isFinite(inst) || inst < 1500) throw new Error(`expected static instancing, got ${inst}`)
     assertClean(errors, 'stress perf')
@@ -825,7 +844,7 @@ async function testLanding(browser) {
 
 const tests = [
   ['templates enter Play', testTemplates],
-  ['stress scene perf (Low ≥30 FPS)', testStressPerf],
+  ['stress scene perf (presets monotonic, Low ≥30, High ~60)', testStressPerf],
   ['Strata Valley perf (Play Low ≥30 FPS)', testValleyPerf],
   ['Strata Valley glTF assets', testValleyGltf],
   ['blueprint Print', testPrint],

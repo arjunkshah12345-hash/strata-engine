@@ -779,6 +779,7 @@ export class World {
     const bench=!playing&&entries.length>1500
     this.benchOrbit=bench
     if(this.look){
+      this.look.setBenchMode(bench)
       this.look.grass.visible=!bench
       this.look.water.visible=!bench
       if(bench){
@@ -787,10 +788,7 @@ export class World {
       }else this.terrain.mesh.material=this.look.terrain
       this.look.setPlayLean(playing)
     }
-    if(bench){
-      this.renderer.setPixelRatio(.32)
-      this.fitFrame()
-    }else if(this.quality>=0)this.setQuality(this.quality)
+    this.setQuality(this.quality)
     if(playing){
       for(const actor of this.live){
         if(!actor.object.userData.batched)continue
@@ -1153,10 +1151,18 @@ export class World {
     grade.contrast.value=settings.contrast;grade.saturation.value=settings.saturation;grade.temperature.value=settings.temperature
     grade.vignette.value=settings.vignetteStrength;grade.gradeOn.value=settings.grade?1:0;grade.vignetteOn.value=settings.vignette?1:0
     this.grade.enabled=this.quality>0&&(settings.grade||settings.vignette)&&!(this.playMode&&this.quality===1)
+    if(this.benchOrbit){
+      this.outline.enabled=false
+      this.smaa.enabled=false
+      this.ssao.enabled=false
+      this.bloom.enabled=false
+      this.dof.enabled=false
+      this.grade.enabled=false
+    }
   }
   private refreshEnvironment(force=false){
     const ibl=this.settings.ibl
-    const size=this.quality>1?(this.playMode?128:256):128
+    const size=this.quality===0&&this.playMode?64:this.quality>1?(this.playMode?128:256):128
     if(ibl){
       const hdrKey=`${ibl}:${size}`
       if(!force&&hdrKey===this.envHdrKey&&this.scene.environment){this.envDirty=false;return}
@@ -1211,9 +1217,10 @@ export class World {
   setQuality(level:number){
     this.quality=THREE.MathUtils.clamp(Math.round(level),0,2)
     const epicCap=this.playMode&&this.settings.ibl?1.5:1.75
-    const ratio=[.55,this.playMode?.85:1,Math.min(devicePixelRatio,epicCap)][this.quality]
+    const ratio=[.42,this.playMode?.8:1,Math.min(devicePixelRatio,epicCap)][this.quality]
     this.renderer.setPixelRatio(this.benchOrbit?.32:ratio)
-    this.renderer.shadowMap.enabled=this.quality>0
+    const shadowSize=this.shadowResolution()
+    this.renderer.shadowMap.enabled=shadowSize>0
     this.renderer.shadowMap.type=this.quality===2?THREE.PCFSoftShadowMap:THREE.PCFShadowMap
     this.fitFrame()
     this.tunePost()
@@ -1221,7 +1228,7 @@ export class World {
     this.applyActorShadows()
     this.look?.setQuality(this.quality)
     if(this.look){
-      if(this.playMode&&this.quality===0){
+      if(this.benchOrbit||(this.playMode&&this.quality===0)){
         if(!this.benchGround)this.benchGround=new THREE.MeshStandardMaterial({color:'#5a7354',flatShading:true,roughness:1})
         this.terrain.mesh.material=this.benchGround
       }else this.terrain.mesh.material=this.look.terrain
@@ -1236,7 +1243,8 @@ export class World {
         actor.bounds.setFromCenterAndSize(this.aiPoint,new THREE.Vector3(.6,.6,.6))
       }
     }
-    this.refreshEnvironment(true)
+    if(!this.benchOrbit)this.refreshEnvironment(true)
+    else if(this.envDirty)this.refreshEnvironment()
   }
   get software(){
     const gl=this.renderer.getContext(), info=gl.getExtension('WEBGL_debug_renderer_info')
@@ -1259,7 +1267,7 @@ export class World {
     if(this.ssao.enabled)this.syncAoCamera()
     if(this.benchOrbit)this.perf={frustumCulled:0,lodSwapped:0,instances:this.staticBatcher.root.children.reduce((sum,child)=>sum+((child as THREE.InstancedMesh).count??0),0)}
     else{
-      this.perf=updateScenePerf(this.camera,this.live,this.quality,this.staticBatcher)
+      this.perf=updateScenePerf(this.camera,this.live,this.quality,this.staticBatcher,this.benchOrbit)
       if(!this.benchOrbit&&++this.shadowTick%6===0){
         const scenery:THREE.Object3D[]=[]
         this.scene.traverse(node=>{
@@ -1275,7 +1283,7 @@ export class World {
     this.renderer.info.reset()
     const view=this.renderCamera??this.camera
     const litePlay=this.playMode&&this.quality===1&&!this.dof.enabled&&!this.ssao.enabled&&!this.bloom.enabled&&!this.grade.enabled
-    if(this.quality===0||litePlay)this.renderer.render(this.scene,view)
+    if(this.quality===0||litePlay||this.benchOrbit)this.renderer.render(this.scene,view)
     else this.composer.render()
   }
 }
