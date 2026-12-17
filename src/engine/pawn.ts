@@ -18,6 +18,17 @@ const clipMatchers = {
   jump: /jump/i,
 }
 
+const legacyMeshName = /collider|collision|hitbox|proxy|physics|capsule/i
+
+function stripLegacyPawnMeshes(root: THREE.Object3D) {
+  root.traverse(object => {
+    if (!(object instanceof THREE.Mesh)) return
+    if (legacyMeshName.test(object.name)) object.visible = false
+    const type = object.geometry?.type
+    if (type === 'CapsuleGeometry' || (type === 'CylinderGeometry' && object.position.y < 1.4)) object.visible = false
+  })
+}
+
 function pickClip(clips: Map<string, THREE.AnimationClip>, key: keyof typeof clipMatchers) {
   for (const [name, clip] of clips) {
     if (clipMatchers[key].test(name)) return clip
@@ -51,6 +62,7 @@ export function makeCharacter(_color: string) {
   root.userData.pawnMixer = mixer
   root.userData.pawnActions = { idle, walk, run, jump }
   root.userData.pawnState = 'idle'
+  stripLegacyPawnMeshes(root)
   const bounds = new THREE.Box3().setFromObject(root)
   root.position.y -= bounds.min.y
   return root

@@ -52,12 +52,17 @@ await page.waitForFunction(() => {
   const text = document.querySelector('#status')?.textContent ?? ''
   return (text === 'Ready' || text.startsWith('Software GPU')) && document.body.inert === false
 }, null, { timeout: 60000 })
-await page.waitForTimeout(2500)
-await page.keyboard.press('1')
-await page.waitForTimeout(1200)
-await page.locator('#play').click()
-await page.waitForFunction(() => /^Playing /.test(document.querySelector('#status')?.textContent ?? ''), null, { timeout: 30000 })
-await page.waitForTimeout(2200)
+await page.waitForTimeout(2800)
+await page.keyboard.press('Digit1')
+await page.waitForTimeout(800)
+await page.locator('#simulate').click()
+await page.waitForFunction(() => (document.querySelector('#status')?.textContent ?? '').startsWith('Simulating'), null, { timeout: 45000 })
+await page.waitForTimeout(2600)
+await page.evaluate(() => {
+  document.querySelector('#hint')?.setAttribute('hidden', '')
+  const hud = document.querySelector('#gameHud')
+  if (hud) hud.style.visibility = 'hidden'
+})
 const view = page.locator('#view')
 await view.screenshot({ path: join(root, 'docs/shots/after-valley-round16.png'), type: 'png' })
 await view.screenshot({ path: join(root, 'public/shots/valley.jpg'), type: 'jpeg', quality: 88 })

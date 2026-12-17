@@ -569,6 +569,7 @@ export class World {
   private aimDir=new THREE.Vector3()
   private shotDir=new THREE.Vector3()
   private aimAt=new THREE.Vector3()
+  private camRight=new THREE.Vector3()
   private blockers:THREE.Object3D[]=[]
   private pmrem!:THREE.PMREMGenerator
   private probe=new Sky()
@@ -813,6 +814,7 @@ export class World {
   private mountPawn(color:string){
     this.clearPawn()
     if(this.pawnKind!=='third')return
+    for(const marker of this.live)if(marker.entry.kind==='PlayerStart'||marker.entry.kind==='Spawn')marker.object.visible=false
     this.pawn=makeCharacter(color)
     this.scene.add(this.pawn)
   }
@@ -1061,17 +1063,19 @@ export class World {
     this.camera.getWorldDirection(this.aimDir)
     this.aimDir.multiplyScalar(-1)
     this.aimAt.copy(this.eye)
-    this.aimAt.y-=.05
-    const distance=4.35
-    this.aimRay.near=.35
+    this.aimAt.y-=.42
+    this.camRight.set(Math.cos(yaw),0,-Math.sin(yaw))
+    this.aimAt.addScaledVector(this.camRight,.34)
+    const distance=6.85
+    this.aimRay.near=.4
     this.aimRay.far=distance
     this.aimRay.set(this.aimAt,this.aimDir)
     this.blockers.length=0
     this.blockers.push(this.terrain.mesh)
     for(const actor of this.live)if(actor.solid&&!actor.destroyed&&actor.object.visible)this.blockers.push(actor.object)
     const hit=this.aimRay.intersectObjects(this.blockers,true)[0]
-    const span=hit?Math.max(.75,hit.distance-.35):distance
-    this.camera.position.copy(this.aimAt).addScaledVector(this.aimDir,span)
+    const span=hit?Math.max(.9,hit.distance-.4):distance
+    this.camera.position.copy(this.aimAt).addScaledVector(this.aimDir,span).addScaledVector(this.camRight,-.28)
     this.camera.lookAt(this.aimAt)
   }
   step(delta:THREE.Vector3,jump:boolean,spectator=false){
