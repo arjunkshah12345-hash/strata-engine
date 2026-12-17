@@ -101,7 +101,7 @@ export function buildValleyScene():Scene {
     const x=-3+step*1
     actors.push({
       ...actor('Platform',x,bridgeZ,deckY),scale:[1.05,.34,2.75],
-      color:step%2?'#a8845c':'#8f6d48',
+      color:'#fff2e2',map:'/assets/pbr/terrain/dirt/color.jpg',roughness:.86,
     })
   }
   for(const side of [-3.05,3.15] as const){
@@ -118,7 +118,10 @@ export function buildValleyScene():Scene {
   const pathSteps=[[5.2,7.5],[4.8,4.8],[4.4,2.2],[3.9,-.5],[2.6,-3.2],[1,-5.6],[-1.8,-7.2],[-4.2,-7.8]] as const
   pathSteps.forEach(([x,z],index)=>{
     const y=ground(x,z)+.05
-    actors.push({...actor('Platform',x,z,y),scale:[index<5?1.2:1,.92,index<5?1.2:1],color:index%2?'#9cab7e':'#b8c48e'})
+    actors.push({
+      ...actor('Platform',x,z,y),scale:[index<5?1.2:1,.92,index<5?1.2:1],
+      color:index%2?'#efe8dc':'#e4ded2',map:'/assets/pbr/terrain/rock/color.jpg',roughness:.9,
+    })
   })
 
   relic(actors,4.2,6.2,ground)
@@ -190,15 +193,16 @@ export function buildValleyScene():Scene {
   return {
     version:2,name:'Strata Valley',
     settings:{
-      ...defaultSettings(),time:17.35,cycle:false,fog:.0165,bloom:.72,exposure:1.14,ssao:true,
-      grade:true,vignette:true,vignetteStrength:.28,contrast:1.06,saturation:1.08,temperature:.18,shadows:2,
-      ibl:'/assets/pbr/hdri/valley_sky_1k.hdr',envIntensity:1.08,
+      ...defaultSettings(),time:17.35,cycle:false,fog:.0105,bloom:.46,exposure:1.02,ssao:true,
+      grade:true,vignette:true,vignetteStrength:.26,contrast:1.08,saturation:1.1,temperature:.24,shadows:2,
+      ibl:'/assets/pbr/hdri/valley_sky_1k.hdr',envIntensity:.88,
     },
     actors:numbered(actors),variables,hud,terrain,
     bookmarks:[
-      {position:[13.8,6.2,12.4],target:[-.5,.85,-1.8]},
-      {position:[7.2,4.1,10.8],target:[-2.5,.6,bridgeZ]},
-      null,null,null,null,null,null,
+      {position:[12.4,5.4,11.2],target:[-.8,.75,-2.4]},
+      {position:[10.2,4.8,9.6],target:[-1.2,.7,bridgeZ]},
+      {position:[-8.6,4.5,5.8],target:[-7.2,1.8,-4.6]},
+      null,null,null,null,null,
     ],
   }
 }

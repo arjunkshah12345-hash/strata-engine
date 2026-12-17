@@ -267,13 +267,13 @@ normal = normalize( mat3( viewMatrix ) * strataBlend );`)
   return material
 }
 
-const grassCounts = [48,320,960]
+const grassCounts = [72,420,1050]
 function grassGeometry(){
   const positions:number[]=[], normals:number[]=[], uvs:number[]=[]
   const card=(yaw:number)=>{
     const c=Math.cos(yaw), s=Math.sin(yaw)
     const rot=(x:number,y:number,z:number):[number,number,number]=>[x*c-z*s,y,x*s+z*c]
-    const corners=[rot(-.09,0,0),rot(.09,0,0),rot(-.012,.75,0),rot(.012,.75,0)]
+    const corners=[rot(-.11,0,0),rot(.11,0,0),rot(-.02,.46,0),rot(.02,.46,0)]
     const normal=rot(0,0,1)
     const uv:[[number,number],[number,number],[number,number],[number,number]]=[[0,0],[1,0],[.42,1],[.58,1]]
     for(const index of [0,1,3,0,3,2]){
@@ -363,7 +363,7 @@ if ( strataGrassFade < 0.995 && fract( sin( dot( gl_FragCoord.xy, vec2( 12.9898,
   const tint=new THREE.Color()
   let seed=12011, placed=0, tries=0
   const random=()=>(seed=seed*16807%2147483647)/2147483647
-  while(placed<max&&tries<14000){
+  while(placed<max&&tries<22000){
     tries++
     const x=random()*20-10, z=random()*20-10
     if(Math.hypot(x,z)>8.55)continue
@@ -371,8 +371,8 @@ if ( strataGrassFade < 0.995 && fract( sin( dot( gl_FragCoord.xy, vec2( 12.9898,
     const height=surface.height(x,z)
     position.set(x,(height===-100?0:height)-.02,z)
     quaternion.setFromAxisAngle(up,random()*Math.PI)
-    const width=.75+random()*.6
-    scale.set(width,.55+random()*.85,width)
+    const width=.95+random()*.75
+    scale.set(width,.38+random()*.55,width)
     mesh.setMatrixAt(placed,matrix.compose(position,quaternion,scale))
     tint.set(placed%11===0?'#c6b15a':placed%4===0?'#6f9a3e':'#4f7d32')
     mesh.setColorAt(placed,tint)

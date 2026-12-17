@@ -67,7 +67,7 @@ export class StaticBatcher {
         if (node instanceof THREE.Mesh) subMeshes.push(node)
       })
       if (!subMeshes.length) continue
-      const meshCount = lean ? 1 : subMeshes.length
+      const meshCount = subMeshes.length
       for (let index = 0; index < meshCount; index++) {
         const source = subMeshes[index]
         const material = source.material

@@ -4,7 +4,7 @@ All files below are stored under `public/assets/` and ship with the editor. Tota
 
 | Folder | Source | License | Notes |
 |--------|--------|---------|-------|
-| `rocks/`, `cliffs/`, `trees/`, `foliage/`, `ruins/` (plus `ruins/Textures/colormap.png`) | [Kenney Nature Kit](https://kenney.nl/assets/nature-kit) and [Kenney Graveyard Kit](https://kenney.nl/assets/graveyard-kit) via [shorepine/kenney](https://github.com/shorepine/kenney) | [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/) | Low-poly environment meshes |
+| `rocks/`, `cliffs/`, `trees/`, `foliage/`, `ruins/` (plus `nature_colormap.png` and `ruins/Textures/colormap.png`) | [Kenney Nature Kit](https://kenney.nl/assets/nature-kit) and [Kenney Graveyard Kit](https://kenney.nl/assets/graveyard-kit) via [shorepine/kenney](https://github.com/shorepine/kenney) | [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/) | Low-poly environment meshes |
 | `rocks/quaternius_rock.glb`, `trees/birch.glb` | [Quaternius Ultimate Nature Pack](https://quaternius.com/packs/ultimatenature.html) via [trebeljahr/quaternius-showcase](https://github.com/trebeljahr/quaternius-showcase) | CC0 1.0 | Birch trees and moss rocks |
 | `polyhaven/coast_rocks_01/` | [Poly Haven — Coast Rocks 01](https://polyhaven.com/a/coast_rocks_01) | [CC0 1.0](https://polyhaven.com/license) | 1k glTF with bundled textures |
 | `pbr/terrain/grass/` | [Poly Haven — Forrest Ground 01](https://polyhaven.com/a/forrest_ground_01) | CC0 1.0 | 1k JPG color / normal / roughness — valley grass splat |

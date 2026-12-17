@@ -353,7 +353,7 @@ export function applyLook(root:THREE.Object3D,entry:Actor){
       if(entry.kind!=='Model'&&!material.userData.owned&&material.color.getHex()!==tint.getHex())return material
       const unique=material.userData.owned?material:material.clone()
       if(unique!==material)unique.userData.owned=true
-      if(entry.kind!=='Model'||recolor)unique.color.copy(tint)
+      if((entry.kind==='Model'&&recolor)||(entry.kind!=='Model'&&!material.userData.owned))unique.color.copy(tint)
       if(entry.metalness!==undefined)unique.metalness=entry.metalness
       if(entry.roughness!==undefined)unique.roughness=entry.roughness
       if(entry.emissive!==undefined)unique.emissive.set(entry.emissive)
@@ -428,8 +428,8 @@ export function model(entry:Actor){
     case 'Platform': mesh(root,box,color,0,.2,0,4,.4,4);mesh(root,box,dark,0,.02,0,4.08,.06,4.08);break
     case 'Sphere': mesh(root,ball,color,0,.5,0,1,1,1);break
     case 'Lamp': {
-      mesh(root,cylinder,dark,0,1,0,.07,2,.07);mesh(root,cylinder,dark,0,.06,0,.25,.12,.25);mesh(root,ball,color,0,2,0,.55,.55,.55,3.4).castShadow=false
-      const light=new THREE.PointLight(color,14,9,1.6);light.position.y=2;light.layers.enable(2);root.add(light);break
+      mesh(root,cylinder,dark,0,1,0,.07,2,.07);mesh(root,cylinder,dark,0,.06,0,.25,.12,.25);mesh(root,ball,color,0,2,0,.55,.55,.55,1.05).castShadow=false
+      const light=new THREE.PointLight(color,8.5,9,1.75);light.position.y=2;light.layers.enable(2);root.add(light);break
     }
     case 'Spawn': mesh(root,cone,color,0,.65,0,.32,.9,.32).rotation.x=Math.PI;break
     case 'PlayerStart': {
@@ -678,7 +678,7 @@ export class World {
     this.sun.intensity=2.7*lit;this.sun.color.copy(mix('#ffe7c4','#ff8f4f',sunset))
     this.hemi.intensity=.34+1.2*day;this.hemi.color.copy(mix('#5b6fa6','#fffaff',day));this.hemi.groundColor.copy(mix('#1b2133','#a8b1b7',day))
     const fog=this.scene.fog as THREE.FogExp2
-    fog.color.copy(mix('#101b30','#8fbfe2',day).lerp(new THREE.Color('#f0a982'),sunset*.7));fog.density=settings.fog
+    fog.color.copy(mix('#1a2238','#9aaed0',day).lerp(new THREE.Color('#e6a36e'),Math.min(1,sunset*.85+.22)));fog.density=settings.fog*(.92+.18*sunset)
     ;(this.stars.material as THREE.PointsMaterial).opacity=1-smooth(-.05,.12,elevation)
     this.renderer.toneMappingExposure=settings.exposure*(.62+.28*day)
     this.look?.sync(direction,this.sun.color)
