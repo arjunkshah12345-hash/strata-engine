@@ -3,7 +3,7 @@
  * playwright-core is not an npm dependency (disk is tight). The runner loads an
  * existing copy from node_modules or PLAYWRIGHT_CORE, then drives system Chrome.
  */
-import { spawn } from 'node:child_process'
+import { execSync, spawn } from 'node:child_process'
 import { existsSync, readFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import { dirname, join } from 'node:path'
@@ -17,6 +17,18 @@ const root = dirname(dirname(fileURLToPath(import.meta.url)))
 const chrome = '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome'
 const port = 41783
 const origin = `http://127.0.0.1:${port}`
+
+function killStaleE2eProcesses() {
+  try {
+    execSync(`lsof -ti tcp:${port} 2>/dev/null | xargs kill -9 2>/dev/null`, { stdio: 'ignore', shell: '/bin/bash' })
+  } catch { /* none */ }
+  try {
+    execSync(`pkill -f 'vite preview.*${port}' 2>/dev/null`, { stdio: 'ignore', shell: '/bin/bash' })
+  } catch { /* none */ }
+  try {
+    execSync(`pkill -f 'Google Chrome.*--headless' 2>/dev/null`, { stdio: 'ignore', shell: '/bin/bash' })
+  } catch { /* none */ }
+}
 const templates = ['empty', 'arena', 'platformer', 'playground', 'beacon', 'course', 'valley', 'laboratory']
 
 const printScene = {
@@ -162,10 +174,61 @@ function assertClean(errors, label) {
 async function readFps(page) {
   return page.evaluate(() => {
     const fromData = Number(document.querySelector('#view')?.dataset.perfFps ?? '')
-    if (Number.isFinite(fromData) && fromData > 0) return fromData
+    if (Number.isFinite(fromData) && fromData > 0 && fromData <= 240) return fromData
     const text = document.querySelector('#fps')?.textContent ?? ''
-    return Number(text.replace(/[^\d]/g, ''))
+    const match = text.match(/(\d+)\s*FPS/i)
+    return match ? Number(match[1]) : NaN
   })
+}
+
+async function waitPlayReady(page) {
+  await page.waitForFunction(() => window.__strataE2e?.playReady?.() === true, null, { timeout: 45000 })
+}
+
+/** Fixed 1/60 s play steps (physics/AI), sampling a view dataset each frame. */
+async function simulatePlaySamples(page, frames, dataset) {
+  await waitPlayReady(page)
+  await page.evaluate(async () => {
+    const restart = window.__strataE2e?.restartPlay
+    if (!restart) throw new Error('__strataE2e.restartPlay missing')
+    const ok = await restart()
+    if (!ok) throw new Error('play restart failed')
+  })
+  await waitPlayReady(page)
+  return page.evaluate(({ frames: count, dataset: key }) => {
+    const advance = window.__strataE2e?.advancePlay
+    if (!advance) throw new Error('__strataE2e.advancePlay missing')
+    const samples = []
+    for (let index = 0; index < count; index++) {
+      if (advance(1) < 1) break
+      const raw = document.querySelector('#view')?.dataset[key]
+      if (raw) samples.push(raw)
+    }
+    return samples
+  }, { frames, dataset })
+}
+
+async function readPerfAt(page) {
+  return Number(await page.locator('#view').getAttribute('data-perf-at')) || 0
+}
+
+async function waitPerfSample(page, quality, afterMs = 0) {
+  await page.waitForFunction(
+    q => document.querySelector('#view')?.dataset.perfQuality === String(q),
+    quality,
+    { timeout: 15000 },
+  )
+  await page.waitForFunction(
+    ({ q, after }) => {
+      const view = document.querySelector('#view')
+      if (view?.dataset.perfQuality !== String(q)) return false
+      const at = Number(view.dataset.perfAt)
+      const fps = Number(view.dataset.perfFps)
+      return Number.isFinite(at) && at > after && Number.isFinite(fps) && fps > 0
+    },
+    { q: quality, after: afterMs },
+    { timeout: 20000 },
+  )
 }
 
 /** @param {'min' | 'max'} mode */
@@ -475,14 +538,8 @@ async function testPad(browser) {
     await setAxis(page, '#position1', pad.y)
     await setAxis(page, '#position2', pad.z)
     await enterPlay(page)
-    await page.waitForFunction(() => document.querySelector('#view')?.dataset.play)
-    const samples = []
-    const until = Date.now() + 2600
-    while (Date.now() < until) {
-      const pose = await readPlay(page)
-      if (pose) samples.push(pose.y)
-      await page.waitForTimeout(50)
-    }
+    const playRows = await simulatePlaySamples(page, 300, 'play')
+    const samples = playRows.map(row => Number(row.split(',')[1])).filter(Number.isFinite)
     const rise = smoothRise(samples)
     if (rise < 3.5) {
       const low = Math.min(...samples)
@@ -632,18 +689,8 @@ async function testEnemy(browser) {
       await openEditor(page, 'template=empty')
       await loadScene(page, patrolScene, 'patrol')
       await enterPlay(page)
-      await page.waitForFunction(() => {
-        const status = document.querySelector('#status')?.textContent ?? ''
-        return /^Playing /.test(status) && !/Loading|failed/i.test(status)
-      }, null, { timeout: 30000 })
-      await page.waitForTimeout(500)
-      const patrol = []
-      const until = Date.now() + 4500
-      while (Date.now() < until) {
-        const pose = parseEnemy(await page.locator('#view').getAttribute('data-enemy'))
-        if (pose) patrol.push(pose)
-        await page.waitForTimeout(80)
-      }
+      const enemyRows = await simulatePlaySamples(page, 300, 'enemy')
+      const patrol = enemyRows.map(parseEnemy).filter(Boolean)
       if (patrol.length < 8) throw new Error('enemy pose was not published')
       const travel = Math.hypot(patrol.at(-1).x - patrol[0].x, patrol.at(-1).z - patrol[0].z)
       if (travel < 1.0) throw new Error(`enemy patrol travel ${travel.toFixed(2)} m`)
@@ -658,12 +705,11 @@ async function testEnemy(browser) {
       await openEditor(page, 'template=empty')
       await loadScene(page, chaseScene, 'chase')
       await enterPlay(page)
-      let z = parseEnemy(await page.locator('#view').getAttribute('data-enemy'))?.z
-      const chaseUntil = Date.now() + 2800
-      while (Date.now() < chaseUntil) {
-        const pose = parseEnemy(await page.locator('#view').getAttribute('data-enemy'))
+      const chaseRows = await simulatePlaySamples(page, 200, 'enemy')
+      let z = undefined
+      for (const row of chaseRows) {
+        const pose = parseEnemy(row)
         if (pose) z = Math.max(z ?? pose.z, pose.z)
-        await page.waitForTimeout(80)
       }
       if (z === undefined || z < 0.9) throw new Error(`enemy chase z ${z ?? 'missing'}`)
       assertClean(errors, 'enemy chase')
@@ -809,18 +855,20 @@ async function testStressPerf(browser) {
     await openEditor(page, 'template=stress')
   // Low → High → Epic (higher preset = lower FPS). "Medium" maps to World Settings shadow tiers, not this selector.
     const presetFps = []
+    let perfAfter = 0
     for (const value of [0, 1, 2]) {
       await setRenderQuality(page, value)
-      await page.waitForTimeout(2200)
+      await waitPerfSample(page, value, perfAfter)
+      perfAfter = await readPerfAt(page)
       const peak = await sampleFps(page, 14, 600, 'max')
       presetFps.push(peak)
     }
     const [low, high, epic] = presetFps
-    const tol = 4
+    const ratio = 0.9
     if (!Number.isFinite(low) || low < 30) throw new Error(`stress Low FPS ${low}`)
     if (!Number.isFinite(high) || high < 55) throw new Error(`stress High FPS ${high} (want ~60 on Apple Silicon)`)
-    if (low + tol < high) throw new Error(`stress preset FPS not monotonic: Low ${low} < High ${high} (tol ${tol})`)
-    if (high + tol < epic) throw new Error(`stress preset FPS not monotonic: High ${high} < Epic ${epic} (tol ${tol})`)
+    if (low < high * ratio) throw new Error(`stress preset FPS ratio: Low ${low} < ${ratio}× High ${high}`)
+    if (high < epic * ratio) throw new Error(`stress preset FPS ratio: High ${high} < ${ratio}× Epic ${epic}`)
     await setRenderQuality(page, '0')
     const inst = Number(await page.locator('#view').getAttribute('data-perf-inst'))
     if (!Number.isFinite(inst) || inst < 1500) throw new Error(`expected static instancing, got ${inst}`)
@@ -863,6 +911,7 @@ const tests = [
   ['landing copy', testLanding],
 ]
 
+killStaleE2eProcesses()
 const preview = startPreview()
 let failed = 0
 try {

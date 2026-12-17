@@ -1996,6 +1996,32 @@ void prepareScene(async()=>{
 })
 let last=performance.now(),sample=last,frames=0,slow=0,lastFrameMs=0
 const forward=new THREE.Vector3(),up=new THREE.Vector3(0,1,0)
+function publishPlayProbes(){
+  if(spectator||!playing)return
+  const eye=world.eye
+  const view=get('view')
+  view.dataset.play=`${eye.x.toFixed(3)},${eye.y.toFixed(3)},${eye.z.toFixed(3)},${yaw.toFixed(4)},${pitch.toFixed(4)}`
+  if(world.envKeyPublic)view.dataset.env=world.envKeyPublic
+  if(world.settings.dof)view.dataset.dof=world.dofFocusPublic.toFixed(3)
+  const enemy=world.live.find(actor=>actor.entry.kind==='Enemy'&&!actor.destroyed&&actor.entry.visible)
+  if(enemy){
+    enemy.object.getWorldPosition(touchProbe)
+    view.dataset.enemy=`${touchProbe.x.toFixed(3)},${touchProbe.y.toFixed(3)},${touchProbe.z.toFixed(3)}`
+  }else delete view.dataset.enemy
+}
+/** Deterministic play steps for e2e (fixed 1/60 s per call). */
+function advancePlayFrames(count:number){
+  if(!playing||booting||!world.simulation)return 0
+  let ran=0
+  for(let index=0;index<count;index++){
+    const swap=tick()
+    if(swap){void bootLevel(swap);break}
+    ran++
+  }
+  if(!spectator)world.present(yaw,pitch)
+  publishPlayProbes()
+  return ran
+}
 function tick(){
   if(booting||!world.simulation)return
   elapsed+=1/60
@@ -2040,18 +2066,7 @@ renderer.setAnimationLoop(now=>{
     if(next)void bootLevel(next)
     if(spectator)orbit.update()
     else world.present(yaw,pitch)
-    if(!spectator){
-      const eye=world.eye
-      const view=get('view')
-      view.dataset.play=`${eye.x.toFixed(3)},${eye.y.toFixed(3)},${eye.z.toFixed(3)},${yaw.toFixed(4)},${pitch.toFixed(4)}`
-      if(world.envKeyPublic)view.dataset.env=world.envKeyPublic
-      if(world.settings.dof)view.dataset.dof=world.dofFocusPublic.toFixed(3)
-      const enemy=world.live.find(actor=>actor.entry.kind==='Enemy'&&!actor.destroyed&&actor.entry.visible)
-      if(enemy){
-        enemy.object.getWorldPosition(touchProbe)
-        view.dataset.enemy=`${touchProbe.x.toFixed(3)},${touchProbe.y.toFixed(3)},${touchProbe.z.toFixed(3)}`
-      }else delete view.dataset.enemy
-    }
+    if(!spectator)publishPlayProbes()
     if(world.total&&started&&!finished)get('clock').textContent=((now-started)/1000).toFixed(1)+'s'
     score()
   }else orbit.update()
@@ -2071,11 +2086,31 @@ renderer.setAnimationLoop(now=>{
     view.dataset.perfDraws=String(renderer.info.render.calls)
     view.dataset.perfTris=String(renderer.info.render.triangles)
     view.dataset.perfQuality=String(world.quality)
+    view.dataset.perfAt=String(Math.round(now))
     slow=rate<28?slow+1:0
     if(autoQuality&&slow>=3&&now>playPerfAt+12000&&now>4000&&world.quality>0&&document.visibilityState==='visible'){slow=0;world.setQuality(world.quality-1);quality.value=String(world.quality);get('status').textContent='Lowered render quality to keep the frame rate up'}
     get('stats').textContent=`${lastFrameMs.toFixed(1)} ms · ${renderer.info.render.calls} draws · ${(renderer.info.render.triangles/1000).toFixed(0)}k tris`
   }
 })
+;(window as Window & {
+  __strataTerrainHit?:()=>{x:number,y:number}|null
+  __strataE2e?:{
+    playReady:()=>boolean
+    restartPlay:()=>Promise<boolean>
+    advancePlay:(frames:number)=>number
+    playTicks:()=>number
+  }
+}).__strataE2e={
+  playReady:()=>playing&&!booting&&!!world.simulation,
+  restartPlay:async()=>{
+    paused=true
+    await resetSimulation(false)
+    paused=false
+    return playing&&!booting&&!!world.simulation
+  },
+  advancePlay:advancePlayFrames,
+  playTicks:()=>Math.floor(elapsed*60),
+}
 ;(window as Window & {__strataTerrainHit?:()=>{x:number,y:number}|null}).__strataTerrainHit=()=>{
   const rect=canvas.getBoundingClientRect(), ray=new THREE.Raycaster()
   for(let row=.32;row<=.82;row+=.04){
