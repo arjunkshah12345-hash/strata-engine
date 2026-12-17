@@ -5,7 +5,8 @@ import { builtinActor, builtinPrefabs, PAWN_ASSET } from './builtin-assets'
 import { animationNames, assetStorageWeight, getPreparedModel, importModel, isPackagedAsset, packagedAssetsForActors, prepareCatalogAssets, prepareModels, preparePackagedAssets, releaseModelsExcept } from './models'
 import * as THREE from 'three'
 import { createIcons, Save, Play, Square, Undo2, Redo2, Download, FolderOpen, Move, RotateCw, Scaling, Focus, Box, Boxes, Eye, EyeOff, Copy, Trash2, Plus, Search, ChevronDown, Settings2, Layers, Grid3X3, Mountain, Trees, Package, Lightbulb, Flag, Circle, Castle, PanelBottom, Maximize, MousePointer2, Coins, ArrowUpFromLine, Landmark, Magnet, Share2, Globe, Puzzle, Trophy, Timer, Link, Github, X, Code, FileCode, Sun, Flashlight, Lamp, Workflow, PersonStanding, Sparkles, Volume2, Image, Axis3d, Ghost, MapPin } from 'lucide'
-import { World, actor, beacon, course, valley, empty, laboratory, arena, platformer, playground, stress, kinds, behaviors, behaviorHelp, model, defaultSettings, normalizeSettings, applyLook, isLight, lightSettings, playerAnchor, type Actor, type Kind, type Scene, type Behavior, type Prefab, type CameraBookmark, type Level } from './runtime'
+import { World, actor, beacon, course, valley, empty, laboratory, arena, platformer, playground, stress, kinds, behaviors, behaviorHelp, model, defaultSettings, normalizeSettings, applyLook, isLight, lightSettings, playerAnchor, type Actor, type Kind, type Scene, type Behavior, type Prefab, type CameraBookmark, type Level, type Settings } from './runtime'
+import { prepareValleyPbr } from './look'
 import { childIndices, ensureActors, makeId, parentIndex, releaseRemoved, reparent, subtree, topmost, worldMatrix, writeLocal, linkObjects } from './hierarchy'
 
 const [{OrbitControls},{TransformControls}]=await Promise.all([
@@ -1074,15 +1075,16 @@ function recallBookmark(slot:number){
   orbit.update()
   get('status').textContent=`Camera bookmark ${slot+1}`
 }
-async function primeSceneActors(actors:Actor[]){
+async function primeSceneActors(actors:Actor[],settings?:Settings){
   await preparePackagedAssets()
+  if(settings?.ibl)await prepareValleyPbr()
   await prepareModels(actors)
 }
 function load(next:Scene,message:string,frame=false){
   if(playing)setPlaying(false)
   if(playing)return
   frameOnRebuild=frame
-  void primeSceneActors(next.actors).then(()=>{
+  void primeSceneActors(next.actors,next.settings).then(()=>{
     if(playing)return
     checkpoint();doc=next;selected=-1;selection=[];anchor=-1;search.value='';displayTime=doc.settings.time;rebuild();get('status').textContent=message
   }).catch(()=>{get('status').textContent='Scene assets failed to load'})
@@ -1979,6 +1981,7 @@ void prepareScene(async()=>{
 },shared?'Could not read shared scene':'Local scene unavailable').then(async()=>{
   try{
     await preparePackagedAssets()
+    if(doc.settings.ibl)await prepareValleyPbr()
     await prepareModels(doc.actors)
     cards()
     rebuild()

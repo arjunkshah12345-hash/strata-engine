@@ -12,6 +12,7 @@ import { SMAAPass } from 'three/examples/jsm/postprocessing/SMAAPass.js'
 
 import { TerrainSurface, type Terrain } from './terrain'
 import { createLook, type Look } from './look'
+import { loadHdriEnvironment } from './pbr'
 import { defaultBody, type BodySettings } from './body'
 import type { Simulation, WorkerSimulation } from './physics'
 import { instantiateModel, tickModel } from './models'
@@ -44,7 +45,7 @@ export const behaviorHelp:Record<Behavior,string> = {
   Target:'Cleared by a click in first person. Counts toward the finish with collectibles',
 }
 export type Actor = {kind:Kind,name:string,color:string,position:number[],rotation:number[],scale:number[],visible:boolean,behaviors?:Behavior[],asset?:string,animation?:string,loop?:boolean,body?:BodySettings,script?:string,blueprint?:Blueprint,intensity?:number,shadows?:boolean,angle?:number,metalness?:number,roughness?:number,emissive?:string,emissiveIntensity?:number,map?:string,pawn?:PawnMode,emitRate?:number,emitLife?:number,emitVelocity?:number[],emitSize?:number,audio?:string,audioPlayOnStart?:boolean,audioLoop?:boolean,id?:string,parent?:string,sight?:number,speed?:number,catchRadius?:number,patrol?:string[]}
-export type Settings = {time:number,cycle:boolean,fog:number,bloom:number,exposure:number,ssao:boolean,dof:boolean,dofFocus:number,dofAperture:number,vignette:boolean,vignetteStrength:number,grade:boolean,contrast:number,saturation:number,temperature:number,shadows:number}
+export type Settings = {time:number,cycle:boolean,fog:number,bloom:number,exposure:number,ssao:boolean,dof:boolean,dofFocus:number,dofAperture:number,vignette:boolean,vignetteStrength:number,grade:boolean,contrast:number,saturation:number,temperature:number,shadows:number,ibl?:string,envIntensity?:number}
 export type Prefab = {id:string,name:string,actors:Actor[]}
 export type CameraBookmark = {position:number[],target:number[]}
 export type Level = {id:string,name:string,settings:Settings,actors:Actor[],terrain?:Terrain,variables?:GameVar[],hud?:HudWidget[]}
@@ -61,6 +62,8 @@ export function normalizeSettings(input?:Partial<Settings>):Settings {
     vignette:flag('vignette'), vignetteStrength:num(source.vignetteStrength,0,1,base.vignetteStrength), grade:flag('grade'),
     contrast:num(source.contrast,.4,2,base.contrast), saturation:num(source.saturation,0,2,base.saturation), temperature:num(source.temperature,-1,1,base.temperature),
     shadows:Math.round(num(source.shadows,0,3,base.shadows)),
+    ibl:typeof source.ibl==='string'&&source.ibl?source.ibl:base.ibl,
+    envIntensity:num(source.envIntensity,0,2.5,base.envIntensity??.72),
   }
 }
 const gradeShader={
@@ -578,6 +581,8 @@ export class World {
   private envKey=''
   private envAt=0
   private envDirty=true
+  private envHdrKey=''
+  private envHdrLoading=false
   readonly staticBatcher=new StaticBatcher()
   perf:PerfStats={frustumCulled:0,lodSwapped:0,instances:0}
   private viewSize=new THREE.Vector2()
@@ -677,7 +682,7 @@ export class World {
     ;(this.stars.material as THREE.PointsMaterial).opacity=1-smooth(-.05,.12,elevation)
     this.renderer.toneMappingExposure=settings.exposure*(.62+.28*day)
     this.look?.sync(direction,this.sun.color)
-    this.scene.environmentIntensity=.72
+    this.scene.environmentIntensity=settings.envIntensity??.72
     glow.emissiveIntensity=1.6+6*(1-day)
     this.tunePost()
     this.applySunShadow()
@@ -780,6 +785,7 @@ export class World {
         if(!this.benchGround)this.benchGround=new THREE.MeshStandardMaterial({color:'#5a7354',flatShading:true,roughness:1})
         this.terrain.mesh.material=this.benchGround
       }else this.terrain.mesh.material=this.look.terrain
+      this.look.setPlayLean(playing)
     }
     if(bench){
       this.renderer.setPixelRatio(.32)
@@ -1131,8 +1137,9 @@ export class World {
   }
   private tunePost(){
     const settings=this.settings, expensive=this.quality>0, span=Math.max(1,this.camera.far-this.camera.near)
-    this.ssao.kernelRadius=this.quality===2?1.35:1.05;this.ssao.minDistance=.12/span;this.ssao.maxDistance=2.6/span
-    this.ssao.enabled=expensive&&settings.ssao&&this.quality===2
+    this.ssao.kernelRadius=this.quality===2?(this.playMode?1.1:1.35):1.05;this.ssao.minDistance=.12/span;this.ssao.maxDistance=2.6/span
+    ;(this.ssao as SSAOPass&{kernelSize:number}).kernelSize=this.playMode&&this.quality===2?12:16
+    this.ssao.enabled=expensive&&settings.ssao&&this.quality===2&&!(this.playMode&&settings.ibl)
     this.dof.enabled=expensive&&settings.dof
     const dof=this.dof.materialBokeh.uniforms
     if(!settings.dof)dof.focus.value=settings.dofFocus
@@ -1141,18 +1148,32 @@ export class World {
     this.bloom.enabled=expensive&&settings.bloom>.001&&!(this.playMode&&this.quality===1)
     this.bloom.radius=this.quality===2?.45:.34
     this.outline.enabled=expensive&&!this.playMode
-    this.smaa.enabled=expensive&&(!this.playMode||this.quality===2)
+    this.smaa.enabled=expensive&&(!this.playMode||(this.quality===2&&!settings.ibl))
     const grade=this.grade.uniforms
     grade.contrast.value=settings.contrast;grade.saturation.value=settings.saturation;grade.temperature.value=settings.temperature
     grade.vignette.value=settings.vignetteStrength;grade.gradeOn.value=settings.grade?1:0;grade.vignetteOn.value=settings.vignette?1:0
     this.grade.enabled=this.quality>0&&(settings.grade||settings.vignette)&&!(this.playMode&&this.quality===1)
   }
   private refreshEnvironment(force=false){
+    const ibl=this.settings.ibl
+    const size=this.quality>1?(this.playMode?128:256):128
+    if(ibl){
+      const hdrKey=`${ibl}:${size}`
+      if(!force&&hdrKey===this.envHdrKey&&this.scene.environment){this.envDirty=false;return}
+      if(this.envHdrLoading)return
+      this.envHdrLoading=true
+      loadHdriEnvironment(ibl,this.pmrem).then(next=>{
+        const previous=this.envTarget
+        this.envTarget=next;this.scene.environment=next.texture
+        if(previous&&previous!==next)previous.dispose()
+        this.envHdrKey=hdrKey;this.envKeyPublic=hdrKey;this.envDirty=false;this.envAt=performance.now()
+      }).catch(()=>{/* sky probe fallback below */}).finally(()=>{this.envHdrLoading=false})
+      return
+    }
     const source=this.sky.material.uniforms, target=this.probe.material.uniforms
     target.turbidity.value=source.turbidity.value;target.rayleigh.value=source.rayleigh.value
     target.mieCoefficient.value=source.mieCoefficient.value;target.mieDirectionalG.value=source.mieDirectionalG.value
     target.sunPosition.value.copy(source.sunPosition.value)
-    const size=this.quality>1?256:128
     const cycling=this.settings.cycle
     const sun=source.sunPosition.value
     const bucket=cycling?0:Math.round(this.settings.time*2)/2
@@ -1169,7 +1190,7 @@ export class World {
       const previous=this.envTarget
       this.envTarget=next;this.scene.environment=next.texture
       if(previous&&previous!==next)previous.dispose()
-      this.envKey=key;this.envKeyPublic=key;this.envDirty=false;this.envAt=now
+      this.envKey=key;this.envKeyPublic=key;this.envHdrKey='';this.envDirty=false;this.envAt=now
     }catch{/* keep the last sky probe */}
   }
   envKeyPublic=''
@@ -1189,7 +1210,8 @@ export class World {
   dofFocusPublic=28
   setQuality(level:number){
     this.quality=THREE.MathUtils.clamp(Math.round(level),0,2)
-    const ratio=[.55,this.playMode?.85:1,Math.min(devicePixelRatio,1.75)][this.quality]
+    const epicCap=this.playMode&&this.settings.ibl?1.5:1.75
+    const ratio=[.55,this.playMode?.85:1,Math.min(devicePixelRatio,epicCap)][this.quality]
     this.renderer.setPixelRatio(this.benchOrbit?.32:ratio)
     this.renderer.shadowMap.enabled=this.quality>0
     this.renderer.shadowMap.type=this.quality===2?THREE.PCFSoftShadowMap:THREE.PCFShadowMap

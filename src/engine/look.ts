@@ -1,5 +1,8 @@
 import * as THREE from 'three'
 import { UniformsLib, UniformsUtils } from 'three'
+import { loadPbrSet, pbrTerrainBase, prepareValleyPbr } from './pbr'
+
+export { prepareValleyPbr }
 
 type Shader = {vertexShader:string,fragmentShader:string,uniforms:Record<string,{value:unknown}>}
 type Surface = {height(x:number,z:number):number}
@@ -160,43 +163,52 @@ function paintField(size:number,pixel:(x:number,y:number)=>[number,number,number
   return texture
 }
 
-let fields:THREE.CanvasTexture[]|undefined
-function terrainFields(){
-  if(fields)return fields
-  const size=160
-  const grass=paintField(size,(u,v)=>{
-    const patch=fbm(u*3.2,v*3.2)
-    const blade=.5+.5*Math.sin((u*48+v*7+patch)*Math.PI*2)
-    const mix=patch*.65+blade*.35
-    return [58+mix*70,92+mix*58,34+patch*28,215+patch*30]
+let terrainMaps:Promise<THREE.Texture[]>|undefined
+function terrainTextures(){
+  return terrainMaps??=prepareValleyPbr().then(async()=>{
+    const grass=await loadPbrSet(pbrTerrainBase('grass'))
+    const dirt=await loadPbrSet(pbrTerrainBase('dirt'))
+    const rock=await loadPbrSet(pbrTerrainBase('rock'))
+    return [
+      grass.color,grass.normal,grass.roughness,
+      dirt.color,dirt.normal,dirt.roughness,
+      rock.color,rock.normal,rock.roughness,
+    ]
   })
-  const rock=paintField(size,(u,v)=>{
-    const noise=fbm(u*4.4,v*4.4)
-    const ridge=Math.pow(1-Math.abs(noise*2-1),7)
-    const shade=noise*(1-ridge*.72)
-    return [92+shade*70,86+shade*62,74+shade*48,165+noise*50]
-  })
-  const sand=paintField(size,(u,v)=>{
-    const grain=valueNoise(u*28,v*28)
-    const dune=fbm(u*2.2,v*2.2)
-    const shade=dune*.7+grain*.3
-    return [168+shade*50,148+shade*36,96+shade*28,230+grain*20]
-  })
-  fields=[grass,rock,sand]
-  return fields
+}
+
+function flatTex(rgb:number[],linear=false):THREE.Texture{
+  const data=new Uint8Array([rgb[0],rgb[1],rgb[2],255])
+  const texture=new THREE.DataTexture(data,1,1)
+  texture.colorSpace=linear?THREE.NoColorSpace:THREE.SRGBColorSpace
+  texture.needsUpdate=true
+  texture.wrapS=texture.wrapT=THREE.RepeatWrapping
+  return texture
 }
 
 function terrainMaterial(){
-  const [grass,rock,sand]=terrainFields()
-  const grassMap={value:grass}, rockMap={value:rock}, sandMap={value:sand}
+  const grassMap={value:flatTex([92,118,64])}, grassNormal={value:flatTex([128,128,255],true)}, grassRough={value:flatTex([210,210,210],true)}
+  const dirtMap={value:flatTex([118,98,72])}, dirtNormal={value:flatTex([128,128,255],true)}, dirtRough={value:flatTex([200,200,200],true)}
+  const rockMap={value:flatTex([96,88,78])}, rockNormal={value:flatTex([128,128,255],true)}, rockRough={value:flatTex([220,220,220],true)}
+  terrainTextures().then(([gC,gN,gR,dC,dN,dR,rC,rN,rR])=>{
+    grassMap.value=gC; grassNormal.value=gN; grassRough.value=gR
+    dirtMap.value=dC; dirtNormal.value=dN; dirtRough.value=dR
+    rockMap.value=rC; rockNormal.value=rN; rockRough.value=rR
+  }).catch(()=>{/* procedural fallbacks remain blank until retry */})
   const material=new THREE.MeshStandardMaterial({color:'#ffffff',roughness:1,metalness:0})
-  material.envMapIntensity=.8
+  material.envMapIntensity=1.05
   material.shadowSide=THREE.BackSide
   material.onBeforeCompile=shader=>{
     attachFog(shader as Shader)
     shader.uniforms.strataGrass=grassMap
+    shader.uniforms.strataGrassN=grassNormal
+    shader.uniforms.strataGrassR=grassRough
+    shader.uniforms.strataDirt=dirtMap
+    shader.uniforms.strataDirtN=dirtNormal
+    shader.uniforms.strataDirtR=dirtRough
     shader.uniforms.strataRock=rockMap
-    shader.uniforms.strataSand=sandMap
+    shader.uniforms.strataRockN=rockNormal
+    shader.uniforms.strataRockR=rockRough
     shader.vertexShader=`attribute float coastMask;
 varying float vCoast;
 varying vec3 vTerrainWorld;
@@ -206,38 +218,51 @@ vCoast = coastMask;
 vTerrainWorld = ( modelMatrix * vec4( position, 1.0 ) ).xyz;
 vTerrainNormal = normalize( mat3( modelMatrix ) * normal );`)
     shader.fragmentShader=`uniform sampler2D strataGrass;
+uniform sampler2D strataGrassN;
+uniform sampler2D strataGrassR;
+uniform sampler2D strataDirt;
+uniform sampler2D strataDirtN;
+uniform sampler2D strataDirtR;
 uniform sampler2D strataRock;
-uniform sampler2D strataSand;
+uniform sampler2D strataRockN;
+uniform sampler2D strataRockR;
 varying float vCoast;
 varying vec3 vTerrainWorld;
 varying vec3 vTerrainNormal;
 `+shader.fragmentShader
       .replace('#include <color_fragment>',`#include <color_fragment>
-vec2 strataUv = vTerrainWorld.xz * 0.46;
-vec4 strataGrassTex = texture2D( strataGrass, strataUv );
-vec4 strataRockTex = texture2D( strataRock, strataUv * 0.72 );
-vec4 strataSandTex = texture2D( strataSand, strataUv * 1.15 );
+vec2 strataUv = vTerrainWorld.xz * 0.38;
+vec3 strataGrassTex = texture2D( strataGrass, strataUv ).rgb;
+vec3 strataDirtTex = texture2D( strataDirt, strataUv * 0.94 ).rgb;
+vec3 strataRockTex = texture2D( strataRock, strataUv * 0.68 ).rgb;
 float strataSlope = 1.0 - clamp( normalize( vTerrainNormal ).y, 0.0, 1.0 );
-float strataRockW = smoothstep( 0.18, 0.58, strataSlope );
-float strataLow = 1.0 - smoothstep( -0.7, -0.02, vTerrainWorld.y );
-float strataSandW = ( 1.0 - strataRockW ) * max( smoothstep( 0.2, 0.82, vCoast ), strataLow );
-float strataGrassW = clamp( 1.0 - strataRockW - strataSandW, 0.0, 1.0 );
-float strataSum = max( strataGrassW + strataRockW + strataSandW, 0.0001 );
-strataGrassW /= strataSum; strataRockW /= strataSum; strataSandW /= strataSum;
-vec3 strataAlbedo = strataGrassTex.rgb * strataGrassW + strataRockTex.rgb * strataRockW + strataSandTex.rgb * strataSandW;
-float strataMacro = 0.9 + 0.1 * sin( vTerrainWorld.x * 0.17 + vTerrainWorld.z * 0.13 );
-diffuseColor.rgb = strataAlbedo * strataMacro;
-float strataRough = strataGrassTex.a * strataGrassW + strataRockTex.a * strataRockW + strataSandTex.a * strataSandW;
-float strataHeight = dot( strataGrassTex.rgb, vec3( 0.3, 0.5, 0.2 ) ) * strataGrassW
-  + dot( strataRockTex.rgb, vec3( 0.3, 0.45, 0.25 ) ) * strataRockW
-  + dot( strataSandTex.rgb, vec3( 0.4, 0.4, 0.2 ) ) * strataSandW;`)
+float strataRockW = smoothstep( 0.16, 0.52, strataSlope );
+float strataLow = 1.0 - smoothstep( -0.55, 0.02, vTerrainWorld.y );
+float strataDirtW = ( 1.0 - strataRockW ) * max( smoothstep( 0.12, 0.72, vCoast ), strataLow * 0.9 );
+float strataGrassW = clamp( 1.0 - strataRockW - strataDirtW, 0.0, 1.0 );
+float strataSum = max( strataGrassW + strataRockW + strataDirtW, 0.0001 );
+strataGrassW /= strataSum; strataRockW /= strataSum; strataDirtW /= strataSum;
+vec3 strataAlbedo = strataGrassTex * strataGrassW + strataDirtTex * strataDirtW + strataRockTex * strataRockW;
+float strataMacro = 0.94 + 0.06 * sin( vTerrainWorld.x * 0.17 + vTerrainWorld.z * 0.13 );
+float strataCavity = 1.0 - smoothstep( 0.08, 0.82, dot( normalize( vTerrainNormal ), normalize( vec3( 0.35, 1.0, 0.25 ) ) ) );
+diffuseColor.rgb = strataAlbedo * strataMacro * mix( 1.0, 0.78, strataCavity * 0.42 );
+float strataRough = texture2D( strataGrassR, strataUv ).r * strataGrassW
+  + texture2D( strataDirtR, strataUv * 0.94 ).r * strataDirtW
+  + texture2D( strataRockR, strataUv * 0.68 ).r * strataRockW;`)
       .replace('#include <roughnessmap_fragment>',`#include <roughnessmap_fragment>
-roughnessFactor = strataRough;`)
+roughnessFactor = clamp( strataRough, 0.55, 1.0 );`)
       .replace('#include <normal_fragment_begin>',`#include <normal_fragment_begin>
-vec3 strataDx = dFdx( vTerrainWorld );
-vec3 strataDy = dFdy( vTerrainWorld );
-vec3 strataWorldNormal = normalize( normalize( vTerrainNormal ) - strataDx * dFdx( strataHeight ) * 1.8 - strataDy * dFdy( strataHeight ) * 1.8 );
-normal = normalize( mat3( viewMatrix ) * strataWorldNormal );`)
+vec3 gMapN = texture2D( strataGrassN, strataUv ).xyz * 2.0 - 1.0;
+vec3 dMapN = texture2D( strataDirtN, strataUv * 0.94 ).xyz * 2.0 - 1.0;
+vec3 rMapN = texture2D( strataRockN, strataUv * 0.68 ).xyz * 2.0 - 1.0;
+vec3 strataMapN = normalize( gMapN * strataGrassW + dMapN * strataDirtW + rMapN * strataRockW );
+vec3 strataGeom = normalize( vTerrainNormal );
+vec3 strataBlend = normalize( vec3(
+  strataGeom.x + strataMapN.x * 0.42,
+  strataGeom.y * ( 0.82 + strataMapN.y * 0.28 ),
+  strataGeom.z + strataMapN.z * 0.42
+) );
+normal = normalize( mat3( viewMatrix ) * strataBlend );`)
   }
   return material
 }
@@ -444,6 +469,7 @@ export type Look = {
   water:THREE.Mesh
   sync(direction:THREE.Vector3,color:THREE.Color):void
   setQuality(level:number):void
+  setPlayLean(lean:boolean):void
   resize(width:number,height:number):void
 }
 
@@ -534,15 +560,23 @@ export function createLook(options:{
   const clipPlane=new THREE.Vector4()
   const clear=new THREE.Color()
   let level=2
+  let playLean=false
   let width=4
   let height=4
   let busy=false
   let renderedAt=-1
 
+  const grassForLevel=()=>{
+    const tier=playLean&&level===2?1:level
+    return grassCounts[tier]??grassCounts[2]
+  }
+
+  let waterFrame=0
   const sampleWater=()=>{
     if(busy||level===0||scene.overrideMaterial)return
+    if(playLean&&((waterFrame++)&1))return
     if(renderedAt===clock.value)return
-    const reflectPass=level>1
+    const reflectPass=level>1&&!playLean
     busy=true
     const hidden:THREE.Object3D[]=[]
     const previousTarget=renderer.getRenderTarget()
@@ -628,8 +662,8 @@ export function createLook(options:{
     width=Math.max(2,Math.floor(nextWidth))
     height=Math.max(2,Math.floor(nextHeight))
     if(level===0)return
-    const reflect=level>1?512:0
-    const scale=level>1?.45:.32
+    const reflect=level>1&&!playLean?512:0
+    const scale=level>1&&!playLean?.45:.32
     const refractW=Math.max(2,Math.floor(width*scale))
     const refractH=Math.max(2,Math.floor(height*scale))
     if(reflect>0&&reflection.width!==reflect)reflection.setSize(reflect,reflect)
@@ -639,12 +673,13 @@ export function createLook(options:{
   return {
     terrain,grass,water,
     sync(direction,color){sunDirection.copy(direction);sunColor.copy(color)},
+    setPlayLean(lean){playLean=lean;grass.count=grassForLevel();grass.computeBoundingSphere();resize(width,height)},
     setQuality(next){
       level=THREE.MathUtils.clamp(Math.round(next),0,2)
       planesUniform.value=level>0?1:0
       water.visible=level>0
       grass.visible=level>0
-      grass.count=grassCounts[level]??grassCounts[2]
+      grass.count=grassForLevel()
       grass.computeBoundingSphere()
       const segments=waterSegments[level]??waterSegments[2]
       if(segments!==waterSegmentsLevel){

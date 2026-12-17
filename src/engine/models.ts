@@ -16,6 +16,7 @@ export function packagedModelsReady(urls: string[]) {
   return urls.length > 0 && urls.every(url => models.has(url))
 }
 import { installActorLod } from './perf'
+import { applyValleyStone, usesValleyStone } from './pbr'
 
 const maxBytes = 8 * 1024 * 1024
 const tooLarge = 'GLB exceeds 8 MiB'
@@ -59,6 +60,7 @@ function finishModel(scene: THREE.Group, animations: THREE.AnimationClip[], asse
       if (object instanceof THREE.SkinnedMesh) object.frustumCulled = false
     }
   })
+  if (usesValleyStone(asset)) applyValleyStone(scene)
   const clips = new Map<string, THREE.AnimationClip>()
   animations.forEach((clip, index) => {
     const label = clip.name.trim() || `Animation ${index + 1}`
