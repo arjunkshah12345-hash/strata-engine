@@ -443,14 +443,14 @@ void main() {
     reflected = mix( mirror, deep, 0.16 );
     refracted = mix( deep, through, shore * 0.62 );
     float dist = length( vWorld.xz );
-    float radial = smoothstep( 10.7, 11.25, dist ) * ( 1.0 - smoothstep( 12.35, 13.4, dist ) );
+    float radial = smoothstep( 11.0, 11.45, dist ) * ( 1.0 - smoothstep( 12.6, 13.8, dist ) ) * 0.42;
     float lap = 0.62 + 0.38 * sin( dist * 7.5 + time * 2.3 );
-    float foam = clamp( max( shore * 0.85, radial ) * lap, 0.0, 1.0 );
-    refracted = mix( refracted, foamColor, foam );
-    reflected = mix( reflected, foamColor, foam * 0.45 );
+    float foam = clamp( max( shore * 0.82, radial ) * lap, 0.0, 1.0 );
+    refracted = mix( refracted, foamColor, foam * 0.88 );
+    reflected = mix( reflected, foamColor, foam * 0.38 );
   } else {
     float dist = length( vWorld.xz );
-    float radial = smoothstep( 10.7, 11.25, dist ) * ( 1.0 - smoothstep( 12.35, 13.4, dist ) );
+    float radial = smoothstep( 11.0, 11.45, dist ) * ( 1.0 - smoothstep( 12.6, 13.8, dist ) ) * 0.35;
     float foam = radial * ( 0.62 + 0.38 * sin( dist * 7.5 + time * 2.3 ) );
     refracted = mix( refracted, foamColor, clamp( foam, 0.0, 1.0 ) );
   }

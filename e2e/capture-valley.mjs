@@ -64,9 +64,9 @@ await page.evaluate(() => {
   if (hud) hud.style.visibility = 'hidden'
 })
 const view = page.locator('#view')
-await view.screenshot({ path: join(root, 'docs/shots/after-valley-round21.jpg'), type: 'jpeg', quality: 88 })
+await view.screenshot({ path: join(root, 'docs/shots/after-valley-round23.jpg'), type: 'jpeg', quality: 88 })
 await view.screenshot({ path: join(root, 'public/shots/valley.jpg'), type: 'jpeg', quality: 88 })
 await context.close()
 await browser.close()
 preview.child.kill('SIGTERM')
-console.log('saved docs/shots/after-valley-round21.jpg and public/shots/valley.jpg')
+console.log('saved docs/shots/after-valley-round23.jpg and public/shots/valley.jpg')

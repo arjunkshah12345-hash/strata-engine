@@ -209,7 +209,7 @@ function makeArtMaterial(kind:'foliage'|'bark'|'kenney',source?:THREE.Material){
       map:kenneyColormapTexture(),
       metalness:0,
       roughness:.92,
-      envMapIntensity:.85,
+      envMapIntensity:.92,
     })
     material.name=source?.name??'kenney'
     material.userData.owned=true

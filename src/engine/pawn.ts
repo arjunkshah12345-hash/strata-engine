@@ -29,6 +29,18 @@ function stripLegacyPawnMeshes(root: THREE.Object3D) {
   })
 }
 
+function stylizePawnMaterials(root: THREE.Object3D) {
+  root.traverse(object => {
+    if (!(object instanceof THREE.Mesh)) return
+    for (const material of [object.material].flat()) {
+      if (!(material instanceof THREE.MeshStandardMaterial)) continue
+      material.metalness = Math.min(material.metalness, .12)
+      material.roughness = Math.max(material.roughness, .82)
+      material.envMapIntensity = Math.min(Math.max(material.envMapIntensity, .72), .95)
+    }
+  })
+}
+
 function pickClip(clips: Map<string, THREE.AnimationClip>, key: keyof typeof clipMatchers) {
   for (const [name, clip] of clips) {
     if (clipMatchers[key].test(name)) return clip
@@ -63,6 +75,7 @@ export function makeCharacter(_color: string) {
   root.userData.pawnActions = { idle, walk, run, jump }
   root.userData.pawnState = 'idle'
   stripLegacyPawnMeshes(root)
+  stylizePawnMaterials(root)
   const bounds = new THREE.Box3().setFromObject(root)
   root.position.y -= bounds.min.y
   return root

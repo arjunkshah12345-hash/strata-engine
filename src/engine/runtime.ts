@@ -230,7 +230,7 @@ export function arena():Scene {
     {...actor('Sphere',2.8,.2,2.45),color:'#ff7a45',behaviors:['Target','Bob']},
     {...actor('Crate',1.2,-3.2,.55),scale:[.55,.55,.55],color:'#ffd166',behaviors:['Target']},
   ]
-  return {version:2,name:'FPS Arena',settings:{...defaultSettings(),time:18.6,fog:.012,bloom:.72,exposure:.98},actors:numbered(actors)}
+  return {version:2,name:'FPS Arena',settings:{...defaultSettings(),time:18.6,fog:.014,bloom:.72,exposure:1.05,grade:true,vignette:true,vignetteStrength:.22,contrast:1.06,saturation:1.08,temperature:.12},actors:numbered(actors)}
 }
 
 export function platformer():Scene {
@@ -253,7 +253,7 @@ export function platformer():Scene {
     actors.push({...actor('Coin',Math.cos(angle)*1.6,-18+Math.sin(angle)*2.4,5),behaviors:['Collectible','Spin','Bob']})
   }
   actors.push(actor('Lamp',-2.2,6.2),{...actor('Column',5.2,4.5),asset:'/assets/ruins/gravestone.glb',scale:[.5,.5,.5]},{...actor('Tower',-7.2,6.5),asset:'/assets/ruins/crypt.glb',scale:[.25,.25,.25]})
-  return {version:2,name:'Third Person Platformer',settings:{...defaultSettings(),time:17.2,bloom:.75},actors:numbered(actors)}
+  return {version:2,name:'Third Person Platformer',settings:{...defaultSettings(),time:17.2,bloom:.75,grade:true,vignette:true,vignetteStrength:.18,saturation:1.06,temperature:.15},actors:numbered(actors)}
 }
 
 export function playground():Scene {
@@ -311,7 +311,7 @@ const paints=new Map<string,THREE.MeshStandardMaterial>()
 export const glow=new THREE.MeshStandardMaterial({color:'#ffcf69',emissive:'#ff9911',emissiveIntensity:1.2,flatShading:true})
 function paint(color:string,flat=true,emissive=0){
   const key=color+flat+emissive
-  if(!paints.has(key))paints.set(key,new THREE.MeshStandardMaterial({color,flatShading:flat,emissive:emissive?color:'#000',emissiveIntensity:emissive,metalness:emissive?.3:0,roughness:emissive?.35:1}))
+  if(!paints.has(key))paints.set(key,new THREE.MeshStandardMaterial({color,flatShading:flat,emissive:emissive?color:'#000',emissiveIntensity:emissive,metalness:emissive?.22:0,roughness:emissive?.4:.94,envMapIntensity:.62}))
   return paints.get(key)!
 }
 function mesh(parent:THREE.Object3D,shape:THREE.BufferGeometry,color:string|THREE.Material,x:number,y:number,z:number,width:number,height:number,depth:number,emissive=0){
@@ -676,7 +676,7 @@ export class World {
     this.sun.position.copy(direction).multiplyScalar(60)
     const day=smooth(-.12,.28,elevation), sunset=day*(1-smooth(.06,.5,elevation)), lit=smooth(-.03,.12,elevation)
     this.sun.intensity=2.7*lit;this.sun.color.copy(mix('#ffe7c4','#ff8f4f',sunset))
-    this.hemi.intensity=.34+1.2*day;this.hemi.color.copy(mix('#5b6fa6','#fffaff',day));this.hemi.groundColor.copy(mix('#1b2133','#a8b1b7',day))
+    this.hemi.intensity=.5+1.05*day;this.hemi.color.copy(mix('#5b6fa6','#fffaff',day));this.hemi.groundColor.copy(mix('#243042','#b8c0c8',day))
     const fog=this.scene.fog as THREE.FogExp2
     fog.color.copy(mix('#1a2238','#9aaed0',day).lerp(new THREE.Color('#e6a36e'),Math.min(1,sunset*.85+.22)));fog.density=settings.fog*(.92+.18*sunset)
     ;(this.stars.material as THREE.PointsMaterial).opacity=1-smooth(-.05,.12,elevation)
@@ -1150,7 +1150,7 @@ export class World {
     const grade=this.grade.uniforms
     grade.contrast.value=settings.contrast;grade.saturation.value=settings.saturation;grade.temperature.value=settings.temperature
     grade.vignette.value=settings.vignetteStrength;grade.gradeOn.value=settings.grade?1:0;grade.vignetteOn.value=settings.vignette?1:0
-    this.grade.enabled=this.quality>0&&(settings.grade||settings.vignette)&&!(this.playMode&&this.quality===1)
+    this.grade.enabled=(settings.grade||settings.vignette)&&!(this.playMode&&this.quality===1)
     if(this.benchOrbit){
       this.outline.enabled=false
       this.smaa.enabled=false
@@ -1228,7 +1228,7 @@ export class World {
     this.applyActorShadows()
     this.look?.setQuality(this.quality)
     if(this.look){
-      if(this.benchOrbit||(this.playMode&&this.quality===0)){
+      if(this.benchOrbit){
         if(!this.benchGround)this.benchGround=new THREE.MeshStandardMaterial({color:'#5a7354',flatShading:true,roughness:1})
         this.terrain.mesh.material=this.benchGround
       }else this.terrain.mesh.material=this.look.terrain
