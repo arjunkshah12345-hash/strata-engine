@@ -1,4 +1,5 @@
 import * as THREE from 'three'
+import { strataSunColorUniform, strataSunDirectionUniform } from './sun-sync'
 
 export type PbrMaps = {color:THREE.Texture,normal:THREE.Texture,roughness:THREE.Texture}
 
@@ -105,7 +106,8 @@ vec3 strataTriSample( sampler2D tex, vec3 world, vec3 normal, float texScale ) {
   vec3 tn = normalize( tx + ty + tz );
   normal = normalize( mat3( viewMatrix ) * ( normalize( vStrataTriNormal ) + tn * 0.35 ) );
 #endif`)
-      .replace('#include <roughnessmap_fragment>',`#ifdef USE_ROUGHNESSMAP
+      .replace('#include <roughnessmap_fragment>',`float roughnessFactor = roughness;
+#ifdef USE_ROUGHNESSMAP
   float rx = texture2D( roughnessMap, vStrataTriWorld.zy * strataTriScale ).r;
   float ry = texture2D( roughnessMap, vStrataTriWorld.xz * strataTriScale ).r;
   float rz = texture2D( roughnessMap, vStrataTriWorld.xy * strataTriScale ).r;
@@ -125,15 +127,18 @@ export function valleyTriplanarStoneMaterial(){
 
 const backdropMaterials:THREE.MeshStandardMaterial[]=[]
 
-function installBackdropAerial(material:THREE.MeshStandardMaterial,scale:number,tint:string){
-  material.color.set(tint)
+function installBackdropAerial(material:THREE.MeshStandardMaterial,scale:number,warmLit:string,coolLit:string){
+  material.color.set('#ffffff')
   material.metalness=0
   material.roughness=1
-  material.envMapIntensity=.72
+  material.envMapIntensity=.78
+  material.fog=true
   installTriplanar(material,scale)
   const tri=material.onBeforeCompile?.bind(material)
   material.onBeforeCompile=(shader,renderer)=>{
     tri?.(shader,renderer)
+    shader.uniforms.strataSunDirection=strataSunDirectionUniform
+    shader.uniforms.strataSunColor=strataSunColorUniform
     shader.fragmentShader=shader.fragmentShader.replace(
       '#include <output_fragment>',
       `#ifdef OPAQUE
@@ -142,28 +147,36 @@ diffuseColor.a = 1.0;
 #ifdef USE_TRANSMISSION
 diffuseColor.a *= material.transmissionAlpha;
 #endif
+vec3 strataWarm = ${warmLit};
+vec3 strataCool = ${coolLit};
+float strataMacro = sin( vStrataTriWorld.x * 0.07 + vStrataTriWorld.z * 0.09 ) * 0.5 + 0.5;
+vec3 strataTint = mix( strataWarm, strataCool, strataMacro );
 float strataAerialRange = length( vStrataTriWorld - cameraPosition );
-float strataAerial = smoothstep( 58.0, 128.0, strataAerialRange );
-vec3 strataLit = outgoingLight;
+float strataAerial = smoothstep( 36.0, 104.0, strataAerialRange );
+vec3 strataLit = outgoingLight * mix( vec3( 1.0 ), strataTint, 0.38 );
 vec3 strataGray = vec3( dot( strataLit, vec3( 0.299, 0.587, 0.114 ) ) );
-strataLit = mix( strataLit, strataGray, strataAerial * 0.42 );
+strataLit = mix( strataLit, strataGray, strataAerial * 0.48 );
 #ifdef USE_FOG
-strataLit = mix( strataLit, fogColor, strataAerial * 0.62 );
-float strataRim = pow( max( dot( normalize( vStrataTriNormal ), normalize( strataSunDirection ) ), 0.0 ), 3.5 );
-strataLit += strataSunColor * strataRim * ( 1.0 - strataAerial * 0.65 ) * 0.18;
+strataLit = mix( strataLit, fogColor, strataAerial * 0.78 );
 #endif
+float strataRim = pow( max( dot( normalize( vStrataTriNormal ), normalize( strataSunDirection ) ), 0.0 ), 3.2 );
+strataLit += strataSunColor * strataRim * ( 1.0 - strataAerial * 0.72 ) * 0.24;
 gl_FragColor = vec4( strataLit, diffuseColor.a );`,
     )
   }
-  material.customProgramCacheKey=()=>`strata-backdrop-${tint}-${scale}`
+  material.customProgramCacheKey=()=>`strata-backdrop-v4-${warmLit}-${coolLit}-${scale}`
 }
 
 /** Distant sky-ring mountains: triplanar rock read, desaturated aerial fade (not flat tint blobs). */
 export function valleyBackdropMountainMaterial(variant:0|1=0){
   const cached=backdropMaterials[variant]
-  if(cached)return cached
+  if(cached&&cached.userData.strataBackdrop==='v4')return cached
   const base=valleyStoneMaterial().clone()
-  installBackdropAerial(base,.052,variant===0?'#b5a48e':'#9aa8b5')
+  const tints=variant===0
+    ? ['vec3(0.84, 0.76, 0.68)', 'vec3(0.72, 0.76, 0.82)'] as const
+    : ['vec3(0.76, 0.78, 0.84)', 'vec3(0.66, 0.72, 0.80)'] as const
+  installBackdropAerial(base,.066,tints[0],tints[1])
+  base.userData.strataBackdrop='v4'
   backdropMaterials[variant]=base
   return base
 }

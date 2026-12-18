@@ -63,13 +63,27 @@ await page.keyboard.press('Digit1')
 await page.waitForTimeout(600)
 await page.locator('#simulate').click()
 await page.waitForFunction(() => (document.querySelector('#status')?.textContent ?? '').startsWith('Simulating'), null, { timeout: 45000 })
-await page.waitForTimeout(1200)
+await page.waitForFunction(() => {
+  const raw = document.querySelector('#view')?.dataset.gltfReady ?? ''
+  const total = Number(document.querySelector('#view')?.dataset.gltfAssets ?? '0')
+  const [ready, need] = raw.split('/').map(Number)
+  return total >= 8 && need >= 8 && ready === need
+}, null, { timeout: 60000 })
+await page.waitForTimeout(4200)
 await page.evaluate(() => {
-  window.__strataE2e?.poseSpectatorPawn?.(0.35, 0.12, -0.15, 2.38)
+  window.__strataE2e?.poseSpectatorPawn?.(0.12, 0.92, -0.15, 2.32)
 })
-await page.waitForTimeout(3800)
+await page.waitForTimeout(3200)
+await page.waitForFunction(() => {
+  const fps = Number(document.querySelector('#view')?.dataset.perfFps ?? '0')
+  return fps >= 45
+}, null, { timeout: 25000 })
+const epicFps = await page.evaluate(() => Number(document.querySelector('#view')?.dataset.perfFps ?? '0'))
+if (epicFps < 45) throw new Error(`valley Epic FPS ${epicFps} (want ≥45)`)
 await page.evaluate(() => {
   document.querySelector('#hint')?.setAttribute('hidden', '')
+  document.querySelector('#fps')?.setAttribute('hidden', '')
+  document.querySelector('#stats')?.setAttribute('hidden', '')
   const hud = document.querySelector('#gameHud')
   if (hud) hud.style.visibility = 'hidden'
   document.querySelector('#hud')?.setAttribute('hidden', '')
@@ -80,4 +94,4 @@ await view.screenshot({ path: hero, type: 'jpeg', quality: 88 })
 await context.close()
 await browser.close()
 preview.child.kill('SIGTERM')
-console.log('saved', before, after, hero)
+console.log('saved', before, after, hero, `epicFps=${epicFps}`)

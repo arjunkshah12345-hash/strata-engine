@@ -92,7 +92,10 @@ export function buildValleyScene():Scene {
   start.name='Player Start'
   const actors:Actor[]=[start]
 
-  actors.push({...actor('Column',4.8,7.8,ground(4.8,7.8)),color:'#cfc6b4',scale:[.9,1.05,.9],blueprint:shrineGraph()})
+  actors.push({
+    ...actor('Column',4.8,7.8,ground(4.8,7.8)),color:'#e8dfd0',scale:[.9,1.05,.9],
+    map:'/assets/pbr/stone/color.jpg',roughness:.9,blueprint:shrineGraph(),
+  })
   actors.push({...actor('Column',5.6,7.2,ground(5.6,7.2)),asset:'/assets/ruins/pillar_obelisk.glb',scale:[.62,.62,.62],color:'#b8a998'})
 
   const bridgeZ=-.15
@@ -138,8 +141,8 @@ export function buildValleyScene():Scene {
   actors.push({...actor('Waypoint',1.4,bridgeZ,deckY),id:'wp-a',name:'Waypoint A'})
   actors.push({...actor('Waypoint',-6.2,-3.8,ground(-6.2,-3.8)),id:'wp-b',name:'Waypoint B'})
   actors.push({
-    ...actor('Enemy',-.2,2.4,ground(-.2,2.4)),id:'guard',name:'Bridge Guard',color:'#ff6688',
-    sight:10,speed:2.7,catchRadius:1.25,patrol:['wp-a','wp-b'],blueprint:caughtGraph(),
+    ...actor('Enemy',-6.4,-5.1,ground(-6.4,-5.1)),id:'guard',name:'Bridge Guard',color:'#ff6688',
+    sight:10,speed:2.7,catchRadius:1.25,patrol:['wp-b','wp-a'],blueprint:caughtGraph(),
   })
 
   const emitter=(x:number,z:number,color:string,rate:number,life:number,vel:[number,number,number],size:number)=>{
@@ -167,9 +170,13 @@ export function buildValleyScene():Scene {
     const y=ground(x,z)
     actors.push({...actor('Pine',x,z,y),asset:'/assets/foliage/bush_detailed.glb',scale:[s,s,s]})
   }
-  for(const [x,z,s] of [[-4.5,6.2,.68],[-6,-3.6,.62],[4.4,-5.8,.58]] as const){
+  for(const [x,z,s] of [[-4.5,6.2,.68],[-6,-3.6,.62],[4.4,-5.8,.58],[10.25,11.55,.92],[9.15,10.55,.78]] as const){
     const y=ground(x,z)
     actors.push({...actor('Pine',x,z,y),asset:'/assets/foliage/flowers.glb',scale:[s,s,s]})
+  }
+  for(const [x,z,s] of [[9.55,11.05,1.62],[11.05,10.75,1.38],[8.85,9.85,1.22]] as const){
+    const y=ground(x,z)
+    actors.push({...actor('Pine',x,z,y),asset:'/assets/foliage/bush_detailed.glb',scale:[s,s,s]})
   }
 
   for(const [x,z,s,asset] of [[-9.6,2.8,1.28,'/assets/cliffs/cliff_large.glb'],[9,-5.8,1.18,'/assets/cliffs/cliff_large.glb'],[-8.2,7.8,1.08,'/assets/cliffs/cliff_large.glb'],[2.8,-9.2,1,'/assets/rocks/rock_large.glb'],[-1.8,8.9,.92,'/assets/rocks/quaternius_rock.glb'],[8.2,7.6,.94,'/assets/rocks/quaternius_rock.glb'],[-9.2,-6.6,1.05,'/assets/rocks/rock_large.glb']] as const){
@@ -193,13 +200,13 @@ export function buildValleyScene():Scene {
   return {
     version:2,name:'Strata Valley',
     settings:{
-      ...defaultSettings(),time:17.68,cycle:false,fog:.0118,bloom:.38,exposure:1.05,ssao:true,
-      grade:true,vignette:true,vignetteStrength:.28,contrast:1.06,saturation:1.08,temperature:.28,shadows:2,
-      ibl:'/assets/pbr/hdri/valley_sky_1k.hdr',envIntensity:.86,
+      ...defaultSettings(),time:17.42,cycle:false,fog:.0134,bloom:.34,exposure:1.1,ssao:true,
+      grade:true,vignette:true,vignetteStrength:.32,contrast:1.08,saturation:1.1,temperature:.36,shadows:2,
+      ibl:'/assets/pbr/hdri/valley_sky_1k.hdr',envIntensity:.9,
     },
     actors:numbered(actors),variables,hud,terrain,
     bookmarks:[
-      {position:[12.1,5.05,11.05],target:[.42,1.18,bridgeZ]},
+      {position:[11.35,4.05,11.65],target:[-.05,1.55,bridgeZ]},
       {position:[10.65,4.55,9.85],target:[.55,.92,bridgeZ]},
       {position:[-8.6,4.5,5.8],target:[-7.2,1.8,-4.6]},
       null,null,null,null,null,

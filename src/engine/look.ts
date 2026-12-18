@@ -1,21 +1,17 @@
 import * as THREE from 'three'
 import { UniformsLib, UniformsUtils } from 'three'
 import { loadPbrSet, pbrTerrainBase, prepareValleyPbr } from './pbr'
+import { strataSunColor, strataSunColorUniform, strataSunDirection, strataSunDirectionUniform } from './sun-sync'
 
 export { prepareValleyPbr }
 
 type Shader = {vertexShader:string,fragmentShader:string,uniforms:Record<string,{value:unknown}>}
 type Surface = {height(x:number,z:number):number}
 
-const sunDirection = new THREE.Vector3(0,1,0)
-const sunColor = new THREE.Color('#fff1d6')
-const sunDirectionUniform = {value:sunDirection}
-const sunColorUniform = {value:sunColor}
-
 function attachFog(shader:Shader){
   if(!shader.fragmentShader.includes('fog_pars_fragment')&&!shader.fragmentShader.includes('strataSunDirection'))return
-  shader.uniforms.strataSunDirection=sunDirectionUniform
-  shader.uniforms.strataSunColor=sunColorUniform
+  shader.uniforms.strataSunDirection=strataSunDirectionUniform
+  shader.uniforms.strataSunColor=strataSunColorUniform
 }
 
 function installLook(){
@@ -514,8 +510,8 @@ export function createLook(options:{
       strataPlanes:planesUniform,
       resolution:resolutionUniform,
       waterColor:waterColorUniform,
-      sunDirection:sunDirectionUniform,
-      sunColor:sunColorUniform,
+      sunDirection:strataSunDirectionUniform,
+      sunColor:strataSunColorUniform,
       cameraNear:nearUniform,
       cameraFar:farUniform,
     }]),
@@ -526,8 +522,8 @@ export function createLook(options:{
   material.onBeforeCompile=shader=>{
     attachFog(shader as Shader)
     shader.uniforms.time=clock
-    shader.uniforms.sunDirection=sunDirectionUniform
-    shader.uniforms.sunColor=sunColorUniform
+    shader.uniforms.sunDirection=strataSunDirectionUniform
+    shader.uniforms.sunColor=strataSunColorUniform
     shader.uniforms.strataPlanes=planesUniform
     shader.uniforms.textureMatrix=textureMatrixUniform
     shader.uniforms.reflectionMap=reflectionUniform
@@ -674,7 +670,7 @@ export function createLook(options:{
 
   return {
     terrain,grass,water,
-    sync(direction,color){sunDirection.copy(direction);sunColor.copy(color)},
+    sync(direction,color){strataSunDirection.copy(direction);strataSunColor.copy(color)},
     setPlayLean(lean){playLean=lean;grass.count=grassForLevel();grass.computeBoundingSphere();resize(width,height)},
     setBenchMode(bench){benchMode=bench;if(bench){water.visible=false;grass.visible=false}},
     setQuality(next){
