@@ -1,5 +1,5 @@
 import { spawn } from 'node:child_process'
-import { existsSync } from 'node:fs'
+import { copyFileSync, existsSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import { dirname, join } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
@@ -37,6 +37,11 @@ function startPreview() {
   return { child, ready }
 }
 
+const before = join(root, 'docs/shots/before-valley-round26.jpg')
+const after = join(root, 'docs/shots/after-valley-round26.jpg')
+const hero = join(root, 'public/shots/valley.jpg')
+if (existsSync(hero)) copyFileSync(hero, before)
+
 const preview = startPreview()
 await preview.ready
 const chromium = await loadChromium()
@@ -52,21 +57,27 @@ await page.waitForFunction(() => {
   const text = document.querySelector('#status')?.textContent ?? ''
   return (text === 'Ready' || text.startsWith('Software GPU')) && document.body.inert === false
 }, null, { timeout: 60000 })
-await page.waitForTimeout(2800)
+await page.selectOption('#quality', '2')
+await page.waitForTimeout(2600)
 await page.keyboard.press('Digit1')
-await page.waitForTimeout(800)
+await page.waitForTimeout(600)
 await page.locator('#simulate').click()
 await page.waitForFunction(() => (document.querySelector('#status')?.textContent ?? '').startsWith('Simulating'), null, { timeout: 45000 })
-await page.waitForTimeout(3400)
+await page.waitForTimeout(1200)
+await page.evaluate(() => {
+  window.__strataE2e?.poseSpectatorPawn?.(0.35, 0.12, -0.15, 2.38)
+})
+await page.waitForTimeout(3800)
 await page.evaluate(() => {
   document.querySelector('#hint')?.setAttribute('hidden', '')
   const hud = document.querySelector('#gameHud')
   if (hud) hud.style.visibility = 'hidden'
+  document.querySelector('#hud')?.setAttribute('hidden', '')
 })
 const view = page.locator('#view')
-await view.screenshot({ path: join(root, 'docs/shots/after-valley-round23.jpg'), type: 'jpeg', quality: 88 })
-await view.screenshot({ path: join(root, 'public/shots/valley.jpg'), type: 'jpeg', quality: 88 })
+await view.screenshot({ path: after, type: 'jpeg', quality: 88 })
+await view.screenshot({ path: hero, type: 'jpeg', quality: 88 })
 await context.close()
 await browser.close()
 preview.child.kill('SIGTERM')
-console.log('saved docs/shots/after-valley-round23.jpg and public/shots/valley.jpg')
+console.log('saved', before, after, hero)

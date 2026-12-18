@@ -12,7 +12,7 @@ import { SMAAPass } from 'three/examples/jsm/postprocessing/SMAAPass.js'
 
 import { TerrainSurface, type Terrain } from './terrain'
 import { createLook, type Look } from './look'
-import { loadHdriEnvironment } from './pbr'
+import { loadHdriEnvironment, valleyBackdropMountainMaterial } from './pbr'
 import { defaultBody, type BodySettings } from './body'
 import type { Simulation, WorkerSimulation } from './physics'
 import { instantiateModel, tickModel } from './models'
@@ -662,25 +662,31 @@ export class World {
     this.vegetation.push(this.look.grass)
     let seed=81
     const random=()=>(seed=seed*16807%2147483647)/2147483647
-    const batches=new Map<string,{shape:THREE.BufferGeometry,color:string,shadow:boolean,matrices:THREE.Matrix4[]}>()
-    const place=(shape:THREE.BufferGeometry,color:string,x:number,y:number,z:number,width:number,height:number,depth:number,turn=0,shadow=true)=>{
-      const key=shape.uuid+color+shadow
-      if(!batches.has(key))batches.set(key,{shape,color,shadow,matrices:[]})
+    type BatchSurface=string|THREE.MeshStandardMaterial
+    const batches=new Map<string,{shape:THREE.BufferGeometry,surface:BatchSurface,shadow:boolean,matrices:THREE.Matrix4[]}>()
+    const batchKey=(shape:THREE.BufferGeometry,surface:BatchSurface,shadow:boolean)=>
+      shape.uuid+(typeof surface==='string'?surface:`m${surface.uuid}`)+shadow
+    const place=(shape:THREE.BufferGeometry,surface:BatchSurface,x:number,y:number,z:number,width:number,height:number,depth:number,turn=0,shadow=true)=>{
+      const key=batchKey(shape,surface,shadow)
+      if(!batches.has(key))batches.set(key,{shape,surface,shadow,matrices:[]})
       batches.get(key)!.matrices.push(new THREE.Matrix4().compose(new THREE.Vector3(x,y,z),new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0,1,0),turn),new THREE.Vector3(width,height,depth)))
     }
+    const backdropNear=valleyBackdropMountainMaterial(0), backdropFar=valleyBackdropMountainMaterial(1)
     for(let index=0;index<70;index++){
       const angle=index*2.4, distance=85+random()*90, height=8+random()*26
-      place(rock,index%3?'#50728a':'#5d7f93',Math.cos(angle)*distance,-6,Math.sin(angle)*distance,18,height,16,angle,false)
+      place(rock,index%3?backdropFar:backdropNear,Math.cos(angle)*distance,-6,Math.sin(angle)*distance,18,height,16,angle,false)
       place(rock,index%2?'#656972':'#898783',Math.cos(angle)*10,-1.5,Math.sin(angle)*10,1+random(),1.65+random()*.6,1.45,angle)
     }
     for(let index=0;index<23;index++)place(rock,'#d3b679',Math.sin(index*.25),.008,2+index*.37,1,.025,.69,0,false)
-    for(const {shape,color,shadow,matrices} of batches.values()){
-      const instanced=new THREE.InstancedMesh(shape,paint(color),matrices.length)
+    for(const {shape,surface,shadow,matrices} of batches.values()){
+      const material=typeof surface==='string'?paint(surface,shape!==ball&&shape!==disc,0):surface
+      const instanced=new THREE.InstancedMesh(shape,material,matrices.length)
       matrices.forEach((matrix,index)=>instanced.setMatrixAt(index,matrix))
       instanced.castShadow=shadow;instanced.receiveShadow=true
-      if(!shadow&&shape===rock&&color!=='#d3b679')instanced.layers.set(2)
+      const shoreline=typeof surface==='string'&&surface==='#d3b679'
+      if(!shadow&&shape===rock&&!shoreline)instanced.layers.set(2)
       scene.add(instanced)
-      if(color==='#d3b679')this.vegetation.push(instanced)
+      if(shoreline)this.vegetation.push(instanced)
     }
     this.apply(this.settings)
     if(host.clientWidth&&host.clientHeight)this.fitFrame()

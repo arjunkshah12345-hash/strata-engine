@@ -101,7 +101,7 @@ export function buildValleyScene():Scene {
     const x=-3+step*1
     actors.push({
       ...actor('Platform',x,bridgeZ,deckY),scale:[1.05,.34,2.75],
-      color:'#dcc8a8',map:'/assets/pbr/stone/color.jpg',roughness:.88,
+      color:'#e8d4b0',map:'/assets/pbr/terrain/dirt/color.jpg',roughness:.92,
     })
   }
   for(const side of [-3.05,3.15] as const){
@@ -163,7 +163,7 @@ export function buildValleyScene():Scene {
   for(const [x,z,s] of birchSpots)tree(actors,x,z,'/assets/trees/birch.glb',s,ground)
   const oakSpots=[[6.8,5.8,1.05],[7.6,1.8,1],[5.9,-4.9,.92],[7.2,-7.8,1.1],[5.1,3.6,.98],[7.8,-1.5,1.02]] as const
   for(const [x,z,s] of oakSpots)tree(actors,x,z,'/assets/trees/oak.glb',s,ground)
-  for(const [x,z,s] of [[-3.6,2.9,.76],[-5.2,.6,.72],[-6.4,4.5,.82],[5.4,-2.5,.7],[3.6,-7.9,.66],[-2.5,-5.8,.76]] as const){
+  for(const [x,z,s] of [[-3.6,2.9,.76],[-5.2,.6,.72],[-6.4,4.5,.82],[5.4,-2.5,.7],[3.6,-7.9,.66],[-2.5,-5.8,.76],[9.2,5.4,.88],[10.4,4.35,.8],[8.6,3.95,.72],[9.8,8.1,.64]] as const){
     const y=ground(x,z)
     actors.push({...actor('Pine',x,z,y),asset:'/assets/foliage/bush_detailed.glb',scale:[s,s,s]})
   }
@@ -193,14 +193,14 @@ export function buildValleyScene():Scene {
   return {
     version:2,name:'Strata Valley',
     settings:{
-      ...defaultSettings(),time:17.35,cycle:false,fog:.0105,bloom:.46,exposure:1.02,ssao:true,
-      grade:true,vignette:true,vignetteStrength:.26,contrast:1.08,saturation:1.1,temperature:.24,shadows:2,
-      ibl:'/assets/pbr/hdri/valley_sky_1k.hdr',envIntensity:.88,
+      ...defaultSettings(),time:17.68,cycle:false,fog:.0118,bloom:.38,exposure:1.05,ssao:true,
+      grade:true,vignette:true,vignetteStrength:.28,contrast:1.06,saturation:1.08,temperature:.28,shadows:2,
+      ibl:'/assets/pbr/hdri/valley_sky_1k.hdr',envIntensity:.86,
     },
     actors:numbered(actors),variables,hud,terrain,
     bookmarks:[
-      {position:[11.6,5.35,10.4],target:[.15,1.05,bridgeZ]},
-      {position:[10.2,4.8,9.6],target:[-1.2,.7,bridgeZ]},
+      {position:[12.1,5.05,11.05],target:[.42,1.18,bridgeZ]},
+      {position:[10.65,4.55,9.85],target:[.55,.92,bridgeZ]},
       {position:[-8.6,4.5,5.8],target:[-7.2,1.8,-4.6]},
       null,null,null,null,null,
     ],

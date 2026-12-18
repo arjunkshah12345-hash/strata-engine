@@ -53,7 +53,7 @@ export async function prepareValleyPbr(){
   ])
   const stone=valleyStoneMaterial()
   const tri=valleyTriplanarStoneMaterial()
-  const maps=[stone.map,stone.normalMap,stone.roughnessMap,tri.map,tri.normalMap,tri.roughnessMap,kenneyColormapTexture(),foliageAlphaTexture()].filter((tex):tex is THREE.Texture=>!!tex)
+  const maps=[stone.map,stone.normalMap,stone.roughnessMap,tri.map,tri.normalMap,tri.roughnessMap,valleyBackdropMountainMaterial(0).map,valleyBackdropMountainMaterial(1).map,kenneyColormapTexture(),foliageAlphaTexture()].filter((tex):tex is THREE.Texture=>!!tex)
   await Promise.all(maps.map(wait))
 }
 
@@ -121,6 +121,51 @@ export function valleyTriplanarStoneMaterial(){
   installTriplanar(base,.36)
   triplanarStone=base
   return triplanarStone
+}
+
+const backdropMaterials:THREE.MeshStandardMaterial[]=[]
+
+function installBackdropAerial(material:THREE.MeshStandardMaterial,scale:number,tint:string){
+  material.color.set(tint)
+  material.metalness=0
+  material.roughness=1
+  material.envMapIntensity=.72
+  installTriplanar(material,scale)
+  const tri=material.onBeforeCompile?.bind(material)
+  material.onBeforeCompile=(shader,renderer)=>{
+    tri?.(shader,renderer)
+    shader.fragmentShader=shader.fragmentShader.replace(
+      '#include <output_fragment>',
+      `#ifdef OPAQUE
+diffuseColor.a = 1.0;
+#endif
+#ifdef USE_TRANSMISSION
+diffuseColor.a *= material.transmissionAlpha;
+#endif
+float strataAerialRange = length( vStrataTriWorld - cameraPosition );
+float strataAerial = smoothstep( 58.0, 128.0, strataAerialRange );
+vec3 strataLit = outgoingLight;
+vec3 strataGray = vec3( dot( strataLit, vec3( 0.299, 0.587, 0.114 ) ) );
+strataLit = mix( strataLit, strataGray, strataAerial * 0.42 );
+#ifdef USE_FOG
+strataLit = mix( strataLit, fogColor, strataAerial * 0.62 );
+float strataRim = pow( max( dot( normalize( vStrataTriNormal ), normalize( strataSunDirection ) ), 0.0 ), 3.5 );
+strataLit += strataSunColor * strataRim * ( 1.0 - strataAerial * 0.65 ) * 0.18;
+#endif
+gl_FragColor = vec4( strataLit, diffuseColor.a );`,
+    )
+  }
+  material.customProgramCacheKey=()=>`strata-backdrop-${tint}-${scale}`
+}
+
+/** Distant sky-ring mountains: triplanar rock read, desaturated aerial fade (not flat tint blobs). */
+export function valleyBackdropMountainMaterial(variant:0|1=0){
+  const cached=backdropMaterials[variant]
+  if(cached)return cached
+  const base=valleyStoneMaterial().clone()
+  installBackdropAerial(base,.052,variant===0?'#b5a48e':'#9aa8b5')
+  backdropMaterials[variant]=base
+  return base
 }
 
 let woodMaterial:THREE.MeshStandardMaterial|undefined

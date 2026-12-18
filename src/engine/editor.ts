@@ -2100,6 +2100,7 @@ renderer.setAnimationLoop(now=>{
     restartPlay:()=>Promise<boolean>
     advancePlay:(frames:number)=>number
     playTicks:()=>number
+    poseSpectatorPawn:(x:number,y:number,z:number,yaw:number)=>void
   }
 }).__strataE2e={
   playReady:()=>playing&&!booting&&!!world.simulation,
@@ -2111,6 +2112,11 @@ renderer.setAnimationLoop(now=>{
   },
   advancePlay:advancePlayFrames,
   playTicks:()=>Math.floor(elapsed*60),
+  poseSpectatorPawn:(x,y,z,yaw)=>{
+    if(!world.pawn)return
+    world.pawn.position.set(x,y,z)
+    world.pawn.rotation.set(0,yaw,0)
+  },
 }
 ;(window as Window & {__strataTerrainHit?:()=>{x:number,y:number}|null}).__strataTerrainHit=()=>{
   const rect=canvas.getBoundingClientRect(), ray=new THREE.Raycaster()
