@@ -447,7 +447,7 @@ export function model(entry:Actor){
     case 'Sphere': mesh(root,ball,color,0,.5,0,1,1,1);break
     case 'Lamp': {
       mesh(root,cylinder,dark,0,1,0,.07,2,.07);mesh(root,cylinder,dark,0,.06,0,.25,.12,.25);mesh(root,ball,color,0,2,0,.55,.55,.55,1.05).castShadow=false
-      const light=new THREE.PointLight(color,8.5,9,1.75);light.position.y=2;light.layers.enable(2);root.add(light);break
+      const light=new THREE.PointLight(color,entry.intensity??8.5,9,1.75);light.position.y=2;light.layers.enable(2);root.add(light);break
     }
     case 'Spawn': mesh(root,cone,color,0,.65,0,.32,.9,.32).rotation.x=Math.PI;break
     case 'PlayerStart': {
@@ -707,7 +707,8 @@ export class World {
     this.renderer.toneMappingExposure=settings.exposure*(.62+.28*day)
     this.look?.sync(direction,this.sun.color)
     this.scene.environmentIntensity=settings.envIntensity??.72
-    glow.emissiveIntensity=1.6+6*(1-day)
+    const dusk=settings.ibl?1.15+3.8*(1-day):1.6+6*(1-day)
+    glow.emissiveIntensity=dusk
     this.tunePost()
     this.applySunShadow()
     this.applyActorShadows()
@@ -1182,6 +1183,7 @@ export class World {
     this.bloom.strength=settings.bloom*(this.quality===2?1:.72)
     this.bloom.enabled=expensive&&settings.bloom>.001&&!(this.playMode&&this.quality===1)
     this.bloom.radius=this.quality===2?.45:.34
+    this.bloom.threshold=settings.ibl?0.84:0.9
     this.outline.enabled=expensive&&!this.playMode
     this.smaa.enabled=expensive&&(!this.playMode||(this.quality===2&&!settings.ibl))
     const grade=this.grade.uniforms

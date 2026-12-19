@@ -59,8 +59,6 @@ await page.waitForFunction(() => {
 }, null, { timeout: 60000 })
 await page.selectOption('#quality', '2')
 await page.waitForTimeout(2600)
-await page.keyboard.press('Digit1')
-await page.waitForTimeout(600)
 await page.locator('#simulate').click()
 await page.waitForFunction(() => (document.querySelector('#status')?.textContent ?? '').startsWith('Simulating'), null, { timeout: 45000 })
 await page.waitForFunction(() => {
@@ -70,8 +68,10 @@ await page.waitForFunction(() => {
   return total >= 8 && need >= 8 && ready === need
 }, null, { timeout: 60000 })
 await page.waitForTimeout(4200)
+await page.keyboard.press('Digit1')
+await page.waitForTimeout(800)
 await page.evaluate(() => {
-  window.__strataE2e?.poseSpectatorPawn?.(0.12, 0.92, -0.15, 2.32)
+  window.__strataE2e?.poseSpectatorPawn?.(0.1, 1.84, -0.15, 2.78)
 })
 await page.waitForTimeout(3200)
 await page.waitForFunction(() => {

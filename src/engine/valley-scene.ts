@@ -174,7 +174,7 @@ export function buildValleyScene():Scene {
     const y=ground(x,z)
     actors.push({...actor('Pine',x,z,y),asset:'/assets/foliage/flowers.glb',scale:[s,s,s]})
   }
-  for(const [x,z,s] of [[9.55,11.05,1.62],[11.05,10.75,1.38],[8.85,9.85,1.22]] as const){
+  for(const [x,z,s] of [[9.55,11.05,1.62],[11.05,10.75,1.38],[8.85,9.85,1.22],[10.15,9.45,1.32]] as const){
     const y=ground(x,z)
     actors.push({...actor('Pine',x,z,y),asset:'/assets/foliage/bush_detailed.glb',scale:[s,s,s]})
   }
@@ -188,7 +188,11 @@ export function buildValleyScene():Scene {
     actors.push({...actor('Boulder',x,z,y),asset:'/assets/rocks/quaternius_rock.glb',scale:[s,s,s]})
   }
 
-  actors.push(actor('Lamp',5.6,7.9,ground(5.6,7.9)+.02),actor('Lamp',-.5,bridgeZ,deckY+.18),actor('Lamp',-7,-4.8,ground(-7,-4.8)))
+  actors.push(
+    {...actor('Lamp',5.6,7.9,ground(5.6,7.9)+.02),intensity:5.2},
+    {...actor('Lamp',-.5,bridgeZ,deckY+.18),intensity:4.6},
+    {...actor('Lamp',-7,-4.8,ground(-7,-4.8)),intensity:5.4},
+  )
   actors.push({...actor('Sphere',-6.5,-3.9,ground(-6.5,-3.9)+1.15),color:'#53dcaf',behaviors:['Bob'],blueprint:spinGraph()})
 
   const variables:GameVar[]=[{name:'Energy',type:'number',value:100},{name:'Motto',type:'string',value:'Strata Valley'}]
@@ -200,14 +204,14 @@ export function buildValleyScene():Scene {
   return {
     version:2,name:'Strata Valley',
     settings:{
-      ...defaultSettings(),time:17.42,cycle:false,fog:.0134,bloom:.34,exposure:1.1,ssao:true,
-      grade:true,vignette:true,vignetteStrength:.32,contrast:1.08,saturation:1.1,temperature:.36,shadows:2,
-      ibl:'/assets/pbr/hdri/valley_sky_1k.hdr',envIntensity:.9,
+      ...defaultSettings(),time:17.74,cycle:false,fog:.0162,bloom:.38,exposure:1.14,ssao:true,
+      grade:true,vignette:true,vignetteStrength:.26,contrast:1.1,saturation:1.14,temperature:.46,shadows:2,
+      ibl:'/assets/pbr/hdri/valley_sky_1k.hdr',envIntensity:.94,
     },
     actors:numbered(actors),variables,hud,terrain,
     bookmarks:[
-      {position:[11.35,4.05,11.65],target:[-.05,1.55,bridgeZ]},
-      {position:[10.65,4.55,9.85],target:[.55,.92,bridgeZ]},
+      {position:[11.25,4.08,11.72],target:[-.05,1.55,bridgeZ]},
+      {position:[9.85,3.48,10.35],target:[.35,1.42,bridgeZ]},
       {position:[-8.6,4.5,5.8],target:[-7.2,1.8,-4.6]},
       null,null,null,null,null,
     ],
