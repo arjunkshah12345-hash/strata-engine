@@ -2103,6 +2103,7 @@ renderer.setAnimationLoop(now=>{
     advancePlay:(frames:number)=>number
     playTicks:()=>number
     poseSpectatorPawn:(x:number,y:number,z:number,yaw:number)=>void
+    pawnMaterialReport:()=>{mesh:string,name:string,color:string,map:string|null,w:number,h:number}[]
     stageValleyHero:()=>void
     lockQuality:()=>void
     prepareValleyCapture:()=>void
@@ -2121,6 +2122,23 @@ renderer.setAnimationLoop(now=>{
     if(!world.pawn)return
     world.pawn.position.set(x,y,z)
     world.pawn.rotation.set(0,yaw,0)
+  },
+  pawnMaterialReport:()=>{
+    const rows:{mesh:string,name:string,color:string,map:string|null,w:number,h:number}[]=[]
+  if(!world.pawn)return rows
+  world.pawn.traverse(node=>{
+    if(!(node instanceof THREE.Mesh))return
+    const mats=Array.isArray(node.material)?node.material:[node.material]
+    for(const mat of mats){
+      if(!(mat instanceof THREE.MeshStandardMaterial))continue
+      const map=mat.map
+      const image=map?.image as HTMLImageElement|{width:number;height:number}|undefined
+      const w=image&&'naturalWidth' in image?image.naturalWidth:image?.width??0
+      const h=image&&'naturalHeight' in image?image.naturalHeight:image?.height??0
+      rows.push({mesh:node.name||node.type,name:mat.name,color:mat.color.getHexString(),map:map?.name||map?.uuid||null,w,h})
+    }
+  })
+    return rows
   },
   stageValleyHero:()=>{
     autoQuality=false

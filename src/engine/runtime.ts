@@ -774,7 +774,7 @@ export class World {
     fog.color.copy(fogBase)
     fog.density=settings.fog*(.88+.12*sunsetHint)
     ;(this.stars.material as THREE.PointsMaterial).opacity=1-smooth(-.05,.12,elevation)
-    this.renderer.toneMappingExposure=settings.exposure*(.68+.22*day)
+    this.renderer.toneMappingExposure=settings.exposure*(.8+.24*day)
     this.look?.sync(direction,this.sun.color)
     const iblScale=settings.ibl?hdriExposureScale(settings.ibl):1
     this.scene.environmentIntensity=(settings.envIntensity??.72)*iblScale
@@ -1260,7 +1260,7 @@ export class World {
     const liteAo=playHdr&&this.spectatorPlay
     this.ssao.kernelRadius=this.quality===2?(liteAo?.78:this.playMode?1.1:1.35):1.05;this.ssao.minDistance=.12/span;this.ssao.maxDistance=2.6/span
     ;(this.ssao as SSAOPass&{kernelSize:number}).kernelSize=liteAo?8:this.playMode&&this.quality===2?12:16
-    this.ssao.enabled=expensive&&settings.ssao&&this.quality===2&&!(this.playMode&&settings.ibl)
+    this.ssao.enabled=expensive&&settings.ssao&&this.quality===2&&!(this.playMode&&settings.ibl&&!this.spectatorPlay)
     this.dof.enabled=expensive&&settings.dof
     const dof=this.dof.materialBokeh.uniforms
     if(!settings.dof)dof.focus.value=settings.dofFocus
@@ -1278,7 +1278,7 @@ export class World {
     this.grade.enabled=(settings.grade||settings.vignette||(settings.ssao&&!this.ssao.enabled))&&!(this.playMode&&this.quality===1)
   const hours=this.settings.time, phase=(hours-6)/12*Math.PI, elevation=Math.sin(phase)
   const dayLit=smooth(-.12,.28,elevation)
-  const shaftOn=this.quality===2&&!this.benchOrbit&&this.playMode
+  const shaftOn=this.quality===2&&!this.benchOrbit&&this.playMode&&!this.spectatorPlay
   this.godRays.enabled=shaftOn&&settings.bloom>.05
   this.godRays.uniforms.sunStrength.value=settings.ibl?(dayLit>.15?.34:.22):(dayLit>.12?.42:.32)
     if(this.benchOrbit){

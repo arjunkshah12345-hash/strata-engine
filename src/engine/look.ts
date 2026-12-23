@@ -64,18 +64,23 @@ function installLook(){
 #endif
 `
     THREE.ShaderChunk.fog_fragment=`#ifdef USE_FOG
-	float strataHeightFog = exp( - max( vStrataWorld.y + 0.85, 0.0 ) * 0.092 );
+	float strataCamDist = distance( cameraPosition, vStrataWorld );
+	float strataNearClear = smoothstep( 58.0, 74.0, strataCamDist );
+	float strataHeightFog = exp( - max( vStrataWorld.y + 1.1, 0.0 ) * 0.11 );
+	float strataLowland = exp( - max( vStrataWorld.y - 3.2, 0.0 ) * 0.14 );
 	float strataHorizon = exp( - max( vStrataWorld.y - 2.8, 0.0 ) * 0.11 );
+	float strataFogDepth = mix( vFogDepth, strataCamDist, 0.82 );
 	#ifdef FOG_EXP2
-		float fogFactor = 1.0 - exp( - fogDensity * fogDensity * vFogDepth * vFogDepth * mix( 0.72, 1.12, strataHeightFog ) );
+		float fogFactor = 1.0 - exp( - fogDensity * fogDensity * strataFogDepth * strataFogDepth * mix( 0.38, 0.92, strataHeightFog ) );
 	#else
-		float fogFactor = smoothstep( fogNear, fogFar, vFogDepth );
+		float fogFactor = smoothstep( fogNear, fogFar, strataFogDepth );
 	#endif
-	float strataRange = clamp( vFogDepth / 220.0, 0.0, 1.0 );
-	vec3 strataAir = mix( vec3( 0.42, 0.58, 0.74 ), fogColor, 0.38 + strataRange * 0.48 );
+	fogFactor *= strataNearClear * mix( 0.55, 1.0, strataLowland );
+	float strataRange = clamp( strataCamDist / 260.0, 0.0, 1.0 );
+	vec3 strataAir = mix( vec3( 0.22, 0.30, 0.38 ), fogColor, 0.18 + strataRange * 0.38 );
 	vec3 strataView = normalize( cameraPosition - vStrataWorld );
-	float strataScatter = pow( max( dot( strataView, normalize( strataSunDirection ) ), 0.0 ), 9.0 );
-	vec3 strataFogColor = strataAir + strataSunColor * strataScatter * ( 0.22 + strataHorizon * 0.18 );
+	float strataScatter = pow( max( dot( strataView, normalize( strataSunDirection ) ), 0.0 ), 10.0 );
+	vec3 strataFogColor = strataAir + strataSunColor * strataScatter * ( 0.12 + strataHorizon * 0.1 );
 	gl_FragColor.rgb = mix( gl_FragColor.rgb, strataFogColor, clamp( fogFactor, 0.0, 1.0 ) );
 #endif
 `

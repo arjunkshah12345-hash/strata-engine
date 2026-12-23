@@ -313,8 +313,8 @@ export function buildValleyScene():Scene {
   return {
     version:2,name:'Strata Valley',
     settings:{
-      ...defaultSettings(),time:17.35,cycle:false,fog:.0122,bloom:.35,exposure:1.08,ssao:true,
-      grade:true,vignette:true,vignetteStrength:.2,contrast:1.04,saturation:1.08,temperature:.1,shadows:2,
+      ...defaultSettings(),time:17.35,cycle:false,fog:.0098,bloom:.32,exposure:1.18,ssao:true,
+      grade:true,vignette:true,vignetteStrength:.18,contrast:1.12,saturation:1.12,temperature:.06,shadows:2,
       ibl:'/assets/pbr/hdri/valley_sky_1k.hdr',envIntensity:.62,
     },
     actors:numbered(actors),variables,hud,terrain,

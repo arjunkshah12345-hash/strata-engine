@@ -275,18 +275,6 @@ function ensurePlanarUvs(geometry:THREE.BufferGeometry){
   geometry.setAttribute('uv',new THREE.BufferAttribute(uvs,2))
 }
 
-function knightSurfaceKind(material:THREE.MeshStandardMaterial){
-  const name=(material.name||'').toLowerCase()
-  if(/armor|plate|mail|steel|helmet|sword|shield|metal/i.test(name))return 'armor'
-  if(/boot|leather|cloth|fabric|cape|tunic|glove/i.test(name))return 'cloth'
-  if(/skin|face|hand/i.test(name))return 'skin'
-  const {r,g,b}=material.color
-  const lum=r*.2126+g*.7152+b*.0722
-  if(lum<.22)return 'armor'
-  if(g>.4&&b<.42&&r>.45)return 'skin'
-  return 'cloth'
-}
-
 function stripMaterialMaps(material:THREE.MeshStandardMaterial){
   material.map=null
   material.normalMap=null
@@ -299,26 +287,60 @@ function stripMaterialMaps(material:THREE.MeshStandardMaterial){
   material.alphaTest=0
 }
 
+function knightMapDebug(material:THREE.MeshStandardMaterial){
+  const map=material.map
+  const image=map?.image as HTMLImageElement|{width:number,height:number}|undefined
+  const w=image&&'naturalWidth' in image?image.naturalWidth:image?.width??0
+  const h=image&&'naturalHeight' in image?image.naturalHeight:image?.height??0
+  console.info(`[strata-knight] material=${material.name||'?'} map=${map?.name||map?.uuid||'none'} size=${w}x${h}`)
+}
+
+function knightMaterialSource(material:THREE.Material){
+  if(material instanceof THREE.MeshStandardMaterial)return material
+  if(material instanceof THREE.MeshPhysicalMaterial){
+    const standard=new THREE.MeshStandardMaterial()
+    standard.name=material.name
+    standard.color.copy(material.color)
+    standard.metalness=material.metalness
+    standard.roughness=material.roughness
+    standard.envMapIntensity=material.envMapIntensity
+    return standard
+  }
+  return null
+}
+
 function applyKnightMaterial(material:THREE.MeshStandardMaterial){
-  const kind=knightSurfaceKind(material)
+  knightMapDebug(material)
   stripMaterialMaps(material)
-  material.customProgramCacheKey=()=>`strata-knight-v3-${kind}`
+  const name=(material.name||'').toLowerCase()
+  material.customProgramCacheKey=()=>`strata-knight-v5-${name}`
   material.flatShading=false
-  if(kind==='armor'){
-    material.color.lerp(new THREE.Color('#aeb4bc'),.38)
-    material.metalness=.38
+  if(/armor|plate|mail|steel|helmet|sword|shield/i.test(name)){
+    material.color.setRGB(.122,.122,.122)
+    material.metalness=.46
     material.roughness=.48
-    material.envMapIntensity=.9
-  }else if(kind==='skin'){
+    material.envMapIntensity=.72
+  }else if(/boot|leather|cloth|fabric|cape|tunic|glove/i.test(name)){
+    material.color.setRGB(.12,.08,.05)
+    material.metalness=.12
+    material.roughness=.86
+    material.envMapIntensity=.68
+  }else if(/skin|face|hand/i.test(name)){
+    material.color.setRGB(.62,.47,.28)
     material.metalness=.04
-    material.roughness=.62
-    material.envMapIntensity=.76
-    material.color.lerp(new THREE.Color('#c9956a'),.2)
+    material.roughness=.72
+    material.envMapIntensity=.66
   }else{
-    material.metalness=Math.min(material.metalness,.08)
-    material.roughness=Math.max(material.roughness,.8)
-    material.envMapIntensity=.84
-    if(kind==='cloth')material.color.lerp(new THREE.Color('#5c463a'),.14)
+    const lum=material.color.r*.2126+material.color.g*.7152+material.color.b*.0722
+    if(lum<.24){
+      material.color.setRGB(.122,.122,.122)
+      material.metalness=.44
+      material.roughness=.5
+    }else{
+      material.metalness=.06
+      material.roughness=.8
+    }
+    material.envMapIntensity=.72
   }
   material.needsUpdate=true
 }
@@ -326,10 +348,16 @@ function applyKnightMaterial(material:THREE.MeshStandardMaterial){
 export function applyKnightAsset(root:THREE.Object3D){
   root.traverse(object=>{
     if(!(object instanceof THREE.Mesh))return
-    for(const material of [object.material].flat()){
-      if(!(material instanceof THREE.MeshStandardMaterial))continue
+    const slot=Array.isArray(object.material)?object.material:[object.material]
+    const next=slot.map(entry=>{
+      const source=knightMaterialSource(entry)
+      if(!source)return entry
+      const material=source.userData.owned?source:source.clone()
+      material.userData.owned=true
       applyKnightMaterial(material)
-    }
+      return material
+    })
+    object.material=Array.isArray(object.material)?next:next[0]!
     object.castShadow=true
     object.receiveShadow=true
   })
