@@ -2,7 +2,6 @@ import * as THREE from 'three'
 import { clone } from 'three/examples/jsm/utils/SkeletonUtils.js'
 import { PAWN_ASSET } from './builtin-assets'
 import { getPreparedModel, tickModel } from './models'
-import { applyKnightAsset } from './pbr'
 
 export type PawnRig = THREE.Group & {
   userData: {
@@ -100,7 +99,6 @@ export function makeCharacter(_color: string) {
   root.userData.pawnActions = { idle, walk, run, jump }
   root.userData.pawnState = 'idle'
   stripLegacyPawnMeshes(root)
-  applyKnightAsset(root)
   const bounds = new THREE.Box3().setFromObject(root)
   root.position.y -= bounds.min.y
   addContactShadow(root)

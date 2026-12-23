@@ -1,5 +1,5 @@
 import * as THREE from 'three'
-import { strataSunColorUniform, strataSunDirectionUniform } from './sun-sync'
+import { strataSunColorUniform, strataSunDirectionUniform, strataWindTime } from './sun-sync'
 
 export type PbrMaps = {color:THREE.Texture,normal:THREE.Texture,roughness:THREE.Texture}
 
@@ -287,38 +287,40 @@ function knightSurfaceKind(material:THREE.MeshStandardMaterial){
   return 'cloth'
 }
 
-function attachKnightRim(material:THREE.MeshStandardMaterial){
-  const base=material.onBeforeCompile?.bind(material)
-  material.onBeforeCompile=(shader,renderer)=>{
-    base?.(shader,renderer)
-    if(shader.fragmentShader.includes('strataKnightRim'))return
-    shader.fragmentShader=shader.fragmentShader.replace('#include <output_fragment>',`vec3 strataKnightView = normalize( vViewPosition );
-float strataKnightRim = pow( 1.0 - max( dot( normalize( normal ), strataKnightView ), 0.0 ), 2.6 );
-outgoingLight += vec3( 1.0, 0.9, 0.78 ) * strataKnightRim * 0.34;
-#include <output_fragment>`)
-  }
+function stripMaterialMaps(material:THREE.MeshStandardMaterial){
+  material.map=null
+  material.normalMap=null
+  material.roughnessMap=null
+  material.metalnessMap=null
+  material.aoMap=null
+  material.emissiveMap=null
+  material.alphaMap=null
+  material.transparent=false
+  material.alphaTest=0
 }
 
 function applyKnightMaterial(material:THREE.MeshStandardMaterial){
   const kind=knightSurfaceKind(material)
+  stripMaterialMaps(material)
+  material.customProgramCacheKey=()=>`strata-knight-v3-${kind}`
   material.flatShading=false
   if(kind==='armor'){
-    material.color.set('#b8bcc4').lerp(material.color,.35)
-    material.metalness=.88
-    material.roughness=.34
-    material.envMapIntensity=1.05
+    material.color.lerp(new THREE.Color('#aeb4bc'),.38)
+    material.metalness=.38
+    material.roughness=.48
+    material.envMapIntensity=.9
   }else if(kind==='skin'){
     material.metalness=.04
-    material.roughness=.58
-    material.envMapIntensity=.82
-    material.color.lerp(new THREE.Color('#c9956a'),.18)
+    material.roughness=.62
+    material.envMapIntensity=.76
+    material.color.lerp(new THREE.Color('#c9956a'),.2)
   }else{
-    material.metalness=.06
-    material.roughness=.78
-    material.envMapIntensity=.88
-    if(kind==='cloth')material.color.lerp(new THREE.Color('#6a5244'),.12)
+    material.metalness=Math.min(material.metalness,.08)
+    material.roughness=Math.max(material.roughness,.8)
+    material.envMapIntensity=.84
+    if(kind==='cloth')material.color.lerp(new THREE.Color('#5c463a'),.14)
   }
-  attachKnightRim(material)
+  material.needsUpdate=true
 }
 
 export function applyKnightAsset(root:THREE.Object3D){
@@ -339,6 +341,50 @@ function materialName(material:THREE.Material){
   const factor=(material as THREE.MeshStandardMaterial).color
   if(factor&&factor.g>.55&&factor.b<.55)return 'grass'
   return 'wood'
+}
+
+function attachTreeWind(material:THREE.MeshStandardMaterial,tag:string){
+  const base=material.onBeforeCompile?.bind(material)
+  material.onBeforeCompile=(shader,renderer)=>{
+    base?.(shader,renderer)
+    if(shader.vertexShader.includes('strataTreeWind'))return
+    shader.uniforms.strataWindTime=strataWindTime
+    shader.vertexShader=`uniform float strataWindTime;
+`+shader.vertexShader.replace('#include <begin_vertex>',`#include <begin_vertex>
+float strataTreeWind = 1.0;
+float strataCanopy = smoothstep( 0.25, 3.6, transformed.y );
+float strataSway = sin( strataWindTime * 1.05 + transformed.x * 0.55 + transformed.z * 0.42 );
+transformed.x += strataSway * 0.1 * strataCanopy;
+transformed.z += cos( strataWindTime * 0.82 + transformed.z * 0.65 + transformed.x * 0.18 ) * 0.075 * strataCanopy;`)
+  }
+  material.customProgramCacheKey=()=>`strata-tree-wind-${tag}-${material.name}`
+}
+
+function attachFoliageTint(material:THREE.MeshStandardMaterial){
+  const base=material.onBeforeCompile?.bind(material)
+  material.onBeforeCompile=(shader,renderer)=>{
+    base?.(shader,renderer)
+    if(shader.fragmentShader.includes('strataLeafHash'))return
+    shader.fragmentShader=shader.fragmentShader.replace('#include <color_fragment>',`#include <color_fragment>
+float strataLeafHash = fract( sin( dot( vec3( vMapUv, 1.0 ), vec3( 12.9898, 78.233, 37.719 ) ) ) * 43758.5453 );
+diffuseColor.rgb *= mix( 0.9, 1.08, strataLeafHash );`)
+  }
+}
+
+function makeSolidCanopyMaterial(source:THREE.MeshStandardMaterial){
+  const leaf=source.clone()
+  leaf.metalness=0
+  leaf.roughness=.92
+  leaf.flatShading=false
+  leaf.color.copy(source.color).lerp(new THREE.Color('#4a8438'),.45)
+  leaf.emissive.set('#000000')
+  leaf.emissiveIntensity=0
+  stripMaterialMaps(leaf)
+  leaf.userData.owned=true
+  leaf.userData.strataSolidCanopy=true
+  attachTreeWind(leaf,'solid')
+  leaf.needsUpdate=true
+  return leaf
 }
 
 function makeArtMaterial(kind:'foliage'|'bark'|'kenney',source?:THREE.Material){
@@ -371,6 +417,11 @@ function makeArtMaterial(kind:'foliage'|'bark'|'kenney',source?:THREE.Material){
   material.name=source?.name??kind
   material.userData.owned=true
   if(kind==='foliage'&&!foliageNames.test(name))material.color.set('#7aa84f')
+  if(kind==='foliage'){
+    attachTreeWind(material,'card')
+    attachFoliageTint(material)
+    material.customProgramCacheKey=()=>`strata-foliage-card-${material.name}`
+  }
   return material
 }
 
@@ -420,19 +471,26 @@ export function applyKenneyNature(root:THREE.Object3D){
 export function applyQuaterniusTree(root:THREE.Object3D){
   root.traverse(object=>{
     if(!(object instanceof THREE.Mesh))return
-    ensurePlanarUvs(object.geometry)
+    const hasUv=!!object.geometry.getAttribute('uv')
     const source=object.material
     const materials=Array.isArray(source)?source:[source]
     const next=materials.map(entry=>{
       if(!(entry instanceof THREE.MeshStandardMaterial))return entry
       const name=materialName(entry)
       if(foliageNames.test(name)){
+        if(!hasUv)return makeSolidCanopyMaterial(entry)
         const leaf=makeArtMaterial('foliage',entry)
-        leaf.flatShading=false
-        leaf.color.copy(entry.color).lerp(new THREE.Color('#5f9340'),.62)
-        leaf.alphaTest=.34
-        leaf.roughness=.94
+        leaf.color.copy(entry.color).lerp(new THREE.Color('#5f9340'),.58)
+        leaf.alphaTest=.32
         return leaf
+      }
+      if(!hasUv){
+        const bark=entry.clone()
+        bark.metalness=0
+        bark.roughness=.9
+        bark.color.copy(entry.color).lerp(new THREE.Color('#6a4d38'),.18)
+        bark.userData.owned=true
+        return bark
       }
       const bark=makeArtMaterial('bark',entry)
       bark.flatShading=false
