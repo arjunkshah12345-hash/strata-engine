@@ -40,7 +40,7 @@ function startPreview() {
 const before = join(root, 'docs/shots/before-valley-round26.jpg')
 const after = join(root, 'docs/shots/after-valley-round26.jpg')
 const hero = join(root, 'public/shots/valley.jpg')
-if (existsSync(hero)) copyFileSync(hero, before)
+if (existsSync(hero)) { try { copyFileSync(hero, before) } catch { /* disk tight — skip before shot */ } }
 
 const preview = startPreview()
 await preview.ready
@@ -48,7 +48,7 @@ const chromium = await loadChromium()
 const browser = await chromium.launch({
   headless: true,
   executablePath: existsSync(chrome) ? chrome : undefined,
-  args: ['--use-angle=metal', '--ignore-gpu-blocklist'],
+  args: ['--use-angle=metal', '--ignore-gpu-blocklist', '--disable-background-timer-throttling', '--disable-renderer-backgrounding', '--disable-backgrounding-occluded-windows', '--disable-frame-rate-limit'],
 })
 const context = await browser.newContext({ viewport: { width: 1920, height: 1080 } })
 const page = await context.newPage()

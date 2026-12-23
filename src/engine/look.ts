@@ -463,22 +463,11 @@ void main() {
     float shore = 1.0 - smoothstep( 0.15, 2.2, separation );
     float throughLuma = dot( through, vec3( 0.299, 0.587, 0.114 ) );
     shore *= 1.0 - smoothstep( 0.58, 0.9, throughLuma );
-    float islandRadius = length( vWorld.xz );
-    float coastFoam = smoothstep( 9.85, 10.55, islandRadius ) * ( 1.0 - smoothstep( 11.8, 13.0, islandRadius ) );
-    coastFoam *= 0.72 + 0.28 * sin( atan( vWorld.z, vWorld.x ) * 11.0 + time * 1.55 );
     reflected = mix( mirror, deep, 0.12 + fresnel * 0.08 );
     refracted = mix( deep, through, shore * 0.68 );
-    float dist = length( vWorld.xz );
-    float radial = smoothstep( 10.8, 11.2, dist ) * ( 1.0 - smoothstep( 12.4, 13.6, dist ) ) * 0.52;
-    float lap = 0.58 + 0.42 * sin( dist * 8.2 + time * 2.1 ) * sin( dist * 3.1 - time * 1.6 );
-    float foam = clamp( max( shore * 0.9, max( radial, coastFoam ) ) * lap, 0.0, 1.0 );
+    float foam = clamp( shore * 0.88, 0.0, 1.0 );
     refracted = mix( refracted, foamColor, foam * 0.92 );
     reflected = mix( reflected, foamColor, foam * 0.42 );
-  } else {
-    float dist = length( vWorld.xz );
-    float radial = smoothstep( 11.0, 11.45, dist ) * ( 1.0 - smoothstep( 12.6, 13.8, dist ) ) * 0.35;
-    float foam = radial * ( 0.62 + 0.38 * sin( dist * 7.5 + time * 2.3 ) );
-    refracted = mix( refracted, foamColor, clamp( foam, 0.0, 1.0 ) );
   }
   vec3 color = mix( refracted, reflected, fresnel );
   vec3 halfDir = normalize( viewDir + normalize( sunDirection ) );

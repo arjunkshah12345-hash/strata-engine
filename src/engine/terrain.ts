@@ -101,7 +101,11 @@ export class TerrainSurface {
     const across = Math.max(0,(start.y*x-start.x*z)*scale)
     const distance = along + across
     if(distance > rings+1e-5)return -100
-    if(distance >= rings-1e-5)return 0
+    if(distance >= rings-1e-5){
+      const distWorld=(distance/rings)*radius
+      const seabed=-.76
+      return seabed-smoothstep(radius*.96,radius*1.05,distWorld)*.14
+    }
     const ring = Math.floor(distance), step = Math.floor(across)
     const radial = distance-ring, lateral = across-step
     const inner = this.offsets[vertex(side,ring,step)]
@@ -166,22 +170,28 @@ export class TerrainSurface {
 
   private refresh(){
     const geometry = this.mesh.geometry
-    const waterLine=-.38,sand=new THREE.Color('#c9b48a'),wetSand=new THREE.Color('#9f8a66')
+    const waterLine=-.38,sand=new THREE.Color('#c9b48a'),wetSand=new THREE.Color('#9f8a66'),deepSand=new THREE.Color('#6a7d84')
+    const seabedAt=(dist:number)=>waterLine-.42-smoothstep(radius*.9,radius*1.08,dist)*.38
     for(let index=0;index<count;index++)this.positions.setY(index,this.offsets[index])
     for(let side=0;side<sides;side++){
       const base=count+side*4
       for(let corner=0;corner<2;corner++){
         const point=corner?corners[(side+1)%sides]:corners[side]
         const x=point.x,z=point.y
-        const rimY=this.height(x,z)
-        const topY=Math.max(rimY,waterLine-.12)
-        const push=1.045
+        const dist=Math.hypot(x,z)
+        const insetX=x*(radius-.65)/radius,insetZ=z*(radius-.65)/radius
+        const rimY=this.height(insetX,insetZ)
+        const shoreT=smoothstep(radius*.84,radius*.99,dist)
+        const topY=rimY*(1-shoreT*.35)+seabedAt(dist)*shoreT
+        const push=1.08+shoreT*.12
+        const bottomY=seabedAt(dist*push)
         this.positions.setXYZ(base+corner,x,topY,z)
-        this.positions.setXYZ(base+corner+2,x*push,waterLine-.78,z*push)
-        this.beach.setX(base+corner,1)
+        this.positions.setXYZ(base+corner+2,x*push,bottomY,z*push)
+        this.beach.setX(base+corner,smoothstep(radius*.72,radius*.95,dist))
         this.beach.setX(base+corner+2,1)
         sand.toArray(this.colors.array,(base+corner)*3)
-        wetSand.toArray(this.colors.array,(base+corner+2)*3)
+        wetSand.lerp(deepSand,shoreT*.55).toArray(this.colors.array,(base+corner+2)*3)
+        wetSand.set('#9f8a66')
       }
     }
     this.positions.needsUpdate = true

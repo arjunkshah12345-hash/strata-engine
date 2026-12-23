@@ -709,9 +709,10 @@ export class World {
     Object.assign(this.sun.shadow.camera,{left:-24,right:24,top:24,bottom:-24,near:1,far:120});this.sun.shadow.mapSize.set(2048,2048)
     this.sun.shadow.bias=-0.0005;this.sun.shadow.normalBias=.08;this.sun.shadow.radius=1.5
     scene.add(this.terrain.mesh)
-    const bedrock=mesh(scene,cylinder,'#8f7d62',0,-3.05,0,11.05,1.35,11.05)
+    const bedrock=mesh(scene,cylinder,'#8f7d62',0,-5.2,0,14.5,2.4,14.5)
+    bedrock.visible=false
     bedrock.castShadow=false
-    bedrock.receiveShadow=true
+    bedrock.receiveShadow=false
     this.look=createLook({scene,renderer,camera,clock:this.clock,surface:this.terrain,foliage:()=>this.vegetation})
     const previousGround=this.terrain.mesh.material
     this.terrain.mesh.material=this.look.terrain
@@ -730,14 +731,15 @@ export class World {
     }
     const backdropNear=valleyBackdropMountainMaterial(0), backdropFar=valleyBackdropMountainMaterial(1)
     buildValleyBackdropMountains(scene,backdropNear,backdropFar)
-    for(let index=0;index<24;index++){
-      const angle=index*(Math.PI*2/24)+Math.sin(index*4.1)*.12
-      const wobble=.32*Math.sin(index*5.6+1.4)+.18*Math.cos(index*3.2)
-      const dist=9.75+wobble
+    for(let index=0;index<16;index++){
+      const angle=index*(Math.PI*2/16)+Math.sin(index*3.7)*.35
+      const wobble=.55*Math.sin(index*4.9+1.1)+.38*Math.cos(index*2.8-.6)
+      const dist=11.4+wobble
+      if(dist<10.6)continue
       const x=Math.sin(angle)*dist,z=Math.cos(angle)*dist
-      const span=1.05+random()*.75
+      const span=.85+random()*.55
       const tone=index%3?'#7a7368':index%2?'#8f877c':'#6e6860'
-      place(rock,tone,x,-2.15+random()*.35,z,span,1.2+random()*.5,span*.9,angle+random()*.5)
+      place(rock,tone,x,-2.45+random()*.3,z,span,1+random()*.45,span*.85,angle+random()*.6)
     }
     for(const {shape,surface,shadow,matrices} of batches.values()){
       const material=typeof surface==='string'?paint(surface,shape!==ball&&shape!==disc,0):surface
