@@ -263,13 +263,13 @@ normal = normalize( mat3( viewMatrix ) * strataBlend );`)
   return material
 }
 
-const grassCounts = [96,520,1250]
+const grassCounts = [110,600,1320]
 function grassGeometry(){
   const positions:number[]=[], normals:number[]=[], uvs:number[]=[]
   const card=(yaw:number)=>{
     const c=Math.cos(yaw), s=Math.sin(yaw)
     const rot=(x:number,y:number,z:number):[number,number,number]=>[x*c-z*s,y,x*s+z*c]
-    const corners=[rot(-.11,0,0),rot(.11,0,0),rot(-.02,.46,0),rot(.02,.46,0)]
+    const corners=[rot(-.09,0,0),rot(.09,0,0),rot(-.015,.3,0),rot(.015,.3,0)]
     const normal=rot(0,0,1)
     const uv:[[number,number],[number,number],[number,number],[number,number]]=[[0,0],[1,0],[.42,1],[.58,1]]
     for(const index of [0,1,3,0,3,2]){
@@ -292,8 +292,9 @@ function bladeMap(){
   if(!context)throw Error('Could not paint grass blades')
   context.clearRect(0,0,32,64)
   const gradient=context.createLinearGradient(0,0,0,64)
-  gradient.addColorStop(0,'#f4f7ea')
-  gradient.addColorStop(1,'#d5ddc4')
+  gradient.addColorStop(0,'#eaf3d8')
+  gradient.addColorStop(.55,'#8fb858')
+  gradient.addColorStop(1,'#3f6b2c')
   context.fillStyle=gradient
   context.beginPath()
   context.moveTo(16,1)
@@ -329,10 +330,10 @@ varying vec3 vGrassWorld;
 	vec3 strataPivot = vec3( 0.0 );
 #endif
 float strataTip = smoothstep( 0.05, 0.9, position.y );
-float strataBend = sin( time * 1.55 + strataPivot.x * 0.35 + strataPivot.z * 0.22 );
-float strataBend2 = sin( time * 0.65 + strataPivot.z * 0.17 );
-transformed.x += ( strataBend * 0.22 + strataBend2 * 0.08 ) * strataTip;
-transformed.z += strataBend2 * 0.18 * strataTip;`)
+float strataBend = sin( time * 1.65 + strataPivot.x * 0.42 + strataPivot.z * 0.28 );
+float strataBend2 = sin( time * 0.72 + strataPivot.z * 0.21 + strataPivot.x * 0.09 );
+transformed.x += ( strataBend * 0.28 + strataBend2 * 0.1 ) * strataTip;
+transformed.z += ( strataBend2 * 0.24 + strataBend * 0.06 ) * strataTip;`)
       .replace('#include <project_vertex>',`vec4 strataGrassWorld = vec4( transformed, 1.0 );
 #ifdef USE_INSTANCING
 	strataGrassWorld = instanceMatrix * strataGrassWorld;
@@ -341,8 +342,11 @@ vGrassWorld = ( modelMatrix * strataGrassWorld ).xyz;
 #include <project_vertex>`)
     shader.fragmentShader=`varying vec3 vGrassWorld;
 `+shader.fragmentShader.replace('#include <clipping_planes_fragment>',`#include <clipping_planes_fragment>
+float strataHash = fract( sin( dot( vGrassWorld.xz, vec2( 12.9898, 78.233 ) ) ) * 43758.5453 );
+vec3 strataGrassTint = mix( vec3( 0.42, 0.66, 0.3 ), vec3( 0.62, 0.84, 0.38 ), strataHash );
+diffuseColor.rgb *= mix( strataGrassTint, vec3( 0.78, 0.86, 0.58 ), 0.35 + strataHash * 0.28 );
 float strataGrassAway = distance( cameraPosition, vGrassWorld );
-float strataGrassFade = 1.0 - smoothstep( 22.0, 48.0, strataGrassAway );
+float strataGrassFade = 1.0 - smoothstep( 20.0, 46.0, strataGrassAway );
 if ( strataGrassFade < 0.04 ) discard;
 if ( strataGrassFade < 0.995 && fract( sin( dot( gl_FragCoord.xy, vec2( 12.9898, 78.233 ) ) ) * 43758.5453 ) > strataGrassFade ) discard;`)
   }
@@ -367,7 +371,7 @@ if ( strataGrassFade < 0.995 && fract( sin( dot( gl_FragCoord.xy, vec2( 12.9898,
     if(height===-100||height<-.12)continue
     position.set(x,height-.02,z)
     quaternion.setFromAxisAngle(up,random()*Math.PI)
-    const width=.9+random()*.65
+    const width=.72+random()*.48
     scale.set(width,width,width)
     mesh.setMatrixAt(placed,matrix.compose(position,quaternion,scale))
     tint.set(placed%11===0?'#c6b15a':placed%4===0?'#6f9a3e':'#4f7d32')

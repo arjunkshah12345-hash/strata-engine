@@ -75,7 +75,7 @@ function syncHud(){
   view.classList.toggle('has-game-hud',overlay)
   view.classList.toggle('has-score-hud',scoreboard)
 }
-function syncGltfStatus(level:Level){
+function syncGltfStatus(level:{actors:Actor[]}){
   const view=get('view')
   const urls=new Set(packagedAssetsForActors(level.actors))
   const third=level.actors.some(entry=>entry.visible&&entry.kind==='PlayerStart'&&entry.pawn==='third')
@@ -897,6 +897,7 @@ function rebuild(){
   if(frameOnRebuild&&!playing){frameOnRebuild=false;frameActors()}
   syncTerrainProbe()
   autoQuality=!(doc.name.includes('Stress')||doc.actors.length>1500)
+  syncGltfStatus(doc)
 }
 function place(entry:Actor,point?:THREE.Vector3){
   if(brush.active)sculpt(false)
@@ -1984,6 +1985,7 @@ void prepareScene(async()=>{
     await preparePackagedAssets()
     if(doc.settings.ibl)await prepareValleyPbr()
     await prepareModels(doc.actors)
+    syncGltfStatus(doc)
     cards()
     rebuild()
     if(embed)refreshEmbedHint()
@@ -2101,6 +2103,9 @@ renderer.setAnimationLoop(now=>{
     advancePlay:(frames:number)=>number
     playTicks:()=>number
     poseSpectatorPawn:(x:number,y:number,z:number,yaw:number)=>void
+    stageValleyHero:()=>void
+    lockQuality:()=>void
+    prepareValleyCapture:()=>void
   }
 }).__strataE2e={
   playReady:()=>playing&&!booting&&!!world.simulation,
@@ -2116,6 +2121,26 @@ renderer.setAnimationLoop(now=>{
     if(!world.pawn)return
     world.pawn.position.set(x,y,z)
     world.pawn.rotation.set(0,yaw,0)
+  },
+  stageValleyHero:()=>{
+    autoQuality=false
+    world.look?.setPlayLean(false)
+    world.setQuality(2)
+    quality.value='2'
+    if(world.pawn)world.pawn.position.set(0.1,1.84,-0.15)
+    else world.stageMarketingPawn(doc.actors,0.1,1.84,-0.15,2.78)
+    if(world.pawn)world.pawn.rotation.set(0,2.78,0)
+  },
+  lockQuality:()=>{
+    autoQuality=false
+    world.setQuality(2)
+    quality.value='2'
+  },
+  prepareValleyCapture:()=>{
+    autoQuality=false
+    world.look?.setPlayLean(true)
+    world.setQuality(2)
+    quality.value='2'
   },
 }
 ;(window as Window & {__strataTerrainHit?:()=>{x:number,y:number}|null}).__strataTerrainHit=()=>{

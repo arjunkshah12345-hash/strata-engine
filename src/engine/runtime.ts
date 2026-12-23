@@ -22,6 +22,7 @@ import { actorUsesArt } from './builtin-assets'
 import { disposeCharacter, makeCharacter, tickPawn } from './pawn'
 import { createEmitter, tickEmitters } from './particles'
 import { bindScripts, type ScriptSession } from './scripting'
+import { strataWindTime } from './sun-sync'
 import { hasBlueprint, type Blueprint } from './blueprint/graph'
 import { bindBlueprints, type BlueprintSession, type SpawnResult } from './blueprint/interpret'
 import { ensureActors, linkObjects, writeWorldPosition } from './hierarchy'
@@ -69,11 +70,17 @@ export function normalizeSettings(input?:Partial<Settings>):Settings {
 }
 const gradeShader={
   name:'StrataGrade',
-  uniforms:{tDiffuse:{value:null},contrast:{value:1},saturation:{value:1},temperature:{value:0},vignette:{value:0},gradeOn:{value:0},vignetteOn:{value:0}},
+  uniforms:{tDiffuse:{value:null},contrast:{value:1},saturation:{value:1},temperature:{value:0},vignette:{value:0},gradeOn:{value:0},vignetteOn:{value:0},aoOn:{value:0}},
   vertexShader:'varying vec2 vUv;void main(){vUv=uv;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.0);}',
-  fragmentShader:`varying vec2 vUv;uniform sampler2D tDiffuse;uniform float contrast;uniform float saturation;uniform float temperature;uniform float vignette;uniform float gradeOn;uniform float vignetteOn;
+  fragmentShader:`varying vec2 vUv;uniform sampler2D tDiffuse;uniform float contrast;uniform float saturation;uniform float temperature;uniform float vignette;uniform float gradeOn;uniform float vignetteOn;uniform float aoOn;
     void main(){
       vec3 color=texture2D(tDiffuse,vUv).rgb;
+      if(aoOn>.5){
+        float strataAo = smoothstep( 0.12, 0.78, vUv.y );
+        color *= mix( 0.84, 1.0, strataAo );
+        float strataContact = 1.0 - smoothstep( 0.0, 0.22, length( ( vUv - vec2( 0.5, 0.38 ) ) * vec2( 1.4, 1.0 ) ) );
+        color *= mix( 1.0, 0.72, strataContact * 0.35 );
+      }
       if(gradeOn>.5){
         color*=vec3(1.0+temperature*.18,1.0,1.0-temperature*.22);
         float luma=dot(color,vec3(.2126,.7152,.0722));
@@ -792,8 +799,8 @@ export class World {
     })
   }
   load(entries:Actor[],playing=false,spectator=false){
-    void spectator
     this.playMode=playing
+    this.spectatorPlay=playing&&spectator
     this.simulation?.dispose();this.simulation=undefined;this.scriptSession=undefined;this.blueprintSession=undefined;this.aiSession=undefined;this.caughtActors.clear()
     this.spawnedActors=0
     this.clearPawn()
@@ -873,6 +880,16 @@ export class World {
     this.mountPawn(anchor.color)
     if(!this.pawn)return
     this.pawn.position.set(this.spawn.x,this.spawn.y-1.7,this.spawn.z)
+    this.pawn.rotation.set(0,yaw,0)
+  }
+  /** Marketing still — orbit camera, no play mode; Epic SSAO stays on. */
+  stageMarketingPawn(entries:Actor[],x:number,y:number,z:number,yaw:number){
+    const anchor=playerAnchor(entries)
+    this.pawnKind=anchor.pawn
+    if(this.pawnKind!=='third')return
+    this.mountPawn(anchor.color)
+    if(!this.pawn)return
+    this.pawn.position.set(x,y,z)
     this.pawn.rotation.set(0,yaw,0)
   }
   private mountPawn(color:string){
@@ -1158,6 +1175,7 @@ export class World {
   }
   quality=2
   playMode=false
+  spectatorPlay=false
   benchOrbit=false
   private benchGround?:THREE.MeshStandardMaterial
   host!:HTMLElement
@@ -1167,8 +1185,9 @@ export class World {
     this.renderer.setSize(width,height)
     this.composer.setPixelRatio(this.renderer.getPixelRatio());this.composer.setSize(width,height)
     const drawing=this.renderer.getDrawingBufferSize(this.viewSize)
-    const scale=this.quality>1?1:.5
-    this.ssao.setSize(Math.max(1,Math.floor(drawing.x*scale)),Math.max(1,Math.floor(drawing.y*scale)))
+    const hdrPlay=this.playMode&&this.settings.ibl
+    const aoScale=this.quality>1?(hdrPlay&&this.spectatorPlay?.48:1):.5
+    this.ssao.setSize(Math.max(1,Math.floor(drawing.x*aoScale)),Math.max(1,Math.floor(drawing.y*aoScale)))
     this.look?.resize(drawing.x,drawing.y)
     this.syncAoCamera()
   }
@@ -1186,8 +1205,10 @@ export class World {
   }
   private tunePost(){
     const settings=this.settings, expensive=this.quality>0, span=Math.max(1,this.camera.far-this.camera.near)
-    this.ssao.kernelRadius=this.quality===2?(this.playMode?1.1:1.35):1.05;this.ssao.minDistance=.12/span;this.ssao.maxDistance=2.6/span
-    ;(this.ssao as SSAOPass&{kernelSize:number}).kernelSize=this.playMode&&this.quality===2?12:16
+    const playHdr=this.playMode&&settings.ibl
+    const liteAo=playHdr&&this.spectatorPlay
+    this.ssao.kernelRadius=this.quality===2?(liteAo?.78:this.playMode?1.1:1.35):1.05;this.ssao.minDistance=.12/span;this.ssao.maxDistance=2.6/span
+    ;(this.ssao as SSAOPass&{kernelSize:number}).kernelSize=liteAo?8:this.playMode&&this.quality===2?12:16
     this.ssao.enabled=expensive&&settings.ssao&&this.quality===2&&!(this.playMode&&settings.ibl)
     this.dof.enabled=expensive&&settings.dof
     const dof=this.dof.materialBokeh.uniforms
@@ -1202,7 +1223,8 @@ export class World {
     const grade=this.grade.uniforms
     grade.contrast.value=settings.contrast;grade.saturation.value=settings.saturation;grade.temperature.value=settings.temperature
     grade.vignette.value=settings.vignetteStrength;grade.gradeOn.value=settings.grade?1:0;grade.vignetteOn.value=settings.vignette?1:0
-    this.grade.enabled=(settings.grade||settings.vignette)&&!(this.playMode&&this.quality===1)
+    grade.aoOn.value=settings.ssao&&!this.ssao.enabled?1:0
+    this.grade.enabled=(settings.grade||settings.vignette||(settings.ssao&&!this.ssao.enabled))&&!(this.playMode&&this.quality===1)
     if(this.benchOrbit){
       this.outline.enabled=false
       this.smaa.enabled=false
@@ -1268,7 +1290,8 @@ export class World {
   dofFocusPublic=28
   setQuality(level:number){
     this.quality=THREE.MathUtils.clamp(Math.round(level),0,2)
-    const epicCap=this.playMode&&this.settings.ibl?1.5:1.75
+    const hdrCap=this.playMode&&this.settings.ibl
+    const epicCap=hdrCap?(this.spectatorPlay?1:1.5):1.75
     const ratio=[.42,this.playMode?.8:1,Math.min(devicePixelRatio,epicCap)][this.quality]
     this.renderer.setPixelRatio(this.benchOrbit?.32:ratio)
     const shadowSize=this.shadowResolution()
@@ -1314,6 +1337,7 @@ export class World {
     this.shown=time
     if(!this.benchOrbit)tickEmitters(this.objects,dt,this.quality)
     this.clock.value=time
+    strataWindTime.value=time
     if(this.envDirty)this.refreshEnvironment()
     if(dt>0)this.updateAutofocus(dt)
     if(this.ssao.enabled)this.syncAoCamera()

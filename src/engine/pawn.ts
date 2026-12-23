@@ -2,6 +2,7 @@ import * as THREE from 'three'
 import { clone } from 'three/examples/jsm/utils/SkeletonUtils.js'
 import { PAWN_ASSET } from './builtin-assets'
 import { getPreparedModel, tickModel } from './models'
+import { applyKnightAsset } from './pbr'
 
 export type PawnRig = THREE.Group & {
   userData: {
@@ -29,16 +30,40 @@ function stripLegacyPawnMeshes(root: THREE.Object3D) {
   })
 }
 
-function stylizePawnMaterials(root: THREE.Object3D) {
-  root.traverse(object => {
-    if (!(object instanceof THREE.Mesh)) return
-    for (const material of [object.material].flat()) {
-      if (!(material instanceof THREE.MeshStandardMaterial)) continue
-      material.metalness = Math.min(material.metalness, .12)
-      material.roughness = Math.max(material.roughness, .82)
-      material.envMapIntensity = Math.min(Math.max(material.envMapIntensity, .72), .95)
-    }
-  })
+let contactShadowTexture: THREE.Texture | undefined
+
+function contactShadowMap() {
+  if (contactShadowTexture) return contactShadowTexture
+  const canvas = document.createElement('canvas')
+  canvas.width = canvas.height = 128
+  const ctx = canvas.getContext('2d')!
+  const gradient = ctx.createRadialGradient(64, 64, 4, 64, 64, 62)
+  gradient.addColorStop(0, 'rgba(0,0,0,.72)')
+  gradient.addColorStop(.45, 'rgba(0,0,0,.32)')
+  gradient.addColorStop(1, 'rgba(0,0,0,0)')
+  ctx.fillStyle = gradient
+  ctx.fillRect(0, 0, 128, 128)
+  contactShadowTexture = new THREE.CanvasTexture(canvas)
+  contactShadowTexture.colorSpace = THREE.SRGBColorSpace
+  contactShadowTexture.needsUpdate = true
+  return contactShadowTexture
+}
+
+function addContactShadow(root: THREE.Object3D) {
+  const shadow = new THREE.Mesh(
+    new THREE.CircleGeometry(.42, 32),
+    new THREE.MeshBasicMaterial({
+      map: contactShadowMap(),
+      transparent: true,
+      depthWrite: false,
+      opacity: .88,
+    }),
+  )
+  shadow.name = 'pawnContactShadow'
+  shadow.rotation.x = -Math.PI / 2
+  shadow.position.y = .02
+  shadow.renderOrder = 2
+  root.add(shadow)
 }
 
 function pickClip(clips: Map<string, THREE.AnimationClip>, key: keyof typeof clipMatchers) {
@@ -75,9 +100,10 @@ export function makeCharacter(_color: string) {
   root.userData.pawnActions = { idle, walk, run, jump }
   root.userData.pawnState = 'idle'
   stripLegacyPawnMeshes(root)
-  stylizePawnMaterials(root)
+  applyKnightAsset(root)
   const bounds = new THREE.Box3().setFromObject(root)
   root.position.y -= bounds.min.y
+  addContactShadow(root)
   return root
 }
 

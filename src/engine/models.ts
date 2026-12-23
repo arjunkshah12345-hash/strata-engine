@@ -16,7 +16,7 @@ export function packagedModelsReady(urls: string[]) {
   return urls.length > 0 && urls.every(url => models.has(url))
 }
 import { installActorLod } from './perf'
-import { applyKenneyNature, applyQuaterniusTree, applyValleyStone, usesKenneyNature, usesQuaterniusTree, usesValleyStone } from './pbr'
+import { applyKenneyNature, applyKnightAsset, applyQuaterniusTree, applyValleyStone, usesKenneyNature, usesQuaterniusTree, usesValleyStone } from './pbr'
 
 const maxBytes = 8 * 1024 * 1024
 const tooLarge = 'GLB exceeds 8 MiB'
@@ -60,7 +60,8 @@ function finishModel(scene: THREE.Group, animations: THREE.AnimationClip[], asse
       if (object instanceof THREE.SkinnedMesh) object.frustumCulled = false
     }
   })
-  if (usesValleyStone(asset)) applyValleyStone(scene, asset)
+  if (asset === PAWN_ASSET) applyKnightAsset(scene)
+  else if (usesValleyStone(asset)) applyValleyStone(scene, asset)
   else if (usesKenneyNature(asset)) applyKenneyNature(scene)
   else if (usesQuaterniusTree(asset)) applyQuaterniusTree(scene)
   const clips = new Map<string, THREE.AnimationClip>()

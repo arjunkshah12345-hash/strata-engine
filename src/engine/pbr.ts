@@ -261,8 +261,77 @@ function foliageAlphaTexture(){
   return foliageAlpha
 }
 
-const foliageNames=/grass|leaf|green|flower|plant|bush/i
-const barkNames=/wood|bark|dirt|stone|rock|white|black|brown|trunk/i
+const foliageNames=/grass|leaf|leaves|green|flower|plant|bush|fern/i
+const barkNames=/wood|bark|dirt|stone|rock|white|black|brown|trunk|birch/i
+
+function ensurePlanarUvs(geometry:THREE.BufferGeometry){
+  if(geometry.getAttribute('uv'))return
+  const position=geometry.getAttribute('position')
+  const uvs=new Float32Array(position.count*2)
+  for(let index=0;index<position.count;index++){
+    uvs[index*2]=position.getX(index)*.32+position.getZ(index)*.14
+    uvs[index*2+1]=position.getY(index)*.26
+  }
+  geometry.setAttribute('uv',new THREE.BufferAttribute(uvs,2))
+}
+
+function knightSurfaceKind(material:THREE.MeshStandardMaterial){
+  const name=(material.name||'').toLowerCase()
+  if(/armor|plate|mail|steel|helmet|sword|shield|metal/i.test(name))return 'armor'
+  if(/boot|leather|cloth|fabric|cape|tunic|glove/i.test(name))return 'cloth'
+  if(/skin|face|hand/i.test(name))return 'skin'
+  const {r,g,b}=material.color
+  const lum=r*.2126+g*.7152+b*.0722
+  if(lum<.22)return 'armor'
+  if(g>.4&&b<.42&&r>.45)return 'skin'
+  return 'cloth'
+}
+
+function attachKnightRim(material:THREE.MeshStandardMaterial){
+  const base=material.onBeforeCompile?.bind(material)
+  material.onBeforeCompile=(shader,renderer)=>{
+    base?.(shader,renderer)
+    if(shader.fragmentShader.includes('strataKnightRim'))return
+    shader.fragmentShader=shader.fragmentShader.replace('#include <output_fragment>',`vec3 strataKnightView = normalize( vViewPosition );
+float strataKnightRim = pow( 1.0 - max( dot( normalize( normal ), strataKnightView ), 0.0 ), 2.6 );
+outgoingLight += vec3( 1.0, 0.9, 0.78 ) * strataKnightRim * 0.34;
+#include <output_fragment>`)
+  }
+}
+
+function applyKnightMaterial(material:THREE.MeshStandardMaterial){
+  const kind=knightSurfaceKind(material)
+  material.flatShading=false
+  if(kind==='armor'){
+    material.color.set('#b8bcc4').lerp(material.color,.35)
+    material.metalness=.88
+    material.roughness=.34
+    material.envMapIntensity=1.05
+  }else if(kind==='skin'){
+    material.metalness=.04
+    material.roughness=.58
+    material.envMapIntensity=.82
+    material.color.lerp(new THREE.Color('#c9956a'),.18)
+  }else{
+    material.metalness=.06
+    material.roughness=.78
+    material.envMapIntensity=.88
+    if(kind==='cloth')material.color.lerp(new THREE.Color('#6a5244'),.12)
+  }
+  attachKnightRim(material)
+}
+
+export function applyKnightAsset(root:THREE.Object3D){
+  root.traverse(object=>{
+    if(!(object instanceof THREE.Mesh))return
+    for(const material of [object.material].flat()){
+      if(!(material instanceof THREE.MeshStandardMaterial))continue
+      applyKnightMaterial(material)
+    }
+    object.castShadow=true
+    object.receiveShadow=true
+  })
+}
 
 function materialName(material:THREE.Material){
   const name=(material.name||'').toLowerCase()
@@ -330,12 +399,17 @@ export function applyValleyStone(root:THREE.Object3D,asset:string){
 export function applyKenneyNature(root:THREE.Object3D){
   root.traverse(object=>{
     if(!(object instanceof THREE.Mesh))return
+    ensurePlanarUvs(object.geometry)
     const source=object.material
     const materials=Array.isArray(source)?source:[source]
     const next=materials.map(entry=>{
       if(!(entry instanceof THREE.MeshStandardMaterial))return entry
       const name=materialName(entry)
-      if(foliageNames.test(name))return makeArtMaterial('foliage',entry)
+      if(foliageNames.test(name)){
+        const leaf=makeArtMaterial('foliage',entry)
+        leaf.color.copy(entry.color).lerp(new THREE.Color('#4e8a38'),.48)
+        return leaf
+      }
       if(barkNames.test(name))return makeArtMaterial('kenney',entry)
       return makeArtMaterial('kenney',entry)
     })
@@ -346,32 +420,25 @@ export function applyKenneyNature(root:THREE.Object3D){
 export function applyQuaterniusTree(root:THREE.Object3D){
   root.traverse(object=>{
     if(!(object instanceof THREE.Mesh))return
-    const hasUv=!!object.geometry.getAttribute('uv')
+    ensurePlanarUvs(object.geometry)
     const source=object.material
     const materials=Array.isArray(source)?source:[source]
     const next=materials.map(entry=>{
       if(!(entry instanceof THREE.MeshStandardMaterial))return entry
       const name=materialName(entry)
       if(foliageNames.test(name)){
-        if(!hasUv){
-          const leaf=entry.clone()
-          leaf.metalness=0
-          leaf.roughness=.92
-          leaf.flatShading=true
-          leaf.color.copy(entry.color).lerp(new THREE.Color('#4f7d38'),.38)
-          leaf.emissive.set('#000000')
-          leaf.emissiveIntensity=0
-          leaf.userData.owned=true
-          return leaf
-        }
         const leaf=makeArtMaterial('foliage',entry)
-        leaf.color.copy(entry.color).lerp(new THREE.Color('#6d9a44'),.55)
+        leaf.flatShading=false
+        leaf.color.copy(entry.color).lerp(new THREE.Color('#5f9340'),.62)
+        leaf.alphaTest=.34
+        leaf.roughness=.94
         return leaf
       }
-      const bark=hasUv?makeArtMaterial('bark',entry):entry.clone()
+      const bark=makeArtMaterial('bark',entry)
+      bark.flatShading=false
       bark.metalness=0
-      bark.roughness=.9
-      bark.color.copy(entry.color)
+      bark.roughness=.92
+      bark.color.copy(entry.color).lerp(new THREE.Color('#6a4d38'),.22)
       bark.userData.owned=true
       return bark
     })
