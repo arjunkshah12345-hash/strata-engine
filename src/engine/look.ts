@@ -290,14 +290,18 @@ normal = normalize( mat3( viewMatrix ) * strataBlend );`)
   return material
 }
 
-const grassCounts = [110,600,1320]
+const grassCounts = [1200,3600,5600]
 function grassGeometry(){
   const positions:number[]=[], normals:number[]=[], uvs:number[]=[]
-  const card=(yaw:number)=>{
+  const card=(yaw:number,tilt=0)=>{
     const c=Math.cos(yaw), s=Math.sin(yaw)
-    const rot=(x:number,y:number,z:number):[number,number,number]=>[x*c-z*s,y,x*s+z*c]
-    const corners=[rot(-.09,0,0),rot(.09,0,0),rot(-.015,.3,0),rot(.015,.3,0)]
-    const normal=rot(0,0,1)
+    const ct=Math.cos(tilt), st=Math.sin(tilt)
+    const rot=(x:number,y:number,z:number):[number,number,number]=>{
+      const y2=y*ct-z*st, z2=y*st+z*ct
+      return [x*c-z2*s,y2,x*s+z2*c]
+    }
+    const corners=[rot(-.11,0,0),rot(.11,0,0),rot(-.028,.26,0),rot(.028,.26,0)]
+    const normal=rot(0,st,ct)
     const uv:[[number,number],[number,number],[number,number],[number,number]]=[[0,0],[1,0],[.42,1],[.58,1]]
     for(const index of [0,1,3,0,3,2]){
       positions.push(...corners[index])
@@ -305,7 +309,7 @@ function grassGeometry(){
       uvs.push(...uv[index])
     }
   }
-  card(0);card(Math.PI/2);card(Math.PI/4);card(-Math.PI/4)
+  card(0);card(Math.PI/2);card(Math.PI/4);card(Math.PI/6,.72);card(Math.PI/2+.4,.58)
   const geometry=new THREE.BufferGeometry()
   geometry.setAttribute('position',new THREE.Float32BufferAttribute(positions,3))
   geometry.setAttribute('normal',new THREE.Float32BufferAttribute(normals,3))
@@ -319,9 +323,9 @@ function bladeMap(){
   if(!context)throw Error('Could not paint grass blades')
   context.clearRect(0,0,32,64)
   const gradient=context.createLinearGradient(0,0,0,64)
-  gradient.addColorStop(0,'#eaf3d8')
-  gradient.addColorStop(.55,'#8fb858')
-  gradient.addColorStop(1,'#3f6b2c')
+  gradient.addColorStop(0,'#d4ea86')
+  gradient.addColorStop(.55,'#8fbe4a')
+  gradient.addColorStop(1,'#4a7a2c')
   context.fillStyle=gradient
   context.beginPath()
   context.moveTo(16,1)
@@ -356,11 +360,11 @@ varying vec3 vGrassWorld;
 #else
 	vec3 strataPivot = vec3( 0.0 );
 #endif
-float strataTip = smoothstep( 0.05, 0.9, position.y );
+float strataTip = smoothstep( 0.03, 0.2, position.y );
 float strataBend = sin( time * 1.65 + strataPivot.x * 0.42 + strataPivot.z * 0.28 );
 float strataBend2 = sin( time * 0.72 + strataPivot.z * 0.21 + strataPivot.x * 0.09 );
-transformed.x += ( strataBend * 0.28 + strataBend2 * 0.1 ) * strataTip;
-transformed.z += ( strataBend2 * 0.24 + strataBend * 0.06 ) * strataTip;`)
+transformed.x += ( strataBend * 0.12 + strataBend2 * 0.05 ) * strataTip;
+transformed.z += ( strataBend2 * 0.1 + strataBend * 0.03 ) * strataTip;`)
       .replace('#include <project_vertex>',`vec4 strataGrassWorld = vec4( transformed, 1.0 );
 #ifdef USE_INSTANCING
 	strataGrassWorld = instanceMatrix * strataGrassWorld;
@@ -370,10 +374,10 @@ vGrassWorld = ( modelMatrix * strataGrassWorld ).xyz;
     shader.fragmentShader=`varying vec3 vGrassWorld;
 `+shader.fragmentShader.replace('#include <clipping_planes_fragment>',`#include <clipping_planes_fragment>
 float strataHash = fract( sin( dot( vGrassWorld.xz, vec2( 12.9898, 78.233 ) ) ) * 43758.5453 );
-vec3 strataGrassTint = mix( vec3( 0.42, 0.66, 0.3 ), vec3( 0.62, 0.84, 0.38 ), strataHash );
-diffuseColor.rgb *= mix( strataGrassTint, vec3( 0.78, 0.86, 0.58 ), 0.35 + strataHash * 0.28 );
+vec3 strataGrassTint = mix( vec3( 0.62, 0.86, 0.38 ), vec3( 0.82, 0.96, 0.48 ), strataHash );
+diffuseColor.rgb *= mix( strataGrassTint, vec3( 0.78, 0.92, 0.46 ), 0.18 + strataHash * 0.16 );
 float strataGrassAway = distance( cameraPosition, vGrassWorld );
-float strataGrassFade = 1.0 - smoothstep( 20.0, 46.0, strataGrassAway );
+float strataGrassFade = 1.0 - smoothstep( 26.0, 48.0, strataGrassAway );
 if ( strataGrassFade < 0.04 ) discard;
 if ( strataGrassFade < 0.995 && fract( sin( dot( gl_FragCoord.xy, vec2( 12.9898, 78.233 ) ) ) * 43758.5453 ) > strataGrassFade ) discard;`)
   }
@@ -384,31 +388,42 @@ if ( strataGrassFade < 0.995 && fract( sin( dot( gl_FragCoord.xy, vec2( 12.9898,
   mesh.receiveShadow=false
   mesh.layers.set(2)
   mesh.count=grassCounts[level]??max
+  plantGrass(mesh,surface)
+  mesh.count=Math.min(grassCounts[level]??mesh.userData.placed, mesh.userData.placed)
+  return mesh
+}
+
+function plantGrass(mesh:THREE.InstancedMesh,surface:Surface){
+  const max=typeof mesh.userData.capacity==='number'?mesh.userData.capacity:mesh.count
   const matrix=new THREE.Matrix4()
   const position=new THREE.Vector3(), quaternion=new THREE.Quaternion(), scale=new THREE.Vector3()
   const up=new THREE.Vector3(0,1,0)
   const tint=new THREE.Color()
-  let seed=12011, placed=0, tries=0
+  let seed=12011, placed=0
   const random=()=>(seed=seed*16807%2147483647)/2147483647
-  while(placed<max&&tries<28000){
-    tries++
-    const x=random()*20-10, z=random()*20-10
-    if(Math.hypot(x,z)>9.65)continue
-    const height=surface.height(x,z)
-    if(height===-100||height<.08)continue
-    position.set(x,height-.02,z)
-    quaternion.setFromAxisAngle(up,random()*Math.PI)
-    const width=.72+random()*.48
-    scale.set(width,width,width)
-    mesh.setMatrixAt(placed,matrix.compose(position,quaternion,scale))
-    tint.set(placed%11===0?'#8f8a4a':placed%4===0?'#5d7a38':'#3f6230')
-    mesh.setColorAt(placed,tint)
-    placed++
+  const step=.128
+  for(let gx=-9.7;gx<=9.7&&placed<max;gx+=step){
+    for(let gz=-9.7;gz<=9.7&&placed<max;gz+=step){
+      const x=gx+(random()-.5)*step*.92, z=gz+(random()-.5)*step*.92
+      if(Math.hypot(x,z)>9.62)continue
+      const height=surface.height(x,z)
+      if(height===-100||height<.08)continue
+      position.set(x,height-.01,z)
+      quaternion.setFromAxisAngle(up,random()*Math.PI)
+      const width=1.05+random()*.55
+      const tall=.9+random()*.38
+      scale.set(width,tall,width)
+      mesh.setMatrixAt(placed,matrix.compose(position,quaternion,scale))
+      const hue=.23+random()*.09, sat=.48+random()*.22, lit=.42+random()*.14
+      tint.setHSL(hue,sat,lit)
+      mesh.setColorAt(placed,tint)
+      placed++
+    }
   }
+  mesh.userData.placed=placed
   mesh.instanceMatrix.needsUpdate=true
   if(mesh.instanceColor)mesh.instanceColor.needsUpdate=true
   mesh.computeBoundingSphere()
-  return mesh
 }
 
 const waterVertex=`uniform mat4 textureMatrix;
@@ -508,6 +523,7 @@ export type Look = {
   setPlayLean(lean:boolean):void
   setBenchMode(bench:boolean):void
   resize(width:number,height:number):void
+  replantGrass():void
 }
 
 export function createLook(options:{
@@ -608,8 +624,9 @@ export function createLook(options:{
   let renderedAt=-1
 
   const grassForLevel=()=>{
-    const tier=playLean&&level===2?1:level
-    return grassCounts[tier]??grassCounts[2]
+    const tier=level
+    const placed=typeof grass.userData.placed==='number'?grass.userData.placed:grassCounts[2]
+    return Math.min(grassCounts[tier]??grassCounts[2], placed)
   }
 
   let waterFrame=0
@@ -719,6 +736,7 @@ export function createLook(options:{
     sync(direction,color){strataSunDirection.copy(direction);strataSunColor.copy(color)},
     setPlayLean(lean){playLean=lean;grass.count=grassForLevel();grass.computeBoundingSphere();resize(width,height)},
     setBenchMode(bench){benchMode=bench;if(bench){water.visible=false;grass.visible=false}},
+    replantGrass(){plantGrass(grass,surface);grass.count=grassForLevel();grass.computeBoundingSphere()},
     setQuality(next){
       level=THREE.MathUtils.clamp(Math.round(next),0,2)
       planesUniform.value=level>0&&!benchMode?1:0

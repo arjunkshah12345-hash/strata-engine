@@ -310,16 +310,16 @@ export function buildValleyScene():Scene {
   const birchSpots=[[-8.8,1.2,1.3],[-7.6,3.6,1.05],[-6.5,6.2,.98],[-5.6,2.2,1.2],[-5.1,-6.2,1.1],[-3.9,-7.8,1],[-8.9,-3.2,1.15],[-3.2,4.8,.88],[-8.2,-7,1.25],[-5.4,7.4,.95]] as const
   for(const [x,z,s] of birchSpots){
     const [tx,tz]=inland(x,z,ground,.14)
-    tree(actors,tx,tz,'/assets/trees/birch.glb',s*1.55,ground)
-    actors[actors.length-1]!.scale=[s*1.42,s*1.72,s*1.42]
+    tree(actors,tx,tz,s>1.12?'/assets/trees/oak.glb':'/assets/trees/birch.glb',s*1.18,ground)
+    actors[actors.length-1]!.scale=[s*1.08,s*1.22,s*1.08]
     actors[actors.length-1]!.rotation=[0,tx*.7+tz*.3,0]
     actors.push({...actor('Pine',tx+.35,tz-.22,ground(tx,tz)),asset:'/assets/foliage/bush_detailed.glb',scale:[.72,.72,.72]})
   }
   const oakSpots=[[7.2,6.1,1.05],[7.8,2.1,1],[6.2,-5.2,.92],[6.8,-6.8,1.1],[6.4,3.9,.98],[7.6,-3.1,1.02]] as const
   for(const [x,z,s] of oakSpots){
     const [tx,tz]=inland(x,z,ground,.14)
-    tree(actors,tx,tz,'/assets/trees/birch.glb',s*1.58,ground)
-    actors[actors.length-1]!.scale=[s*1.42,s*1.78,s*1.42]
+    tree(actors,tx,tz,'/assets/trees/oak.glb',s*1.16,ground)
+    actors[actors.length-1]!.scale=[s*1.12,s*1.2,s*1.12]
     actors[actors.length-1]!.rotation=[0,tx*.5-tz*.4,0]
     actors.push({...actor('Pine',tx-.28,tz+.3,ground(tx,tz)),asset:'/assets/foliage/bush_detailed.glb',scale:[.68,.68,.68]})
   }

@@ -17,6 +17,7 @@ export function packagedModelsReady(urls: string[]) {
 }
 import { installActorLod } from './perf'
 import { applyKenneyNature, applyKnightAsset, applyQuaterniusRock, applyQuaterniusTree, applyValleyStone, usesKenneyNature, usesQuaterniusRock, usesQuaterniusTree, usesValleyStone } from './pbr'
+import { buildFoliageAsset, prepareTreeAssets, tintFoliageInstance, usesProceduralFoliage } from './trees'
 
 const maxBytes = 8 * 1024 * 1024
 const tooLarge = 'GLB exceeds 8 MiB'
@@ -51,11 +52,12 @@ function validateEmbeddedGlb(buffer: ArrayBuffer) {
 function finishModel(scene: THREE.Group, animations: THREE.AnimationClip[], asset: string) {
   const bounds = new THREE.Box3().setFromObject(scene)
   if (bounds.isEmpty() || !Number.isFinite(bounds.getSize(new THREE.Vector3()).length())) throw Error('GLB has no usable geometry')
-  const softShadow = /\/foliage\/|flowers\.glb|bush_detailed|\/trees\//.test(asset)
+  const procedural = usesProceduralFoliage(asset)
+  const softShadow = !procedural && /\/foliage\/|flowers\.glb|bush_detailed|\/trees\//.test(asset)
   scene.traverse(object => {
     if (!object.name) object.name = object.uuid
     if (object instanceof THREE.Mesh) {
-      object.castShadow = !softShadow
+      object.castShadow = procedural ? object.name !== 'leaves' : !softShadow
       object.receiveShadow = true
       if (object instanceof THREE.SkinnedMesh) object.frustumCulled = false
     }
@@ -63,6 +65,7 @@ function finishModel(scene: THREE.Group, animations: THREE.AnimationClip[], asse
   if (asset === PAWN_ASSET) applyKnightAsset(scene)
   else if (usesValleyStone(asset)) applyValleyStone(scene, asset)
   else if (usesQuaterniusRock(asset)) applyQuaterniusRock(scene)
+  else if (procedural) { /* materials already authored on the generated tree */ }
   else if (usesKenneyNature(asset)) applyKenneyNature(scene, asset)
   else if (usesQuaterniusTree(asset)) applyQuaterniusTree(scene)
   const clips = new Map<string, THREE.AnimationClip>()
@@ -86,6 +89,11 @@ async function prepare(asset: string) {
 
 async function loadAssetBody(asset: string) {
   if (models.has(asset)) return
+  if (usesProceduralFoliage(asset)) {
+    await prepareTreeAssets()
+    finishModel(buildFoliageAsset(asset), [], asset)
+    return
+  }
   if (isPackagedAsset(asset)) {
     const { GLTFLoader } = await import('three/examples/jsm/loaders/GLTFLoader.js')
     const loader = new GLTFLoader()
@@ -171,6 +179,10 @@ export function instantiateModel(entry: Actor): THREE.Group {
   const model = models.get(entry.asset ?? '')
   if (!model) throw Error('GLB not prepared')
   const instance = clone(model.scene) as THREE.Group
+  if (usesProceduralFoliage(entry.asset ?? '')) {
+    const seed = Math.abs(Math.round((entry.position[0] * 73856093) ^ (entry.position[2] * 19349663) ^ (entry.position[1] * 83492791)))
+    tintFoliageInstance(instance, seed || 1)
+  }
   const clip = model.clips.get(entry.animation ?? '')
   if (clip) {
     const mixer = new THREE.AnimationMixer(instance)

@@ -63,6 +63,8 @@ export async function prepareValleyPbr(){
   const tri=valleyTriplanarStoneMaterial()
   const maps=[stone.map,stone.normalMap,stone.roughnessMap,tri.map,tri.normalMap,tri.roughnessMap,valleyBackdropMountainMaterial(0).map,valleyBackdropMountainMaterial(1).map,kenneyColormapTexture(),foliageAlphaTexture()].filter((tex):tex is THREE.Texture=>!!tex)
   await Promise.all(maps.map(wait))
+  const { prepareTreeAssets } = await import('./trees')
+  await prepareTreeAssets()
 }
 
 let stoneMaterial:THREE.MeshStandardMaterial|undefined

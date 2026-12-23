@@ -707,7 +707,7 @@ export class World {
     this.aoCamera=camera.clone()
     this.aoCamera.layers.set(0)
     host.append(renderer.domElement)
-    const target=new THREE.WebGLRenderTarget(1,1,{type:THREE.HalfFloatType,samples:4})
+    const target=new THREE.WebGLRenderTarget(1,1,{type:THREE.HalfFloatType,samples:0})
     this.composer=new EffectComposer(renderer,target)
     this.outline=new OutlinePass(new THREE.Vector2(1,1),scene,camera)
     Object.assign(this.outline,{edgeStrength:4,edgeThickness:1.2,edgeGlow:0,pulsePeriod:0})
@@ -789,10 +789,12 @@ export class World {
   }
   setTerrain(data?:Terrain){
     this.terrain.set(data)
+    this.look?.replantGrass()
     const matrix=new THREE.Matrix4()
     for(const batch of this.vegetation){
+      if(batch.userData.foliage==='grass')continue
       const total=typeof batch.userData.capacity==='number'?batch.userData.capacity:batch.count
-      const lift=batch.userData.foliage==='grass'?-.02:.008
+      const lift=.008
       for(let index=0;index<total;index++){
         batch.getMatrixAt(index,matrix)
         matrix.elements[13]=lift+this.terrain.height(matrix.elements[12],matrix.elements[14])
@@ -1239,7 +1241,7 @@ export class World {
     this.composer.setPixelRatio(this.renderer.getPixelRatio());this.composer.setSize(width,height)
     const drawing=this.renderer.getDrawingBufferSize(this.viewSize)
     const hdrPlay=this.playMode&&this.settings.ibl
-    const aoScale=this.quality>1?(hdrPlay&&this.spectatorPlay?.48:1):.5
+    const aoScale=this.quality>1?(hdrPlay&&this.spectatorPlay?.3:1):.5
     this.ssao.setSize(Math.max(1,Math.floor(drawing.x*aoScale)),Math.max(1,Math.floor(drawing.y*aoScale)))
     this.look?.resize(drawing.x,drawing.y)
     this.syncAoCamera()
@@ -1256,12 +1258,23 @@ export class World {
     uniforms.cameraInverseProjectionMatrix.value.copy(view.projectionMatrixInverse)
     uniforms.cameraNear.value=view.near;uniforms.cameraFar.value=view.far
   }
+  private ssaoKernel=16
+  private applySsaoKernel(size:number){
+    if(this.ssaoKernel===size)return
+    this.ssaoKernel=size
+    const pass=this.ssao as SSAOPass&{kernel:THREE.Vector3[],_generateSampleKernel:(kernelSize:number)=>void}
+    pass.kernel.length=0
+    pass._generateSampleKernel(size)
+    pass.ssaoMaterial.defines.KERNEL_SIZE=size
+    pass.ssaoMaterial.uniforms.kernel.value=pass.kernel
+    pass.ssaoMaterial.needsUpdate=true
+  }
   private tunePost(){
     const settings=this.settings, expensive=this.quality>0, span=Math.max(1,this.camera.far-this.camera.near)
     const playHdr=this.playMode&&settings.ibl
     const liteAo=playHdr&&this.spectatorPlay
     this.ssao.kernelRadius=this.quality===2?(liteAo?.78:this.playMode?1.1:1.35):1.05;this.ssao.minDistance=.12/span;this.ssao.maxDistance=2.6/span
-    ;(this.ssao as SSAOPass&{kernelSize:number}).kernelSize=liteAo?8:this.playMode&&this.quality===2?12:16
+    this.applySsaoKernel(liteAo?6:this.playMode&&this.quality===2?12:16)
     this.ssao.enabled=expensive&&settings.ssao&&this.quality===2&&!(this.playMode&&settings.ibl&&!this.spectatorPlay)
     this.dof.enabled=expensive&&settings.dof
     const dof=this.dof.materialBokeh.uniforms

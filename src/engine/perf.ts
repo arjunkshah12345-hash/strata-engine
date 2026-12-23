@@ -26,7 +26,8 @@ export function canBatch(live: Live, playing: boolean) {
 function batchKey(live: Live, coarse = false) {
   const entry = live.entry
   const id = entry.asset && actorUsesArt(entry) ? entry.asset : entry.kind
-  const scale = coarse && entry.asset ? '' : `|${quantScale(entry.scale)}`
+  const foliage = /\/trees\/|bush_detailed/.test(entry.asset ?? '')
+  const scale = (coarse || foliage) && entry.asset ? '' : `|${quantScale(entry.scale)}`
   return `${id}|${entry.color}${scale}`
 }
 
@@ -91,6 +92,16 @@ export class StaticBatcher {
         const instanced = new THREE.InstancedMesh(source.geometry, material, matrices.length)
         matrices.forEach((value, slot) => instanced.setMatrixAt(slot, value))
         instanced.instanceMatrix.needsUpdate = true
+        if (material instanceof THREE.MeshStandardMaterial && material.userData.strataLeaf) {
+          const tint = new THREE.Color()
+          actors.forEach((actor, slot) => {
+            const seed = Math.abs(Math.round((actor.entry.position[0] * 73856093) ^ (actor.entry.position[2] * 19349663)))
+            const hue = .24 + ((seed % 1000) / 1000) * .1
+            tint.setHSL(hue, .46, .5)
+            instanced.setColorAt(slot, tint)
+          })
+          if (instanced.instanceColor) instanced.instanceColor.needsUpdate = true
+        }
         instanced.castShadow = source.castShadow
         instanced.receiveShadow = source.receiveShadow
         instanced.frustumCulled = true
