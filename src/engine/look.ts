@@ -64,15 +64,18 @@ function installLook(){
 #endif
 `
     THREE.ShaderChunk.fog_fragment=`#ifdef USE_FOG
-	float strataHeightFog = exp( - max( vStrataWorld.y + 1.15, 0.0 ) * 0.075 );
+	float strataHeightFog = exp( - max( vStrataWorld.y + 0.85, 0.0 ) * 0.092 );
+	float strataHorizon = exp( - max( vStrataWorld.y - 2.8, 0.0 ) * 0.11 );
 	#ifdef FOG_EXP2
-		float fogFactor = 1.0 - exp( - fogDensity * fogDensity * vFogDepth * vFogDepth * strataHeightFog );
+		float fogFactor = 1.0 - exp( - fogDensity * fogDensity * vFogDepth * vFogDepth * mix( 0.72, 1.12, strataHeightFog ) );
 	#else
 		float fogFactor = smoothstep( fogNear, fogFar, vFogDepth );
 	#endif
+	float strataRange = clamp( vFogDepth / 220.0, 0.0, 1.0 );
+	vec3 strataAir = mix( vec3( 0.42, 0.58, 0.74 ), fogColor, 0.38 + strataRange * 0.48 );
 	vec3 strataView = normalize( cameraPosition - vStrataWorld );
-	float strataScatter = pow( max( dot( strataView, normalize( strataSunDirection ) ), 0.0 ), 7.0 );
-	vec3 strataFogColor = fogColor + strataSunColor * strataScatter * 0.95;
+	float strataScatter = pow( max( dot( strataView, normalize( strataSunDirection ) ), 0.0 ), 9.0 );
+	vec3 strataFogColor = strataAir + strataSunColor * strataScatter * ( 0.22 + strataHorizon * 0.18 );
 	gl_FragColor.rgb = mix( gl_FragColor.rgb, strataFogColor, clamp( fogFactor, 0.0, 1.0 ) );
 #endif
 `
@@ -511,7 +514,7 @@ export function createLook(options:{
   const farUniform={value:camera.far}
   const textureMatrix=new THREE.Matrix4()
   const textureMatrixUniform={value:textureMatrix}
-  const waterColorUniform={value:new THREE.Color('#1b6d86')}
+  const waterColorUniform={value:new THREE.Color('#0c4f5f')}
   const depth=new THREE.DepthTexture(4,4)
   const refraction=new THREE.WebGLRenderTarget(4,4,{type:THREE.HalfFloatType,samples:0,depthBuffer:true,depthTexture:depth})
   const reflection=new THREE.WebGLRenderTarget(4,4,{type:THREE.HalfFloatType,samples:0,depthBuffer:true})
@@ -628,7 +631,7 @@ export function createLook(options:{
       renderer.xr.enabled=false
       renderer.shadowMap.autoUpdate=false
       renderer.autoClear=true
-      renderer.setClearColor('#9ec8df',1)
+      renderer.setClearColor('#6a9cb8',1)
       renderer.setRenderTarget(refraction)
       renderer.clear(true,true,true)
       renderer.render(scene,camera)

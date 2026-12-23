@@ -518,3 +518,9 @@ export async function loadHdriEnvironment(url:string,pmrem:THREE.PMREMGenerator)
   const env=pmrem.fromEquirectangular(hdr)
   return env
 }
+
+/** HDR IBL exposure trim for valley skies (keeps reflections without orange wash). */
+export function hdriExposureScale(url:string){
+  if(url.includes('valley_sky'))return .82
+  return 1
+}

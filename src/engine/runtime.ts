@@ -13,7 +13,7 @@ import { SMAAPass } from 'three/examples/jsm/postprocessing/SMAAPass.js'
 import { TerrainSurface, type Terrain } from './terrain'
 import { createLook, type Look } from './look'
 import { buildValleyBackdropMountains } from './backdrop-mountains'
-import { loadHdriEnvironment, valleyBackdropMountainMaterial } from './pbr'
+import { hdriExposureScale, loadHdriEnvironment, valleyBackdropMountainMaterial } from './pbr'
 import { defaultBody, type BodySettings } from './body'
 import type { Simulation, WorkerSimulation } from './physics'
 import { instantiateModel, tickModel } from './models'
@@ -73,6 +73,12 @@ const gradeShader={
   uniforms:{tDiffuse:{value:null},contrast:{value:1},saturation:{value:1},temperature:{value:0},vignette:{value:0},gradeOn:{value:0},vignetteOn:{value:0},aoOn:{value:0}},
   vertexShader:'varying vec2 vUv;void main(){vUv=uv;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.0);}',
   fragmentShader:`varying vec2 vUv;uniform sampler2D tDiffuse;uniform float contrast;uniform float saturation;uniform float temperature;uniform float vignette;uniform float gradeOn;uniform float vignetteOn;uniform float aoOn;
+    vec3 strataAcesApprox( vec3 x ) {
+      x = max( x, vec3( 0.0 ) );
+      vec3 a = x * ( 2.51 * x + 0.03 );
+      vec3 b = x * ( 2.43 * x + 0.59 ) + 0.14;
+      return clamp( a / b, 0.0, 1.0 );
+    }
     void main(){
       vec3 color=texture2D(tDiffuse,vUv).rgb;
       if(aoOn>.5){
@@ -82,10 +88,17 @@ const gradeShader={
         color *= mix( 1.0, 0.72, strataContact * 0.35 );
       }
       if(gradeOn>.5){
-        color*=vec3(1.0+temperature*.18,1.0,1.0-temperature*.22);
         float luma=dot(color,vec3(.2126,.7152,.0722));
+        color = mix( color, color * vec3( 0.94, 1.05, 0.98 ), smoothstep( 0.08, 0.42, luma ) * 0.35 );
+        color = mix( color, color * vec3( 0.98, 1.04, 1.06 ), ( 1.0 - smoothstep( 0.02, 0.55, luma ) ) * 0.42 );
+        color*=vec3(1.0+temperature*.11,1.0+ temperature * 0.02,1.0-temperature*.14);
+        float maxC = max( max( color.r, color.g ), color.b );
+        color = mix( color, color * vec3( 0.94, 1.08, 0.9 ), smoothstep( 0.22, 0.72, color.g - color.r * 0.45 ) * 0.28 );
+        color = mix( color, color * vec3( 0.92, 0.98, 1.08 ), smoothstep( 0.28, 0.85, color.b - color.r ) * 0.22 );
+        luma=dot(color,vec3(.2126,.7152,.0722));
         color=mix(vec3(luma),color,saturation);
-        color=pow(max(color,0.0)/.18,vec3(contrast))*.18;
+        color = strataAcesApprox( color * 1.04 );
+        color=mix(color,pow(max(color,0.0)/.18,vec3(contrast))*.18,.65);
       }
       if(vignetteOn>.5){
         vec2 p=vUv*2.0-1.0;
@@ -93,6 +106,36 @@ const gradeShader={
         color*=mix(1.0,1.0-edge,vignette);
       }
       gl_FragColor=vec4(max(color,0.0),1.0);
+    }`,
+}
+
+const godRayShader={
+  name:'StrataGodRays',
+  uniforms:{tDiffuse:{value:null},sunUv:{value:new THREE.Vector2(0.62,0.28)},sunStrength:{value:0},sunVisible:{value:0}},
+  vertexShader:'varying vec2 vUv;void main(){vUv=uv;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.0);}',
+  fragmentShader:`varying vec2 vUv;uniform sampler2D tDiffuse;uniform vec2 sunUv;uniform float sunStrength;uniform float sunVisible;
+    void main(){
+      vec3 color = texture2D( tDiffuse, vUv ).rgb;
+      if ( sunVisible > 0.5 && sunStrength > 0.001 ) {
+        vec2 dir = sunUv - vUv;
+        float dist = length( dir );
+        vec3 accum = vec3( 0.0 );
+        float weight = 0.0;
+        for ( int i = 0; i < 7; i++ ) {
+          float t = float( i + 1 ) / 7.0;
+          vec2 sampleUv = vUv + dir * t * 0.55;
+          float lum = dot( texture2D( tDiffuse, sampleUv ).rgb, vec3( 0.33, 0.55, 0.22 ) );
+          float w = 1.0 - t * 0.82;
+          accum += vec3( lum ) * w;
+          weight += w;
+        }
+        float rays = accum.r / max( weight, 0.001 );
+        float shaft = pow( max( dot( normalize( dir ), vec2( 0.0, 1.0 ) ), 0.0 ), 5.5 );
+        shaft *= 1.0 - smoothstep( 0.02, 0.55, dist );
+        shaft *= smoothstep( -0.15, 0.35, sunUv.y );
+        color += vec3( 1.0, 0.94, 0.82 ) * rays * shaft * sunStrength * 0.52;
+      }
+      gl_FragColor = vec4( color, 1.0 );
     }`,
 }
 
@@ -558,6 +601,7 @@ export class World {
   ssao!:SSAOPass
   dof!:BokehPass
   grade!:ShaderPass
+  godRays!:ShaderPass
   smaa!:SMAAPass
   look?:Look
   aoCamera!:THREE.PerspectiveCamera
@@ -616,6 +660,7 @@ export class World {
   private shadowTick=0
   private readonly centerRay=new THREE.Raycaster()
   private readonly ndcCenter=new THREE.Vector2(0,0)
+  private readonly sunScreen=new THREE.Vector3()
   constructor(host:HTMLElement){
     const {scene,renderer,camera}=this
     this.renderCamera=camera
@@ -625,8 +670,8 @@ export class World {
     renderer.toneMapping=THREE.ACESFilmicToneMapping
     this.pmrem=new THREE.PMREMGenerator(renderer)
     this.probe.scale.setScalar(450)
-    this.probe.material.uniforms.turbidity.value=3.2;this.probe.material.uniforms.rayleigh.value=2.4
-    this.probe.material.uniforms.mieCoefficient.value=.006;this.probe.material.uniforms.mieDirectionalG.value=.82
+    this.probe.material.uniforms.turbidity.value=2.25;this.probe.material.uniforms.rayleigh.value=2.85
+    this.probe.material.uniforms.mieCoefficient.value=.0048;this.probe.material.uniforms.mieDirectionalG.value=.84
     this.probeScene.add(this.probe)
     camera.layers.enable(1);camera.layers.enable(2)
     this.aoCamera=camera.clone()
@@ -645,17 +690,19 @@ export class World {
     if(depth)depth.fog=false
     this.grade=new ShaderPass(gradeShader)
     this.grade.enabled=false
+    this.godRays=new ShaderPass(godRayShader)
+    this.godRays.enabled=false
     this.smaa=new SMAAPass()
-    for(const pass of [new RenderPass(scene,camera),this.ssao,this.outline,this.bloom,this.dof,this.grade,this.smaa,new OutputPass()])this.composer.addPass(pass)
+    for(const pass of [new RenderPass(scene,camera),this.ssao,this.outline,this.bloom,this.godRays,this.dof,this.grade,this.smaa,new OutputPass()])this.composer.addPass(pass)
     new ResizeObserver(()=>{if(host.clientWidth&&host.clientHeight)this.fitFrame()}).observe(host)
     this.sky.scale.setScalar(1800);this.sky.layers.set(1);scene.add(this.sky)
-    this.sky.material.uniforms.turbidity.value=3.2;this.sky.material.uniforms.rayleigh.value=2.4
-    this.sky.material.uniforms.mieCoefficient.value=.006;this.sky.material.uniforms.mieDirectionalG.value=.82
+    this.sky.material.uniforms.turbidity.value=2.25;this.sky.material.uniforms.rayleigh.value=2.85
+    this.sky.material.uniforms.mieCoefficient.value=.0048;this.sky.material.uniforms.mieDirectionalG.value=.84
     const points=new Float32Array(2400*3)
     for(let index=0;index<2400;index++){const point=new THREE.Vector3().randomDirection();point.y=Math.abs(point.y);point.multiplyScalar(1000).toArray(points,index*3)}
     this.stars=new THREE.Points(new THREE.BufferGeometry().setAttribute('position',new THREE.BufferAttribute(points,3)),new THREE.PointsMaterial({color:'#dfe9ff',size:1.6,sizeAttenuation:false,transparent:true,fog:false,depthWrite:false}))
     this.stars.layers.set(1);scene.add(this.stars)
-    scene.fog=new THREE.FogExp2('#b7daec',.014)
+    scene.fog=new THREE.FogExp2('#9eb8d0',.014)
     this.sun.layers.enable(2);this.hemi.layers.enable(2)
     scene.add(this.objects,this.hemi,this.sun,this.sun.target)
     this.sun.castShadow=true
@@ -713,14 +760,24 @@ export class World {
     this.sky.material.uniforms.sunPosition.value.copy(direction)
     this.sun.position.copy(direction).multiplyScalar(60)
     const day=smooth(-.12,.28,elevation), sunset=day*(1-smooth(.06,.5,elevation)), lit=smooth(-.03,.12,elevation)
-    this.sun.intensity=2.7*lit;this.sun.color.copy(mix('#ffe7c4','#ff8f4f',sunset))
-    this.hemi.intensity=.5+1.05*day;this.hemi.color.copy(mix('#5b6fa6','#fffaff',day));this.hemi.groundColor.copy(mix('#243042','#b8c0c8',day))
+    const sunsetHint=Math.min(1,sunset*.55)
+    const skyUniforms=this.sky.material.uniforms
+    skyUniforms.turbidity.value=2.05+sunsetHint*.85
+    skyUniforms.rayleigh.value=2.92-sunsetHint*.35
+    this.sun.intensity=2.85*lit;this.sun.color.copy(mix('#fff0d8','#ffc078',sunsetHint))
+    this.hemi.intensity=.48+.98*day
+    this.hemi.color.copy(mix('#6a8fc8','#e8f0ff',day))
+    this.hemi.groundColor.copy(mix('#2a3428','#98a890',day))
     const fog=this.scene.fog as THREE.FogExp2
-    fog.color.copy(mix('#1a2238','#9aaed0',day).lerp(new THREE.Color('#e6a36e'),Math.min(1,sunset*.85+.22)));fog.density=settings.fog*(.92+.18*sunset)
+    const fogBase=mix('#4a6278','#a8bdd4',day)
+    fogBase.lerp(new THREE.Color('#c4a882'),sunsetHint*.22)
+    fog.color.copy(fogBase)
+    fog.density=settings.fog*(.88+.12*sunsetHint)
     ;(this.stars.material as THREE.PointsMaterial).opacity=1-smooth(-.05,.12,elevation)
-    this.renderer.toneMappingExposure=settings.exposure*(.62+.28*day)
+    this.renderer.toneMappingExposure=settings.exposure*(.68+.22*day)
     this.look?.sync(direction,this.sun.color)
-    this.scene.environmentIntensity=settings.envIntensity??.72
+    const iblScale=settings.ibl?hdriExposureScale(settings.ibl):1
+    this.scene.environmentIntensity=(settings.envIntensity??.72)*iblScale
     const dusk=settings.ibl?1.15+3.8*(1-day):1.6+6*(1-day)
     glow.emissiveIntensity=dusk
     this.tunePost()
@@ -1219,6 +1276,11 @@ export class World {
     grade.vignette.value=settings.vignetteStrength;grade.gradeOn.value=settings.grade?1:0;grade.vignetteOn.value=settings.vignette?1:0
     grade.aoOn.value=settings.ssao&&!this.ssao.enabled?1:0
     this.grade.enabled=(settings.grade||settings.vignette||(settings.ssao&&!this.ssao.enabled))&&!(this.playMode&&this.quality===1)
+  const hours=this.settings.time, phase=(hours-6)/12*Math.PI, elevation=Math.sin(phase)
+  const dayLit=smooth(-.12,.28,elevation)
+  const shaftOn=this.quality===2&&!this.benchOrbit&&this.playMode
+  this.godRays.enabled=shaftOn&&settings.bloom>.05
+  this.godRays.uniforms.sunStrength.value=settings.ibl?(dayLit>.15?.34:.22):(dayLit>.12?.42:.32)
     if(this.benchOrbit){
       this.outline.enabled=false
       this.smaa.enabled=false
@@ -1226,6 +1288,7 @@ export class World {
       this.bloom.enabled=false
       this.dof.enabled=false
       this.grade.enabled=false
+      this.godRays.enabled=false
     }
   }
   private refreshEnvironment(force=false){
@@ -1255,10 +1318,11 @@ export class World {
       ?`${sun.x.toFixed(2)}:${sun.y.toFixed(2)}:${sun.z.toFixed(2)}:${size}`
       :`${bucket.toFixed(1)}:${size}`
     const minGap=cycling?200:this.playMode?6000:1200
-    if(!force&&this.playMode&&!cycling&&this.scene.environment){this.envDirty=false;return}
+    if(!force&&this.playMode&&!cycling&&this.scene.environment&&!document.hidden){this.envDirty=false;return}
     if(!force&&key===this.envKey&&this.scene.environment){this.envDirty=false;return}
     const now=performance.now()
-    if(!force&&this.envKey&&(document.hidden||now-this.envAt<minGap)){this.envDirty=true;return}
+    if(!force&&!this.scene.environment)this.envDirty=true
+    if(!force&&this.scene.environment&&this.envKey&&(document.hidden||now-this.envAt<minGap)){this.envDirty=true;return}
     try{
       const next=this.pmrem.fromScene(this.probeScene,.05,1,200,{size})
       const previous=this.envTarget
@@ -1334,6 +1398,13 @@ export class World {
     strataWindTime.value=time
     if(this.envDirty)this.refreshEnvironment()
     if(dt>0)this.updateAutofocus(dt)
+    if(this.godRays.enabled){
+      const view=this.renderCamera??this.camera
+      this.sunScreen.copy(this.sun.position).project(view)
+      const rays=this.godRays.uniforms
+      rays.sunUv.value.set(this.sunScreen.x*.5+.5,this.sunScreen.y*.5+.5)
+      rays.sunVisible.value=this.sunScreen.z<1&&this.sunScreen.z>0&&this.sunScreen.x>-1.2&&this.sunScreen.x<1.2&&this.sunScreen.y>-1.2&&this.sunScreen.y<1.2?1:0
+    }
     if(this.ssao.enabled)this.syncAoCamera()
     if(this.benchOrbit)this.perf={frustumCulled:0,lodSwapped:0,instances:this.staticBatcher.root.children.reduce((sum,child)=>sum+((child as THREE.InstancedMesh).count??0),0)}
     else{
