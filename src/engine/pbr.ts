@@ -15,12 +15,19 @@ function wireTexture(texture:THREE.Texture,color:boolean){
 }
 
 function wait(texture:THREE.Texture){
-  const image=texture.image as HTMLImageElement|undefined
-  if(image?.complete&&image.naturalWidth)return Promise.resolve()
-  if(!image)return Promise.resolve()
   return new Promise<void>((resolve,reject)=>{
-    image.onload=()=>resolve()
-    image.onerror=()=>reject(new Error('PBR texture failed'))
+    const check=()=>{
+      const image=texture.image as HTMLImageElement|HTMLCanvasElement|undefined
+      if(!image){setTimeout(check,16);return}
+      if(typeof HTMLImageElement!=='undefined'&&image instanceof HTMLImageElement){
+        if(image.complete&&image.naturalWidth){resolve();return}
+        image.addEventListener('load',()=>resolve(),{once:true})
+        image.addEventListener('error',()=>reject(new Error('PBR texture failed')),{once:true})
+        return
+      }
+      resolve()
+    }
+    check()
   })
 }
 
@@ -164,32 +171,32 @@ vec3 strataLo = ${shadow};
 float strataMacro = sin( vStrataTriWorld.x * 0.05 + vStrataTriWorld.z * 0.06 ) * 0.5 + 0.5;
 vec3 strataTint = mix( strataLo, strataHi, strataMacro );
 float strataAerialRange = length( vStrataTriWorld - cameraPosition );
-float strataAerial = smoothstep( 42.0, 128.0, strataAerialRange );
-vec3 strataLit = outgoingLight * mix( vec3( 1.0 ), strataTint, 0.22 );
+float strataAerial = smoothstep( 96.0, 210.0, strataAerialRange );
+vec3 strataLit = outgoingLight * mix( vec3( 1.0 ), strataTint, 0.12 );
 vec3 strataGray = vec3( dot( strataLit, vec3( 0.299, 0.587, 0.114 ) ) );
-strataLit = mix( strataLit, strataGray, strataAerial * 0.76 );
-vec3 strataSky = vec3( 0.50, 0.64, 0.78 );
+strataLit = mix( strataLit, strataGray, strataAerial * 0.22 );
+vec3 strataSky = vec3( 0.42, 0.58, 0.74 );
 #ifdef USE_FOG
-strataLit = mix( strataLit, strataSky, strataAerial * 0.99 );
+strataLit = mix( strataLit, strataSky, strataAerial * 0.24 );
 #endif
 float strataRim = pow( max( dot( normalize( vStrataTriNormal ), normalize( -strataSunDirection ) ), 0.0 ), 3.6 );
 strataLit += strataSunColor * strataRim * ( 1.0 - strataAerial * 0.92 ) * 0.07;
 gl_FragColor = vec4( strataLit, diffuseColor.a );`,
     )
   }
-  material.customProgramCacheKey=()=>`strata-backdrop-v7-${highlight}-${shadow}-${scale}`
+  material.customProgramCacheKey=()=>`strata-backdrop-v9-${highlight}-${shadow}-${scale}`
 }
 
 /** Distant sky-ring mountains: triplanar rock read, desaturated aerial fade (not flat tint blobs). */
 export function valleyBackdropMountainMaterial(variant:0|1=0){
   const cached=backdropMaterials[variant]
-  if(cached&&cached.userData.strataBackdrop==='v7')return cached
+  if(cached&&cached.userData.strataBackdrop==='v9')return cached
   const base=valleyStoneMaterial().clone()
   const tints=variant===0
     ? ['vec3(0.70, 0.76, 0.82)', 'vec3(0.58, 0.66, 0.74)'] as const
     : ['vec3(0.64, 0.72, 0.80)', 'vec3(0.52, 0.62, 0.72)'] as const
   installBackdropAerial(base,.048,tints[0],tints[1])
-  base.userData.strataBackdrop='v7'
+  base.userData.strataBackdrop='v9'
   backdropMaterials[variant]=base
   return base
 }
@@ -197,7 +204,7 @@ export function valleyBackdropMountainMaterial(variant:0|1=0){
 let woodMaterial:THREE.MeshStandardMaterial|undefined
 export function valleyWoodMaterial(){
   if(woodMaterial)return woodMaterial
-  const base=pbrTerrainBase('dirt')
+  const base='/assets/pbr/wood'
   woodMaterial=new THREE.MeshStandardMaterial({
     color:'#fff6ea',
     map:wireTexture(loader.load(`${base}/color.jpg`),true),
@@ -287,14 +294,6 @@ function stripMaterialMaps(material:THREE.MeshStandardMaterial){
   material.alphaTest=0
 }
 
-function knightMapDebug(material:THREE.MeshStandardMaterial){
-  const map=material.map
-  const image=map?.image as HTMLImageElement|{width:number,height:number}|undefined
-  const w=image&&'naturalWidth' in image?image.naturalWidth:image?.width??0
-  const h=image&&'naturalHeight' in image?image.naturalHeight:image?.height??0
-  console.info(`[strata-knight] material=${material.name||'?'} map=${map?.name||map?.uuid||'none'} size=${w}x${h}`)
-}
-
 function knightMaterialSource(material:THREE.Material){
   if(material instanceof THREE.MeshStandardMaterial)return material
   if(material instanceof THREE.MeshPhysicalMaterial){
@@ -310,37 +309,37 @@ function knightMaterialSource(material:THREE.Material){
 }
 
 function applyKnightMaterial(material:THREE.MeshStandardMaterial){
-  knightMapDebug(material)
   stripMaterialMaps(material)
   const name=(material.name||'').toLowerCase()
   material.customProgramCacheKey=()=>`strata-knight-v5-${name}`
   material.flatShading=false
   if(/armor|plate|mail|steel|helmet|sword|shield/i.test(name)){
-    material.color.setRGB(.122,.122,.122)
-    material.metalness=.46
-    material.roughness=.48
-    material.envMapIntensity=.72
+    material.color.setRGB(.62,.64,.68)
+    material.metalness=.48
+    material.roughness=.4
+    material.envMapIntensity=.9
   }else if(/boot|leather|cloth|fabric|cape|tunic|glove/i.test(name)){
-    material.color.setRGB(.12,.08,.05)
-    material.metalness=.12
-    material.roughness=.86
-    material.envMapIntensity=.68
+    material.color.setRGB(.28,.16,.09)
+    material.metalness=.08
+    material.roughness=.82
+    material.envMapIntensity=.55
   }else if(/skin|face|hand/i.test(name)){
-    material.color.setRGB(.62,.47,.28)
-    material.metalness=.04
-    material.roughness=.72
-    material.envMapIntensity=.66
+    material.color.setRGB(.72,.52,.38)
+    material.metalness=.02
+    material.roughness=.68
+    material.envMapIntensity=.32
   }else{
     const lum=material.color.r*.2126+material.color.g*.7152+material.color.b*.0722
     if(lum<.24){
-      material.color.setRGB(.122,.122,.122)
-      material.metalness=.44
-      material.roughness=.5
+      material.color.setRGB(.48,.51,.56)
+      material.metalness=.58
+      material.roughness=.36
     }else{
+      material.color.setRGB(.46,.32,.22)
       material.metalness=.06
-      material.roughness=.8
+      material.roughness=.78
     }
-    material.envMapIntensity=.72
+    material.envMapIntensity=.6
   }
   material.needsUpdate=true
 }
@@ -348,6 +347,7 @@ function applyKnightMaterial(material:THREE.MeshStandardMaterial){
 export function applyKnightAsset(root:THREE.Object3D){
   root.traverse(object=>{
     if(!(object instanceof THREE.Mesh))return
+    if(!object.geometry.getAttribute('uv'))ensurePlanarUvs(object.geometry)
     const slot=Array.isArray(object.material)?object.material:[object.material]
     const next=slot.map(entry=>{
       const source=knightMaterialSource(entry)
@@ -355,6 +355,26 @@ export function applyKnightAsset(root:THREE.Object3D){
       const material=source.userData.owned?source:source.clone()
       material.userData.owned=true
       applyKnightMaterial(material)
+      const name=(material.name||'').toLowerCase()
+      if(/armor|plate|mail|steel|helmet|sword|shield/i.test(name)){
+        const stone=valleyStoneMaterial()
+        material.map=stone.map
+        material.normalMap=stone.normalMap
+        material.roughnessMap=stone.roughnessMap
+        material.normalScale=new THREE.Vector2(.45,.45)
+      }else if(/boot|leather|cloth|fabric|cape|tunic|glove/i.test(name)){
+        const wood=valleyWoodMaterial()
+        material.map=wood.map
+        material.normalMap=wood.normalMap
+        material.roughnessMap=wood.roughnessMap
+        material.normalScale=new THREE.Vector2(.35,.35)
+      }else{
+        const stone=valleyStoneMaterial()
+        material.map=stone.map
+        material.roughnessMap=stone.roughnessMap
+        material.normalMap=stone.normalMap
+        material.normalScale=new THREE.Vector2(.22,.22)
+      }
       return material
     })
     object.material=Array.isArray(object.material)?next:next[0]!
@@ -395,22 +415,27 @@ function attachFoliageTint(material:THREE.MeshStandardMaterial){
     if(shader.fragmentShader.includes('strataLeafHash'))return
     shader.fragmentShader=shader.fragmentShader.replace('#include <color_fragment>',`#include <color_fragment>
 float strataLeafHash = fract( sin( dot( vec3( vMapUv, 1.0 ), vec3( 12.9898, 78.233, 37.719 ) ) ) * 43758.5453 );
-diffuseColor.rgb *= mix( 0.9, 1.08, strataLeafHash );`)
+diffuseColor.rgb *= mix( 0.78, 1.16, strataLeafHash );
+diffuseColor.rgb = mix( diffuseColor.rgb, diffuseColor.rgb * vec3( 0.72, 0.9, 0.55 ), smoothstep( 0.55, 0.95, strataLeafHash ) * 0.35 );`)
   }
 }
 
 function makeSolidCanopyMaterial(source:THREE.MeshStandardMaterial){
-  const leaf=source.clone()
-  leaf.metalness=0
-  leaf.roughness=.92
-  leaf.flatShading=false
-  leaf.color.copy(source.color).lerp(new THREE.Color('#4a8438'),.45)
+  const leaf=makeArtMaterial('foliage',source)
+  leaf.alphaMap=null
+  leaf.alphaTest=0
+  leaf.transparent=false
+  leaf.side=THREE.DoubleSide
+  leaf.color.copy(source.color).lerp(new THREE.Color('#2f6a2c'),.46)
+  leaf.normalScale=new THREE.Vector2(1.05,1.05)
+  if(leaf.map){leaf.map=leaf.map.clone();leaf.map.repeat.set(2.6,2.6);leaf.map.needsUpdate=true}
+  if(leaf.normalMap){leaf.normalMap=leaf.normalMap.clone();leaf.normalMap.repeat.set(2.6,2.6);leaf.normalMap.needsUpdate=true}
   leaf.emissive.set('#000000')
   leaf.emissiveIntensity=0
-  stripMaterialMaps(leaf)
-  leaf.userData.owned=true
   leaf.userData.strataSolidCanopy=true
   attachTreeWind(leaf,'solid')
+  attachFoliageTint(leaf)
+  leaf.customProgramCacheKey=()=>`strata-solid-canopy-${leaf.name}`
   leaf.needsUpdate=true
   return leaf
 }
@@ -458,11 +483,15 @@ export function usesValleyRuin(asset:string){return /\/ruins\//.test(asset)}
 export function usesValleyStone(asset:string){return usesValleyCliff(asset)||usesValleyRuin(asset)}
 
 export function usesKenneyNature(asset:string){
-  return /\/(foliage|rocks)\/|rock_large\.glb/.test(asset)
+  return (/\/(foliage|rocks)\/|rock_large\.glb|\/trees\/oak\.glb/.test(asset)) && !/quaternius_rock\.glb/.test(asset)
+}
+
+export function usesQuaterniusRock(asset:string){
+  return /quaternius_rock\.glb/.test(asset)
 }
 
 export function usesQuaterniusTree(asset:string){
-  return /\/trees\/(oak|birch)\.glb/.test(asset)
+  return /\/trees\/birch\.glb/.test(asset)
 }
 
 export function applyValleyStone(root:THREE.Object3D,asset:string){
@@ -475,7 +504,8 @@ export function applyValleyStone(root:THREE.Object3D,asset:string){
   })
 }
 
-export function applyKenneyNature(root:THREE.Object3D){
+export function applyKenneyNature(root:THREE.Object3D,asset=''){
+  const rock=/\/rocks\/|rock_large\.glb/.test(asset)
   root.traverse(object=>{
     if(!(object instanceof THREE.Mesh))return
     ensurePlanarUvs(object.geometry)
@@ -484,47 +514,60 @@ export function applyKenneyNature(root:THREE.Object3D){
     const next=materials.map(entry=>{
       if(!(entry instanceof THREE.MeshStandardMaterial))return entry
       const name=materialName(entry)
+      if(rock){
+        const stone=valleyPathStoneMaterial().clone()
+        stone.userData.owned=true
+        stone.color.set(name==='grass'?'#8d9078':'#c8c0b4')
+        stone.flatShading=false
+        return stone
+      }
       if(foliageNames.test(name)){
-        const leaf=makeArtMaterial('foliage',entry)
-        leaf.color.copy(entry.color).lerp(new THREE.Color('#4e8a38'),.48)
+        const leaf=makeSolidCanopyMaterial(entry)
+        leaf.color.copy(entry.color).lerp(new THREE.Color('#3f7a34'),.28)
         return leaf
       }
-      if(barkNames.test(name))return makeArtMaterial('kenney',entry)
+      if(barkNames.test(name))return makeArtMaterial('bark',entry)
       return makeArtMaterial('kenney',entry)
     })
     object.material=Array.isArray(source)?next:next[0]!
   })
 }
 
+export function applyQuaterniusRock(root:THREE.Object3D){
+  const stone=valleyPathStoneMaterial()
+  root.traverse(object=>{
+    if(!(object instanceof THREE.Mesh))return
+    if(!object.geometry.getAttribute('uv'))ensurePlanarUvs(object.geometry)
+    const material=stone.clone()
+    material.userData.owned=true
+    material.color.set('#c4bdb2')
+    object.material=material
+    object.castShadow=true
+    object.receiveShadow=true
+  })
+}
+
 export function applyQuaterniusTree(root:THREE.Object3D){
   root.traverse(object=>{
     if(!(object instanceof THREE.Mesh))return
-    const hasUv=!!object.geometry.getAttribute('uv')
+    if(!object.geometry.getAttribute('uv'))ensurePlanarUvs(object.geometry)
     const source=object.material
     const materials=Array.isArray(source)?source:[source]
     const next=materials.map(entry=>{
       if(!(entry instanceof THREE.MeshStandardMaterial))return entry
       const name=materialName(entry)
       if(foliageNames.test(name)){
-        if(!hasUv)return makeSolidCanopyMaterial(entry)
-        const leaf=makeArtMaterial('foliage',entry)
-        leaf.color.copy(entry.color).lerp(new THREE.Color('#5f9340'),.58)
-        leaf.alphaTest=.32
+        object.geometry.computeVertexNormals()
+        const leaf=makeSolidCanopyMaterial(entry)
+        leaf.color.copy(entry.color).lerp(new THREE.Color('#3d7a32'),.22)
+        leaf.flatShading=false
         return leaf
-      }
-      if(!hasUv){
-        const bark=entry.clone()
-        bark.metalness=0
-        bark.roughness=.9
-        bark.color.copy(entry.color).lerp(new THREE.Color('#6a4d38'),.18)
-        bark.userData.owned=true
-        return bark
       }
       const bark=makeArtMaterial('bark',entry)
       bark.flatShading=false
       bark.metalness=0
       bark.roughness=.92
-      bark.color.copy(entry.color).lerp(new THREE.Color('#6a4d38'),.22)
+      bark.color.copy(entry.color).lerp(new THREE.Color('#8a6848'),.18)
       bark.userData.owned=true
       return bark
     })
@@ -545,6 +588,10 @@ export async function loadHdriEnvironment(url:string,pmrem:THREE.PMREMGenerator)
   }
   const env=pmrem.fromEquirectangular(hdr)
   return env
+}
+
+export function cachedHdriTexture(url:string){
+  return hdrCache.get(url)
 }
 
 /** HDR IBL exposure trim for valley skies (keeps reflections without orange wash). */

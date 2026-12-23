@@ -2107,6 +2107,7 @@ renderer.setAnimationLoop(now=>{
     stageValleyHero:()=>void
     lockQuality:()=>void
     prepareValleyCapture:()=>void
+    hideCaptureMarkers:()=>void
   }
 }).__strataE2e={
   playReady:()=>playing&&!booting&&!!world.simulation,
@@ -2159,6 +2160,12 @@ renderer.setAnimationLoop(now=>{
     world.look?.setPlayLean(true)
     world.setQuality(2)
     quality.value='2'
+  },
+  hideCaptureMarkers:()=>{
+    for(const actor of world.live){
+      if(actor.entry.kind==='PlayerStart'||actor.entry.kind==='Waypoint'||actor.entry.kind==='Spawn'||actor.entry.kind==='Enemy')actor.object.visible=false
+    }
+    if(world.pawn)world.pawn.visible=true
   },
 }
 ;(window as Window & {__strataTerrainHit?:()=>{x:number,y:number}|null}).__strataTerrainHit=()=>{

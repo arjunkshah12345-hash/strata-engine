@@ -52,34 +52,41 @@ const browser = await chromium.launch({
 })
 const context = await browser.newContext({ viewport: { width: 1920, height: 1080 } })
 const page = await context.newPage()
+page.on('console', msg => { if (msg.type() === 'error') console.error('page', msg.text()) })
+page.on('pageerror', err => console.error('pageerror', err))
 await page.goto(`${origin}/editor/#template=valley`, { waitUntil: 'domcontentloaded' })
 await page.waitForFunction(() => {
   const text = document.querySelector('#status')?.textContent ?? ''
-  return (text === 'Ready' || text.startsWith('Software GPU')) && document.body.inert === false
+  return text === 'Ready' && document.body.inert === false
 }, null, { timeout: 60000 })
+await page.evaluate(() => window.__strataE2e?.lockQuality?.())
 await page.selectOption('#quality', '2')
-await page.waitForTimeout(2600)
+await page.waitForTimeout(3200)
 await page.locator('#simulate').click()
 await page.waitForFunction(() => (document.querySelector('#status')?.textContent ?? '').startsWith('Simulating'), null, { timeout: 45000 })
+await page.evaluate(() => window.__strataE2e?.lockQuality?.())
 await page.waitForFunction(() => {
   const raw = document.querySelector('#view')?.dataset.gltfReady ?? ''
   const total = Number(document.querySelector('#view')?.dataset.gltfAssets ?? '0')
   const [ready, need] = raw.split('/').map(Number)
   return total >= 8 && need >= 8 && ready === need
 }, null, { timeout: 60000 })
+await page.waitForFunction(() => /^[1-9]\d+x[1-9]\d+x[1-9]\d+$/.test(document.querySelector('#view')?.dataset.terrainPbr ?? ''), null, { timeout: 30000 })
 await page.waitForTimeout(4200)
 await page.keyboard.press('Digit1')
 await page.waitForTimeout(800)
 await page.evaluate(() => {
-  window.__strataE2e?.poseSpectatorPawn?.(0.1, 1.84, -0.15, 2.78)
+  window.__strataE2e?.poseSpectatorPawn?.(0.1, 1.12, -0.15, 2.78)
+  window.__strataE2e?.hideCaptureMarkers?.()
 })
 await page.waitForTimeout(3200)
 await page.waitForFunction(() => {
   const fps = Number(document.querySelector('#view')?.dataset.perfFps ?? '0')
-  return fps >= 45
+  return fps >= 40
 }, null, { timeout: 60000 })
 const epicFps = await page.evaluate(() => Number(document.querySelector('#view')?.dataset.perfFps ?? '0'))
 if (epicFps < 40) throw new Error(`valley Epic FPS ${epicFps} (want ≥40)`)
+console.log('terrainPbr', await page.evaluate(() => document.querySelector('#view')?.dataset.terrainPbr ?? ''), 'fps', epicFps)
 await page.evaluate(() => {
   document.querySelector('#hint')?.setAttribute('hidden', '')
   document.querySelector('#fps')?.setAttribute('hidden', '')

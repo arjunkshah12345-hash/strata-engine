@@ -13,7 +13,7 @@ import { SMAAPass } from 'three/examples/jsm/postprocessing/SMAAPass.js'
 import { TerrainSurface, type Terrain } from './terrain'
 import { createLook, type Look } from './look'
 import { buildValleyBackdropMountains } from './backdrop-mountains'
-import { hdriExposureScale, loadHdriEnvironment, valleyBackdropMountainMaterial } from './pbr'
+import { cachedHdriTexture, hdriExposureScale, loadHdriEnvironment, valleyBackdropMountainMaterial } from './pbr'
 import { defaultBody, type BodySettings } from './body'
 import type { Simulation, WorkerSimulation } from './physics'
 import { instantiateModel, tickModel } from './models'
@@ -106,6 +106,19 @@ const gradeShader={
         color*=mix(1.0,1.0-edge,vignette);
       }
       gl_FragColor=vec4(max(color,0.0),1.0);
+    }`,
+}
+
+const hdrClampShader={
+  name:'StrataHdrClamp',
+  uniforms:{tDiffuse:{value:null},maxValue:{value:12}},
+  vertexShader:'varying vec2 vUv;void main(){vUv=uv;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.0);}',
+  fragmentShader:`varying vec2 vUv;uniform sampler2D tDiffuse;uniform float maxValue;
+    void main(){
+      vec4 texel=texture2D(tDiffuse,vUv);
+      vec3 color=texel.rgb;
+      if(!(color.r>=0.0)||!(color.g>=0.0)||!(color.b>=0.0))color=vec3(0.0);
+      gl_FragColor=vec4(min(color,vec3(maxValue)),texel.a);
     }`,
 }
 
@@ -382,8 +395,17 @@ function mapTexture(url:string){
   if(!texture){
     texture=new THREE.TextureLoader().load(url)
     texture.colorSpace=THREE.SRGBColorSpace
+    texture.wrapS=texture.wrapT=THREE.RepeatWrapping
     textures.set(url,texture)
   }
+  return texture
+}
+function tiledMap(url:string,repeatX:number,repeatY:number,color:boolean){
+  const texture=mapTexture(url).clone()
+  texture.wrapS=texture.wrapT=THREE.RepeatWrapping
+  texture.repeat.set(repeatX,repeatY)
+  texture.colorSpace=color?THREE.SRGBColorSpace:THREE.NoColorSpace
+  texture.needsUpdate=true
   return texture
 }
 export function retainMaps(entries:Actor[]){
@@ -421,12 +443,16 @@ export function applyLook(root:THREE.Object3D,entry:Actor){
       if(entry.emissive!==undefined)unique.emissive.set(entry.emissive)
       if(entry.emissiveIntensity!==undefined)unique.emissiveIntensity=entry.emissiveIntensity
       if(entry.map){
+        const wood=entry.map.includes('/pbr/wood/')
+        const span=Math.max(Math.abs(entry.scale[0]),Math.abs(entry.scale[2]))
+        const repeatX=wood?Math.max(3.4,Math.abs(entry.scale[0])*5.2):Math.max(1,span*1.15)
+        const repeatY=wood?Math.max(1.8,Math.abs(entry.scale[2])*4.6):Math.max(1,span*1.15)
         if(pbr){
-          unique.map=pbr.color
-          unique.normalMap=pbr.normal
-          unique.roughnessMap=pbr.rough
+          unique.map=tiledMap(entry.map,repeatX,repeatY,true)
+          unique.normalMap=tiledMap(entry.map.replace(/color\.jpg$/i,'normal.jpg'),repeatX,repeatY,false)
+          unique.roughnessMap=tiledMap(entry.map.replace(/color\.jpg$/i,'roughness.jpg'),repeatX,repeatY,false)
           unique.normalScale=new THREE.Vector2(.75,.75)
-        }else{unique.map=mapTexture(entry.map)}
+        }else{unique.map=tiledMap(entry.map,repeatX,repeatY,true)}
         unique.flatShading=false
       }
       changed=true
@@ -494,7 +520,10 @@ export function model(entry:Actor){
     case 'Crate':
       mesh(root,box,color,0,.55,0,1.1,1.1,1.1)
       root.add(new THREE.LineSegments(crateEdges,crateInk).translateY(.55));root.children[1].scale.setScalar(1.11);break
-    case 'Platform': mesh(root,box,color,0,.2,0,4,.4,4);mesh(root,box,dark,0,.02,0,4.08,.06,4.08);break
+    case 'Platform':
+      mesh(root,box,color,0,.2,0,4,.4,4)
+      if(!entry.map?.includes('/pbr/wood/'))mesh(root,box,dark,0,.02,0,4.08,.06,4.08)
+      break
     case 'Sphere': mesh(root,ball,color,0,.5,0,1,1,1);break
     case 'Lamp': {
       mesh(root,cylinder,dark,0,1,0,.07,2,.07);mesh(root,cylinder,dark,0,.06,0,.25,.12,.25);mesh(root,ball,color,0,2,0,.55,.55,.55,1.05).castShadow=false
@@ -598,6 +627,7 @@ export class World {
   composer:EffectComposer
   outline:OutlinePass
   bloom:UnrealBloomPass
+  hdrClamp!:ShaderPass
   ssao!:SSAOPass
   dof!:BokehPass
   grade!:ShaderPass
@@ -693,7 +723,8 @@ export class World {
     this.godRays=new ShaderPass(godRayShader)
     this.godRays.enabled=false
     this.smaa=new SMAAPass()
-    for(const pass of [new RenderPass(scene,camera),this.ssao,this.outline,this.bloom,this.godRays,this.dof,this.grade,this.smaa,new OutputPass()])this.composer.addPass(pass)
+    this.hdrClamp=new ShaderPass(hdrClampShader)
+    for(const pass of [new RenderPass(scene,camera),this.ssao,this.outline,this.hdrClamp,this.bloom,this.godRays,this.dof,this.grade,this.smaa,new OutputPass()])this.composer.addPass(pass)
     new ResizeObserver(()=>{if(host.clientWidth&&host.clientHeight)this.fitFrame()}).observe(host)
     this.sky.scale.setScalar(1800);this.sky.layers.set(1);scene.add(this.sky)
     this.sky.material.uniforms.turbidity.value=2.25;this.sky.material.uniforms.rayleigh.value=2.85
@@ -718,39 +749,8 @@ export class World {
     this.terrain.mesh.material=this.look.terrain
     if(previousGround instanceof THREE.Material&&previousGround!==this.look.terrain)previousGround.dispose()
     this.vegetation.push(this.look.grass)
-    let seed=81
-    const random=()=>(seed=seed*16807%2147483647)/2147483647
-    type BatchSurface=string|THREE.MeshStandardMaterial
-    const batches=new Map<string,{shape:THREE.BufferGeometry,surface:BatchSurface,shadow:boolean,matrices:THREE.Matrix4[]}>()
-    const batchKey=(shape:THREE.BufferGeometry,surface:BatchSurface,shadow:boolean)=>
-      shape.uuid+(typeof surface==='string'?surface:`m${surface.uuid}`)+shadow
-    const place=(shape:THREE.BufferGeometry,surface:BatchSurface,x:number,y:number,z:number,width:number,height:number,depth:number,turn=0,shadow=true)=>{
-      const key=batchKey(shape,surface,shadow)
-      if(!batches.has(key))batches.set(key,{shape,surface,shadow,matrices:[]})
-      batches.get(key)!.matrices.push(new THREE.Matrix4().compose(new THREE.Vector3(x,y,z),new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0,1,0),turn),new THREE.Vector3(width,height,depth)))
-    }
     const backdropNear=valleyBackdropMountainMaterial(0), backdropFar=valleyBackdropMountainMaterial(1)
     buildValleyBackdropMountains(scene,backdropNear,backdropFar)
-    for(let index=0;index<16;index++){
-      const angle=index*(Math.PI*2/16)+Math.sin(index*3.7)*.35
-      const wobble=.55*Math.sin(index*4.9+1.1)+.38*Math.cos(index*2.8-.6)
-      const dist=11.4+wobble
-      if(dist<10.6)continue
-      const x=Math.sin(angle)*dist,z=Math.cos(angle)*dist
-      const span=.85+random()*.55
-      const tone=index%3?'#7a7368':index%2?'#8f877c':'#6e6860'
-      place(rock,tone,x,-2.45+random()*.3,z,span,1+random()*.45,span*.85,angle+random()*.6)
-    }
-    for(const {shape,surface,shadow,matrices} of batches.values()){
-      const material=typeof surface==='string'?paint(surface,shape!==ball&&shape!==disc,0):surface
-      const instanced=new THREE.InstancedMesh(shape,material,matrices.length)
-      matrices.forEach((matrix,index)=>instanced.setMatrixAt(index,matrix))
-      instanced.castShadow=shadow;instanced.receiveShadow=true
-      const shoreline=typeof surface==='string'&&surface==='#d3b679'
-      if(!shadow&&shape===rock&&!shoreline)instanced.layers.set(2)
-      scene.add(instanced)
-      if(shoreline)this.vegetation.push(instanced)
-    }
     this.apply(this.settings)
     if(host.clientWidth&&host.clientHeight)this.fitFrame()
   }
@@ -1298,17 +1298,29 @@ export class World {
     const size=this.quality===0&&this.playMode?64:this.quality>1?(this.playMode?128:256):128
     if(ibl){
       const hdrKey=`${ibl}:${size}`
-      if(!force&&hdrKey===this.envHdrKey&&this.scene.environment){this.envDirty=false;return}
+      if(!force&&hdrKey===this.envHdrKey&&this.scene.environment){
+        const skyMap=cachedHdriTexture(ibl)
+        if(skyMap){this.scene.background=skyMap;this.scene.backgroundIntensity=.78;this.sky.visible=false}
+        this.envDirty=false;return
+      }
       if(this.envHdrLoading)return
       this.envHdrLoading=true
       loadHdriEnvironment(ibl,this.pmrem).then(next=>{
         const previous=this.envTarget
         this.envTarget=next;this.scene.environment=next.texture
+        const skyMap=cachedHdriTexture(ibl)
+        if(skyMap){
+          this.scene.background=skyMap
+          this.scene.backgroundIntensity=.78
+          this.sky.visible=false
+        }
         if(previous&&previous!==next)previous.dispose()
         this.envHdrKey=hdrKey;this.envKeyPublic=hdrKey;this.envDirty=false;this.envAt=performance.now()
       }).catch(()=>{/* sky probe fallback below */}).finally(()=>{this.envHdrLoading=false})
       return
     }
+    this.sky.visible=true
+    if(this.scene.background)this.scene.background=null
     const source=this.sky.material.uniforms, target=this.probe.material.uniforms
     target.turbidity.value=source.turbidity.value;target.rayleigh.value=source.rayleigh.value
     target.mieCoefficient.value=source.mieCoefficient.value;target.mieDirectionalG.value=source.mieDirectionalG.value

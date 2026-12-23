@@ -10,6 +10,7 @@ All files below are stored under `public/assets/` and ship with the editor. Tota
 | `pbr/terrain/grass/` | [Poly Haven — Forrest Ground 01](https://polyhaven.com/a/forrest_ground_01) | CC0 1.0 | 1k JPG color / normal / roughness — valley grass splat |
 | `pbr/terrain/dirt/` | [Poly Haven — Rocky Trail](https://polyhaven.com/a/rocky_trail) | CC0 1.0 | 1k JPG — valley dirt paths and shores |
 | `pbr/terrain/rock/` | [Poly Haven — Cliff Side](https://polyhaven.com/a/cliff_side) | CC0 1.0 | 1k JPG — slope rock splat |
+| `pbr/wood/` | Original procedural maps for this repo | MIT (same as engine) | 1k JPG color / normal / roughness — valley pier planks |
 | `pbr/stone/` | [Poly Haven — Rock Face](https://polyhaven.com/a/rock_face) | CC0 1.0 | 1k JPG — ruin crypt, obelisks, cliff meshes |
 | `pbr/hdri/valley_sky_1k.hdr` | [Poly Haven — Qwantani Pure Sky](https://polyhaven.com/a/qwantani) | CC0 1.0 | 1k HDR image-based lighting |
 | `character/knight.glb` | [Quaternius LowPoly Animated Knight](https://quaternius.com/) via [trebeljahr/quaternius-showcase](https://github.com/trebeljahr/quaternius-showcase) | CC0 1.0 | Third-person pawn (idle / walk / run / jump) |

@@ -169,10 +169,12 @@ function paintField(size:number,pixel:(x:number,y:number)=>[number,number,number
 
 let terrainMaps:Promise<THREE.Texture[]>|undefined
 function terrainTextures(){
-  return terrainMaps??=prepareValleyPbr().then(async()=>{
-    const grass=await loadPbrSet(pbrTerrainBase('grass'))
-    const dirt=await loadPbrSet(pbrTerrainBase('dirt'))
-    const rock=await loadPbrSet(pbrTerrainBase('rock'))
+  return terrainMaps??=Promise.all([
+    loadPbrSet(pbrTerrainBase('grass')),
+    loadPbrSet(pbrTerrainBase('dirt')),
+    loadPbrSet(pbrTerrainBase('rock')),
+  ]).then(([grass,dirt,rock])=>{
+    void prepareValleyPbr()
     return [
       grass.color,grass.normal,grass.roughness,
       dirt.color,dirt.normal,dirt.roughness,
@@ -198,7 +200,12 @@ function terrainMaterial(){
     grassMap.value=gC; grassNormal.value=gN; grassRough.value=gR
     dirtMap.value=dC; dirtNormal.value=dN; dirtRough.value=dR
     rockMap.value=rC; rockNormal.value=rN; rockRough.value=rR
-  }).catch(()=>{/* procedural fallbacks remain blank until retry */})
+    const view=document.querySelector('#view') as HTMLElement|null
+    if(view)view.dataset.terrainPbr=`${(gC.image as HTMLImageElement)?.naturalWidth||0}x${(dC.image as HTMLImageElement)?.naturalWidth||0}x${(rC.image as HTMLImageElement)?.naturalWidth||0}`
+  }).catch(error=>{
+    const view=document.querySelector('#view') as HTMLElement|null
+    if(view)view.dataset.terrainPbr=`fail:${error instanceof Error?error.message:String(error)}`
+  })
   const material=new THREE.MeshStandardMaterial({color:'#ffffff',roughness:1,metalness:0})
   material.envMapIntensity=1.05
   material.shadowSide=THREE.BackSide
@@ -235,30 +242,42 @@ varying vec3 vTerrainWorld;
 varying vec3 vTerrainNormal;
 `+shader.fragmentShader
       .replace('#include <color_fragment>',`#include <color_fragment>
-vec2 strataUv = vTerrainWorld.xz * 0.38;
+vec3 strataN = normalize( vTerrainNormal );
+vec3 strataBlendW = pow( abs( strataN ), vec3( 3.2 ) );
+strataBlendW /= max( strataBlendW.x + strataBlendW.y + strataBlendW.z, 0.0001 );
+vec2 strataUv = vTerrainWorld.xz * 1.55;
+vec2 strataUvX = vTerrainWorld.zy * 1.05;
+vec2 strataUvZ = vTerrainWorld.xy * 1.05;
 vec3 strataGrassTex = texture2D( strataGrass, strataUv ).rgb;
-vec3 strataDirtTex = texture2D( strataDirt, strataUv * 0.94 ).rgb;
-vec3 strataRockTex = texture2D( strataRock, strataUv * 0.68 ).rgb;
-float strataSlope = 1.0 - clamp( normalize( vTerrainNormal ).y, 0.0, 1.0 );
-float strataRockW = smoothstep( 0.16, 0.52, strataSlope );
-float strataLow = 1.0 - smoothstep( -0.55, 0.02, vTerrainWorld.y );
-float strataDirtW = ( 1.0 - strataRockW ) * max( smoothstep( 0.12, 0.72, vCoast ), strataLow * 0.9 );
+vec3 strataDirtTex = texture2D( strataDirt, strataUv * 1.35 ).rgb * strataBlendW.y
+  + texture2D( strataDirt, strataUvX * 1.35 ).rgb * strataBlendW.x
+  + texture2D( strataDirt, strataUvZ * 1.35 ).rgb * strataBlendW.z;
+vec3 strataRockTex = texture2D( strataRock, strataUv * 0.72 ).rgb * strataBlendW.y
+  + texture2D( strataRock, strataUvX * 0.72 ).rgb * strataBlendW.x
+  + texture2D( strataRock, strataUvZ * 0.72 ).rgb * strataBlendW.z;
+float strataSlope = 1.0 - clamp( strataN.y, 0.0, 1.0 );
+float strataRockW = smoothstep( 0.24, 0.58, strataSlope );
+float strataShore = ( 1.0 - smoothstep( -1.28, -0.72, vTerrainWorld.y ) ) * smoothstep( -1.95, -1.38, vTerrainWorld.y );
+float strataLow = 1.0 - smoothstep( -0.85, -0.12, vTerrainWorld.y );
+float strataDirtW = ( 1.0 - strataRockW ) * max( max( smoothstep( 0.18, 0.72, vCoast ), strataShore ), strataLow * 0.72 );
 float strataGrassW = clamp( 1.0 - strataRockW - strataDirtW, 0.0, 1.0 );
 float strataSum = max( strataGrassW + strataRockW + strataDirtW, 0.0001 );
 strataGrassW /= strataSum; strataRockW /= strataSum; strataDirtW /= strataSum;
 vec3 strataAlbedo = strataGrassTex * strataGrassW + strataDirtTex * strataDirtW + strataRockTex * strataRockW;
 float strataMacro = 0.94 + 0.06 * sin( vTerrainWorld.x * 0.17 + vTerrainWorld.z * 0.13 );
 float strataCavity = 1.0 - smoothstep( 0.08, 0.82, dot( normalize( vTerrainNormal ), normalize( vec3( 0.35, 1.0, 0.25 ) ) ) );
+float strataDeep = 1.0 - smoothstep( -1.72, -1.355, vTerrainWorld.y );
+strataAlbedo = mix( strataAlbedo, vec3( 0.039, 0.271, 0.329 ), strataDeep );
 diffuseColor.rgb = strataAlbedo * strataMacro * mix( 1.0, 0.78, strataCavity * 0.42 );
 float strataRough = texture2D( strataGrassR, strataUv ).r * strataGrassW
-  + texture2D( strataDirtR, strataUv * 0.94 ).r * strataDirtW
-  + texture2D( strataRockR, strataUv * 0.68 ).r * strataRockW;`)
+  + ( texture2D( strataDirtR, strataUv * 1.35 ).r * strataBlendW.y + texture2D( strataDirtR, strataUvX * 1.35 ).r * strataBlendW.x + texture2D( strataDirtR, strataUvZ * 1.35 ).r * strataBlendW.z ) * strataDirtW
+  + ( texture2D( strataRockR, strataUv * 0.72 ).r * strataBlendW.y + texture2D( strataRockR, strataUvX * 0.72 ).r * strataBlendW.x + texture2D( strataRockR, strataUvZ * 0.72 ).r * strataBlendW.z ) * strataRockW;`)
       .replace('#include <roughnessmap_fragment>',`#include <roughnessmap_fragment>
 roughnessFactor = clamp( strataRough, 0.55, 1.0 );`)
       .replace('#include <normal_fragment_begin>',`#include <normal_fragment_begin>
 vec3 gMapN = texture2D( strataGrassN, strataUv ).xyz * 2.0 - 1.0;
-vec3 dMapN = texture2D( strataDirtN, strataUv * 0.94 ).xyz * 2.0 - 1.0;
-vec3 rMapN = texture2D( strataRockN, strataUv * 0.68 ).xyz * 2.0 - 1.0;
+vec3 dMapN = ( texture2D( strataDirtN, strataUv * 1.35 ).xyz * strataBlendW.y + texture2D( strataDirtN, strataUvX * 1.35 ).xyz * strataBlendW.x + texture2D( strataDirtN, strataUvZ * 1.35 ).xyz * strataBlendW.z ) * 2.0 - 1.0;
+vec3 rMapN = ( texture2D( strataRockN, strataUv * 0.72 ).xyz * strataBlendW.y + texture2D( strataRockN, strataUvX * 0.72 ).xyz * strataBlendW.x + texture2D( strataRockN, strataUvZ * 0.72 ).xyz * strataBlendW.z ) * 2.0 - 1.0;
 vec3 strataMapN = normalize( gMapN * strataGrassW + dMapN * strataDirtW + rMapN * strataRockW );
 vec3 strataGeom = normalize( vTerrainNormal );
 vec3 strataBlend = normalize( vec3(
@@ -374,15 +393,15 @@ if ( strataGrassFade < 0.995 && fract( sin( dot( gl_FragCoord.xy, vec2( 12.9898,
   while(placed<max&&tries<28000){
     tries++
     const x=random()*20-10, z=random()*20-10
-    if(Math.hypot(x,z)>9.1)continue
+    if(Math.hypot(x,z)>9.65)continue
     const height=surface.height(x,z)
-    if(height===-100||height<-.12)continue
+    if(height===-100||height<.08)continue
     position.set(x,height-.02,z)
     quaternion.setFromAxisAngle(up,random()*Math.PI)
     const width=.72+random()*.48
     scale.set(width,width,width)
     mesh.setMatrixAt(placed,matrix.compose(position,quaternion,scale))
-    tint.set(placed%11===0?'#c6b15a':placed%4===0?'#6f9a3e':'#4f7d32')
+    tint.set(placed%11===0?'#8f8a4a':placed%4===0?'#5d7a38':'#3f6230')
     mesh.setColorAt(placed,tint)
     placed++
   }
@@ -400,7 +419,7 @@ varying vec4 vMirror;
 #include <fog_pars_vertex>
 void main() {
   vec4 world = modelMatrix * vec4( position, 1.0 );
-  world.y += sin( world.x * 0.32 + time * 1.2 ) * 0.16 + sin( world.z * 0.27 - time * 0.9 ) * 0.13 + sin( ( world.x + world.z ) * 0.71 + time * 2.1 ) * 0.05;
+  world.y += sin( world.x * 0.32 + time * 1.2 ) * 0.07 + sin( world.z * 0.27 - time * 0.9 ) * 0.06 + sin( ( world.x + world.z ) * 0.71 + time * 2.1 ) * 0.025;
   vWorld = world.xyz;
   vMirror = textureMatrix * world;
   vec4 mvPosition = viewMatrix * world;
@@ -439,8 +458,8 @@ vec3 strataBlurReflection( sampler2D tex, vec2 uv, vec2 texel ) {
   return acc / 9.0;
 }
 void main() {
-  float dx = cos( vWorld.x * 0.32 + time * 1.2 ) * 0.051 + cos( ( vWorld.x + vWorld.z ) * 0.71 + time * 2.1 ) * 0.035 + cos( vWorld.x * 1.7 + time * 2.4 ) * 0.04;
-  float dz = cos( vWorld.z * 0.27 - time * 0.9 ) * 0.035 + cos( ( vWorld.x + vWorld.z ) * 0.71 + time * 2.1 ) * 0.035 + cos( vWorld.z * 1.5 - time * 1.8 ) * 0.04;
+  float dx = cos( vWorld.x * 0.32 + time * 1.2 ) * 0.028 + cos( ( vWorld.x + vWorld.z ) * 0.71 + time * 2.1 ) * 0.018 + cos( vWorld.x * 1.7 + time * 2.4 ) * 0.02;
+  float dz = cos( vWorld.z * 0.27 - time * 0.9 ) * 0.02 + cos( ( vWorld.x + vWorld.z ) * 0.71 + time * 2.1 ) * 0.018 + cos( vWorld.z * 1.5 - time * 1.8 ) * 0.02;
   vec3 normal = normalize( vec3( -dx, 1.0, -dz ) );
   vec3 viewDir = normalize( cameraPosition - vWorld );
   float fresnel = 0.02 + 0.98 * pow( 1.0 - max( dot( normal, viewDir ), 0.0 ), 5.0 );
@@ -460,14 +479,16 @@ void main() {
     float sceneView = perspectiveDepthToViewZ( sceneDepth, cameraNear, cameraFar );
     float waterView = perspectiveDepthToViewZ( gl_FragCoord.z, cameraNear, cameraFar );
     float separation = max( waterView - sceneView, 0.0 );
-    float shore = 1.0 - smoothstep( 0.15, 2.2, separation );
+    float optical = 1.0 - exp( - separation * 4.4 );
+    float shore = 1.0 - smoothstep( 0.0, 0.06, separation );
     float throughLuma = dot( through, vec3( 0.299, 0.587, 0.114 ) );
-    shore *= 1.0 - smoothstep( 0.58, 0.9, throughLuma );
-    reflected = mix( mirror, deep, 0.12 + fresnel * 0.08 );
-    refracted = mix( deep, through, shore * 0.68 );
-    float foam = clamp( shore * 0.88, 0.0, 1.0 );
-    refracted = mix( refracted, foamColor, foam * 0.92 );
-    reflected = mix( reflected, foamColor, foam * 0.42 );
+    shore *= 1.0 - smoothstep( 0.62, 0.92, throughLuma );
+    reflected = mix( mirror, deep, 0.86 + fresnel * 0.06 );
+    vec3 shallow = mix( through, deep, 0.88 );
+    refracted = mix( shallow, deep, optical );
+    float foam = clamp( shore * 0.08, 0.0, 1.0 );
+    refracted = mix( refracted, foamColor, foam * 0.04 );
+    reflected = mix( reflected, foamColor, foam * 0.015 );
   }
   vec3 color = mix( refracted, reflected, fresnel );
   vec3 halfDir = normalize( viewDir + normalize( sunDirection ) );
@@ -508,7 +529,7 @@ export function createLook(options:{
   const farUniform={value:camera.far}
   const textureMatrix=new THREE.Matrix4()
   const textureMatrixUniform={value:textureMatrix}
-  const waterColorUniform={value:new THREE.Color('#0c4f5f')}
+  const waterColorUniform={value:new THREE.Color('#0a4554')}
   const depth=new THREE.DepthTexture(4,4)
   const refraction=new THREE.WebGLRenderTarget(4,4,{type:THREE.HalfFloatType,samples:0,depthBuffer:true,depthTexture:depth})
   const reflection=new THREE.WebGLRenderTarget(4,4,{type:THREE.HalfFloatType,samples:0,depthBuffer:true})
@@ -564,15 +585,7 @@ export function createLook(options:{
   water.position.y=-1.35
   water.layers.set(2)
   water.frustumCulled=false
-  const beach=new THREE.Mesh(
-    new THREE.RingGeometry(9.55,11.55,72),
-    new THREE.MeshStandardMaterial({color:'#cdb995',roughness:.94,metalness:0}),
-  )
-  beach.rotation.x=-Math.PI/2
-  beach.position.y=-.36
-  beach.receiveShadow=true
-  beach.castShadow=false
-  scene.add(grass,water,beach)
+  scene.add(grass,water)
 
   const mirrorCamera=new THREE.PerspectiveCamera()
   const mirrorPlane=new THREE.Plane()
@@ -625,7 +638,7 @@ export function createLook(options:{
       renderer.xr.enabled=false
       renderer.shadowMap.autoUpdate=false
       renderer.autoClear=true
-      renderer.setClearColor('#6a9cb8',1)
+      renderer.setClearColor('#3d7f96',1)
       renderer.setRenderTarget(refraction)
       renderer.clear(true,true,true)
       renderer.render(scene,camera)

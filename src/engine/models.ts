@@ -16,7 +16,7 @@ export function packagedModelsReady(urls: string[]) {
   return urls.length > 0 && urls.every(url => models.has(url))
 }
 import { installActorLod } from './perf'
-import { applyKenneyNature, applyKnightAsset, applyQuaterniusTree, applyValleyStone, usesKenneyNature, usesQuaterniusTree, usesValleyStone } from './pbr'
+import { applyKenneyNature, applyKnightAsset, applyQuaterniusRock, applyQuaterniusTree, applyValleyStone, usesKenneyNature, usesQuaterniusRock, usesQuaterniusTree, usesValleyStone } from './pbr'
 
 const maxBytes = 8 * 1024 * 1024
 const tooLarge = 'GLB exceeds 8 MiB'
@@ -62,7 +62,8 @@ function finishModel(scene: THREE.Group, animations: THREE.AnimationClip[], asse
   })
   if (asset === PAWN_ASSET) applyKnightAsset(scene)
   else if (usesValleyStone(asset)) applyValleyStone(scene, asset)
-  else if (usesKenneyNature(asset)) applyKenneyNature(scene)
+  else if (usesQuaterniusRock(asset)) applyQuaterniusRock(scene)
+  else if (usesKenneyNature(asset)) applyKenneyNature(scene, asset)
   else if (usesQuaterniusTree(asset)) applyQuaterniusTree(scene)
   const clips = new Map<string, THREE.AnimationClip>()
   animations.forEach((clip, index) => {
@@ -182,7 +183,7 @@ export function instantiateModel(entry: Actor): THREE.Group {
     mixers.set(instance, mixer)
   }
   const asset = entry.asset ?? ''
-  const richArt = /\/trees\/|\/foliage\/|\/cliffs\/|\/ruins\/|\/rocks\//.test(asset)
+  const richArt = /\/trees\/|\/foliage\/|\/cliffs\/|\/ruins\/|\/rocks\/|\/polyhaven\//.test(asset)
   installActorLod(instance, { impostor: !richArt })
   return instance
 }

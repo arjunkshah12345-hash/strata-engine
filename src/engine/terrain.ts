@@ -9,14 +9,18 @@ const corners = Array.from({length:sides}, (_,index) => new THREE.Vector2(
 ))
 const ringStart = (ring:number) => 1 + sides * (ring - 1) * ring / 2
 const count = ringStart(rings + 1), coast = ringStart(rings)
-const minHeight = -1, maxHeight = 12
+const coastCount = count - coast
+const skirtRings = 6
+const extra = coastCount * skirtRings
+const minHeight = -2.8, maxHeight = 12
+const waterY = -1.35
 const {clamp, smoothstep} = THREE.MathUtils
 
 export function validTerrain(value:unknown):boolean {
   if(!Array.isArray(value) || value.length !== count)return false
   for(let index=0;index<count;index++){
     const offset = value[index]
-    if(!Number.isFinite(offset) || offset < minHeight || offset > maxHeight || (index >= coast && offset !== 0))return false
+    if(!Number.isFinite(offset) || offset < minHeight || offset > maxHeight)return false
   }
   return true
 }
@@ -27,10 +31,10 @@ function vertex(side:number, ring:number, step:number){
 
 export class TerrainSurface {
   private offsets:Terrain = new Array(count).fill(0)
-  private readonly positions = new THREE.BufferAttribute(new Float32Array((count + sides * 4) * 3),3)
+  private readonly positions = new THREE.BufferAttribute(new Float32Array((count + extra) * 3),3)
   private readonly colors = new THREE.BufferAttribute(new Float32Array(this.positions.array.length),3)
   private readonly grass = new Float32Array(count * 3)
-  private readonly beach = new THREE.BufferAttribute(new Float32Array(count + sides * 4), 1)
+  private readonly beach = new THREE.BufferAttribute(new Float32Array(count + extra), 1)
   private readonly falloff = new Float32Array(count)
   private readonly neighbors = Array.from({length:count},()=>new Set<number>())
   readonly mesh = new THREE.Mesh(new THREE.BufferGeometry(),new THREE.MeshStandardMaterial({vertexColors:true,roughness:1}))
@@ -39,9 +43,11 @@ export class TerrainSurface {
     const indices:number[] = []
     const triangle = (first:number,second:number,third:number) => {
       indices.push(first,second,third)
-      this.neighbors[first].add(second).add(third)
-      this.neighbors[second].add(first).add(third)
-      this.neighbors[third].add(first).add(second)
+      if(first<count&&second<count&&third<count){
+        this.neighbors[first].add(second).add(third)
+        this.neighbors[second].add(first).add(third)
+        this.neighbors[third].add(first).add(second)
+      }
     }
     this.falloff[0] = 1
     for(let side=0;side<sides;side++){
@@ -51,21 +57,30 @@ export class TerrainSurface {
           const outer = vertex(side,ring,step), inner = vertex(side,ring-1,step)
           const point = start.clone().lerp(end,step/ring).multiplyScalar(ring/rings)
           this.positions.setXYZ(outer,point.x,0,point.y)
-          this.beach.setX(outer,smoothstep(Math.hypot(point.x,point.y),radius*.78,radius*.97))
+          this.beach.setX(outer,0)
           this.falloff[outer] = smoothstep(rings-ring,0,5)
           const next = vertex(side,ring,step+1)
           triangle(inner,outer,next)
           if(step+1 < ring)triangle(inner,next,vertex(side,ring-1,step+1))
         }
       }
-      const base = count + side * 4
-      for(const [index,point] of [start,end].entries()){
-        this.positions.setXYZ(base+index,point.x,0,point.y)
-        this.positions.setXYZ(base+index+2,point.x,-1.2,point.y)
+    }
+    for(let ring=0;ring<skirtRings;ring++){
+      const base = count + ring * coastCount
+      for(let index=0;index<coastCount;index++){
+        const coastIndex = coast + index
+        const x = this.positions.getX(coastIndex), z = this.positions.getZ(coastIndex)
+        const dist = Math.hypot(x,z) || 1
+        const angle = Math.atan2(x,z)
+        const wobble = 1 + .03*Math.sin(angle*2.6+ring*.4) + .018*Math.cos(angle*5.1-ring*.5)
+        const grow = (1.02 + ring * 0.046) * wobble
+        this.positions.setXYZ(base+index, x/dist*radius*grow, waterY-.55, z/dist*radius*grow)
         this.beach.setX(base+index,1)
-        this.beach.setX(base+index+2,1)
-        new THREE.Color('#83984a').toArray(this.colors.array,(base+index)*3)
-        new THREE.Color('#72603e').toArray(this.colors.array,(base+index+2)*3)
+        const next = (index+1)%coastCount
+        const inner = ring===0 ? coastIndex : count+(ring-1)*coastCount+index
+        const innerNext = ring===0 ? coast+next : count+(ring-1)*coastCount+next
+        triangle(inner, base+index, base+next)
+        triangle(inner, base+next, innerNext)
       }
     }
 
@@ -102,9 +117,11 @@ export class TerrainSurface {
     const distance = along + across
     if(distance > rings+1e-5)return -100
     if(distance >= rings-1e-5){
-      const distWorld=(distance/rings)*radius
-      const seabed=-.76
-      return seabed-smoothstep(radius*.96,radius*1.05,distWorld)*.14
+      const step = Math.min(rings-1e-6, across)
+      const i0 = Math.floor(step), frac = step-i0
+      const a = this.offsets[vertex(side,rings,i0)]
+      const b = this.offsets[vertex(side,rings,i0+1)]
+      return a*(1-frac)+b*frac
     }
     const ring = Math.floor(distance), step = Math.floor(across)
     const radial = distance-ring, lateral = across-step
@@ -156,7 +173,7 @@ export class TerrainSurface {
   }
 
   fromHeightField(sample:(x:number,z:number)=>number):Terrain {
-    for(let index=0;index<coast;index++){
+    for(let index=0;index<count;index++){
       const x=this.positions.getX(index), z=this.positions.getZ(index)
       this.offsets[index]=clamp(sample(x,z),minHeight,maxHeight)
     }
@@ -170,31 +187,32 @@ export class TerrainSurface {
 
   private refresh(){
     const geometry = this.mesh.geometry
-    const waterLine=-.38,sand=new THREE.Color('#c9b48a'),wetSand=new THREE.Color('#9f8a66'),deepSand=new THREE.Color('#6a7d84')
-    const seabedAt=(dist:number)=>waterLine-.42-smoothstep(radius*.9,radius*1.08,dist)*.38
-    for(let index=0;index<count;index++)this.positions.setY(index,this.offsets[index])
-    for(let side=0;side<sides;side++){
-      const base=count+side*4
-      for(let corner=0;corner<2;corner++){
-        const point=corner?corners[(side+1)%sides]:corners[side]
-        const x=point.x,z=point.y
-        const dist=Math.hypot(x,z)
-        const insetX=x*(radius-.65)/radius,insetZ=z*(radius-.65)/radius
-        const rimY=this.height(insetX,insetZ)
-        const shoreT=smoothstep(radius*.84,radius*.99,dist)
-        const topY=rimY*(1-shoreT*.35)+seabedAt(dist)*shoreT
-        const push=1.08+shoreT*.12
-        const bottomY=seabedAt(dist*push)
-        this.positions.setXYZ(base+corner,x,topY,z)
-        this.positions.setXYZ(base+corner+2,x*push,bottomY,z*push)
-        this.beach.setX(base+corner,smoothstep(radius*.72,radius*.95,dist))
-        this.beach.setX(base+corner+2,1)
-        sand.toArray(this.colors.array,(base+corner)*3)
-        wetSand.lerp(deepSand,shoreT*.55).toArray(this.colors.array,(base+corner+2)*3)
-        wetSand.set('#9f8a66')
+    const sand=new THREE.Color('#b79a6c'),wetSand=new THREE.Color('#5c5346'),deep=new THREE.Color('#0a4554')
+    for(let index=0;index<count;index++){
+      this.positions.setY(index,this.offsets[index])
+      const elevation=this.offsets[index]
+      this.beach.setX(index,(1-smoothstep(elevation,waterY+.22,-.18))*smoothstep(elevation,waterY-.72,waterY+.18))
+    }
+    for(let ring=0;ring<skirtRings;ring++){
+      const base=count+ring*coastCount
+      for(let index=0;index<coastCount;index++){
+        const coastIndex=coast+index
+        const x=this.positions.getX(coastIndex), z=this.positions.getZ(coastIndex)
+        const dist=Math.hypot(x,z)||1
+        const angle=Math.atan2(x,z)
+        const wobble=1+.03*Math.sin(angle*2.6+ring*.4)+.018*Math.cos(angle*5.1-ring*.5)
+        const grow=(1.02+ring*0.046)*wobble
+        const coastY=this.offsets[coastIndex]
+        const t=(ring+1)/skirtRings
+        const floor=Math.min(coastY, waterY-.18)-t*1.05
+        const y=Math.min(coastY-.08-t*.42, floor)
+        this.positions.setXYZ(base+index,x/dist*radius*grow,y,z/dist*radius*grow)
+        this.beach.setX(base+index,1)
+        deep.toArray(this.colors.array,(base+index)*3)
       }
     }
     this.positions.needsUpdate = true
+    this.beach.needsUpdate = true
     geometry.computeVertexNormals()
     geometry.computeBoundingBox()
     geometry.computeBoundingSphere()
@@ -203,11 +221,12 @@ export class TerrainSurface {
     for(let index=0;index<count;index++){
       const elevation = this.offsets[index]
       const slope = 1-normals.getY(index)
-      const dist=Math.hypot(this.positions.getX(index),this.positions.getZ(index))
       tint.fromArray(this.grass,index*3)
         .lerp(soil,smoothstep(-elevation,.15,.95))
         .lerp(rock,Math.max(smoothstep(slope,.09,.48),.65*smoothstep(elevation,3,9)))
-        .lerp(sand,smoothstep(radius*.82,radius*.98,dist)*.85)
+        .lerp(sand,(1-smoothstep(elevation,waterY+.28,-.08))*.92)
+        .lerp(wetSand,1-smoothstep(elevation,waterY-.12,waterY+.16))
+        .lerp(deep,1-smoothstep(elevation,waterY-1.05,waterY-.08))
         .toArray(this.colors.array,index*3)
     }
     this.colors.needsUpdate = true
