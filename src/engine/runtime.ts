@@ -12,6 +12,7 @@ import { SMAAPass } from 'three/examples/jsm/postprocessing/SMAAPass.js'
 
 import { TerrainSurface, type Terrain } from './terrain'
 import { createLook, type Look } from './look'
+import { buildValleyBackdropMountains } from './backdrop-mountains'
 import { loadHdriEnvironment, valleyBackdropMountainMaterial } from './pbr'
 import { defaultBody, type BodySettings } from './body'
 import type { Simulation, WorkerSimulation } from './physics'
@@ -672,9 +673,9 @@ export class World {
       batches.get(key)!.matrices.push(new THREE.Matrix4().compose(new THREE.Vector3(x,y,z),new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0,1,0),turn),new THREE.Vector3(width,height,depth)))
     }
     const backdropNear=valleyBackdropMountainMaterial(0), backdropFar=valleyBackdropMountainMaterial(1)
+    buildValleyBackdropMountains(scene,backdropNear,backdropFar)
     for(let index=0;index<70;index++){
-      const angle=index*2.4, distance=85+random()*90, height=8+random()*26
-      place(rock,index%3?backdropFar:backdropNear,Math.cos(angle)*distance,-6,Math.sin(angle)*distance,18,height,16,angle,false)
+      const angle=index*2.4
       place(rock,index%2?'#656972':'#898783',Math.cos(angle)*10,-1.5,Math.sin(angle)*10,1+random(),1.65+random()*.6,1.45,angle)
     }
     for(let index=0;index<23;index++)place(rock,'#d3b679',Math.sin(index*.25),.008,2+index*.37,1,.025,.69,0,false)

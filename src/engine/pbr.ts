@@ -127,11 +127,11 @@ export function valleyTriplanarStoneMaterial(){
 
 const backdropMaterials:THREE.MeshStandardMaterial[]=[]
 
-function installBackdropAerial(material:THREE.MeshStandardMaterial,scale:number,warmLit:string,coolLit:string){
+function installBackdropAerial(material:THREE.MeshStandardMaterial,scale:number,highlight:string,shadow:string){
   material.color.set('#ffffff')
   material.metalness=0
   material.roughness=1
-  material.envMapIntensity=.78
+  material.envMapIntensity=.72
   material.fog=true
   installTriplanar(material,scale)
   const tri=material.onBeforeCompile?.bind(material)
@@ -140,6 +140,18 @@ function installBackdropAerial(material:THREE.MeshStandardMaterial,scale:number,
     shader.uniforms.strataSunDirection=strataSunDirectionUniform
     shader.uniforms.strataSunColor=strataSunColorUniform
     shader.fragmentShader=shader.fragmentShader.replace(
+      'diffuseColor.rgb *= strataTriSample( map, vStrataTriWorld, vStrataTriNormal, strataTriScale );',
+      `diffuseColor.rgb *= strataTriSample( map, vStrataTriWorld, vStrataTriNormal, strataTriScale );
+float strataSlope = 1.0 - clamp( normalize( vStrataTriNormal ).y, 0.0, 1.0 );
+float strataElev = vStrataTriWorld.y;
+float strataGrassW = ( 1.0 - smoothstep( 0.14, 0.48, strataSlope ) ) * smoothstep( -1.5, 5.5, strataElev ) * ( 1.0 - smoothstep( 10.0, 18.0, strataElev ) );
+float strataSnowW = smoothstep( 8.5, 20.0, strataElev ) * smoothstep( 0.08, 0.62, strataSlope );
+strataGrassW = clamp( strataGrassW * ( 1.0 - strataSnowW * 0.85 ), 0.0, 1.0 );
+vec3 strataGrass = vec3( 0.42, 0.54, 0.36 );
+vec3 strataSnow = vec3( 0.86, 0.9, 0.94 );
+diffuseColor.rgb = mix( diffuseColor.rgb, strataGrass, strataGrassW * 0.42 );
+diffuseColor.rgb = mix( diffuseColor.rgb, strataSnow, strataSnowW * 0.72 );`,
+    ).replace(
       '#include <output_fragment>',
       `#ifdef OPAQUE
 diffuseColor.a = 1.0;
@@ -147,36 +159,37 @@ diffuseColor.a = 1.0;
 #ifdef USE_TRANSMISSION
 diffuseColor.a *= material.transmissionAlpha;
 #endif
-vec3 strataWarm = ${warmLit};
-vec3 strataCool = ${coolLit};
-float strataMacro = sin( vStrataTriWorld.x * 0.07 + vStrataTriWorld.z * 0.09 ) * 0.5 + 0.5;
-vec3 strataTint = mix( strataWarm, strataCool, strataMacro );
+vec3 strataHi = ${highlight};
+vec3 strataLo = ${shadow};
+float strataMacro = sin( vStrataTriWorld.x * 0.05 + vStrataTriWorld.z * 0.06 ) * 0.5 + 0.5;
+vec3 strataTint = mix( strataLo, strataHi, strataMacro );
 float strataAerialRange = length( vStrataTriWorld - cameraPosition );
-float strataAerial = smoothstep( 36.0, 104.0, strataAerialRange );
-vec3 strataLit = outgoingLight * mix( vec3( 1.0 ), strataTint, 0.28 );
+float strataAerial = smoothstep( 42.0, 128.0, strataAerialRange );
+vec3 strataLit = outgoingLight * mix( vec3( 1.0 ), strataTint, 0.22 );
 vec3 strataGray = vec3( dot( strataLit, vec3( 0.299, 0.587, 0.114 ) ) );
-strataLit = mix( strataLit, strataGray, strataAerial * 0.56 );
+strataLit = mix( strataLit, strataGray, strataAerial * 0.76 );
+vec3 strataSky = vec3( 0.50, 0.64, 0.78 );
 #ifdef USE_FOG
-strataLit = mix( strataLit, fogColor, strataAerial * 0.9 );
+strataLit = mix( strataLit, strataSky, strataAerial * 0.99 );
 #endif
-float strataRim = pow( max( dot( normalize( vStrataTriNormal ), normalize( -strataSunDirection ) ), 0.0 ), 2.6 );
-strataLit += strataSunColor * strataRim * ( 1.0 - strataAerial * 0.65 ) * 0.32;
+float strataRim = pow( max( dot( normalize( vStrataTriNormal ), normalize( -strataSunDirection ) ), 0.0 ), 3.6 );
+strataLit += strataSunColor * strataRim * ( 1.0 - strataAerial * 0.92 ) * 0.07;
 gl_FragColor = vec4( strataLit, diffuseColor.a );`,
     )
   }
-  material.customProgramCacheKey=()=>`strata-backdrop-v5-${warmLit}-${coolLit}-${scale}`
+  material.customProgramCacheKey=()=>`strata-backdrop-v7-${highlight}-${shadow}-${scale}`
 }
 
 /** Distant sky-ring mountains: triplanar rock read, desaturated aerial fade (not flat tint blobs). */
 export function valleyBackdropMountainMaterial(variant:0|1=0){
   const cached=backdropMaterials[variant]
-  if(cached&&cached.userData.strataBackdrop==='v5')return cached
+  if(cached&&cached.userData.strataBackdrop==='v7')return cached
   const base=valleyStoneMaterial().clone()
   const tints=variant===0
-    ? ['vec3(0.80, 0.72, 0.64)', 'vec3(0.68, 0.72, 0.78)'] as const
-    : ['vec3(0.72, 0.74, 0.78)', 'vec3(0.62, 0.68, 0.76)'] as const
-  installBackdropAerial(base,.054,tints[0],tints[1])
-  base.userData.strataBackdrop='v5'
+    ? ['vec3(0.70, 0.76, 0.82)', 'vec3(0.58, 0.66, 0.74)'] as const
+    : ['vec3(0.64, 0.72, 0.80)', 'vec3(0.52, 0.62, 0.72)'] as const
+  installBackdropAerial(base,.048,tints[0],tints[1])
+  base.userData.strataBackdrop='v7'
   backdropMaterials[variant]=base
   return base
 }

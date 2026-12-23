@@ -402,6 +402,7 @@ uniform sampler2D refractionDepth;
 uniform float time;
 uniform float strataPlanes;
 uniform vec2 resolution;
+uniform vec2 reflectionResolution;
 uniform vec3 waterColor;
 uniform vec3 sunDirection;
 uniform vec3 sunColor;
@@ -412,38 +413,55 @@ varying vec4 vMirror;
 #include <common>
 #include <packing>
 #include <fog_pars_fragment>
+vec3 strataBlurReflection( sampler2D tex, vec2 uv, vec2 texel ) {
+  vec3 acc = vec3( 0.0 );
+  acc += texture2D( tex, uv ).rgb;
+  acc += texture2D( tex, uv + vec2( texel.x, 0.0 ) ).rgb;
+  acc += texture2D( tex, uv - vec2( texel.x, 0.0 ) ).rgb;
+  acc += texture2D( tex, uv + vec2( 0.0, texel.y ) ).rgb;
+  acc += texture2D( tex, uv - vec2( 0.0, texel.y ) ).rgb;
+  acc += texture2D( tex, uv + texel ).rgb;
+  acc += texture2D( tex, uv - texel ).rgb;
+  acc += texture2D( tex, uv + vec2( texel.x * 2.0, 0.0 ) ).rgb;
+  acc += texture2D( tex, uv - vec2( texel.x * 2.0, 0.0 ) ).rgb;
+  return acc / 9.0;
+}
 void main() {
   float dx = cos( vWorld.x * 0.32 + time * 1.2 ) * 0.051 + cos( ( vWorld.x + vWorld.z ) * 0.71 + time * 2.1 ) * 0.035 + cos( vWorld.x * 1.7 + time * 2.4 ) * 0.04;
   float dz = cos( vWorld.z * 0.27 - time * 0.9 ) * 0.035 + cos( ( vWorld.x + vWorld.z ) * 0.71 + time * 2.1 ) * 0.035 + cos( vWorld.z * 1.5 - time * 1.8 ) * 0.04;
   vec3 normal = normalize( vec3( -dx, 1.0, -dz ) );
   vec3 viewDir = normalize( cameraPosition - vWorld );
-  float fresnel = 0.06 + 0.94 * pow( 1.0 - max( dot( normal, viewDir ), 0.0 ), 4.0 );
+  float fresnel = 0.02 + 0.98 * pow( 1.0 - max( dot( normal, viewDir ), 0.0 ), 5.0 );
   float sunShade = clamp( dot( normal, normalize( sunDirection ) ) * 0.5 + 0.55, 0.35, 1.0 );
   vec3 deep = waterColor * sunShade;
   vec3 reflected = deep;
   vec3 refracted = deep;
   vec3 foamColor = vec3( 0.84, 0.92, 0.9 );
   if ( strataPlanes > 0.5 ) {
-    vec2 reflectUv = clamp( vMirror.xy / vMirror.w + normal.xz * 0.035, 0.002, 0.998 );
+    vec2 reflectUv = clamp( vMirror.xy / vMirror.w + normal.xz * 0.028, 0.004, 0.996 );
     vec2 screenUv = gl_FragCoord.xy / resolution;
-    vec2 refractUv = clamp( screenUv + normal.xz * 0.02, 0.002, 0.998 );
-    vec3 mirror = texture2D( reflectionMap, reflectUv ).rgb;
+    vec2 refractUv = clamp( screenUv + normal.xz * 0.018, 0.004, 0.996 );
+    vec2 reflectTexel = vec2( 1.0 ) / max( reflectionResolution, vec2( 1.0 ) );
+    vec3 mirror = strataBlurReflection( reflectionMap, reflectUv, reflectTexel * 1.35 );
     vec3 through = texture2D( refractionMap, refractUv ).rgb;
     float sceneDepth = texture2D( refractionDepth, screenUv ).x;
     float sceneView = perspectiveDepthToViewZ( sceneDepth, cameraNear, cameraFar );
     float waterView = perspectiveDepthToViewZ( gl_FragCoord.z, cameraNear, cameraFar );
     float separation = max( waterView - sceneView, 0.0 );
-    float shore = 1.0 - smoothstep( 0.2, 2.6, separation );
+    float shore = 1.0 - smoothstep( 0.15, 2.2, separation );
     float throughLuma = dot( through, vec3( 0.299, 0.587, 0.114 ) );
-    shore *= 1.0 - smoothstep( 0.62, 0.92, throughLuma );
-    reflected = mix( mirror, deep, 0.16 );
-    refracted = mix( deep, through, shore * 0.62 );
+    shore *= 1.0 - smoothstep( 0.58, 0.9, throughLuma );
+    float islandRadius = length( vWorld.xz );
+    float coastFoam = smoothstep( 10.2, 10.75, islandRadius ) * ( 1.0 - smoothstep( 12.1, 13.2, islandRadius ) );
+    coastFoam *= 0.65 + 0.35 * sin( atan( vWorld.z, vWorld.x ) * 9.0 + time * 1.4 );
+    reflected = mix( mirror, deep, 0.12 + fresnel * 0.08 );
+    refracted = mix( deep, through, shore * 0.68 );
     float dist = length( vWorld.xz );
-    float radial = smoothstep( 11.0, 11.45, dist ) * ( 1.0 - smoothstep( 12.6, 13.8, dist ) ) * 0.42;
-    float lap = 0.62 + 0.38 * sin( dist * 7.5 + time * 2.3 );
-    float foam = clamp( max( shore * 0.82, radial ) * lap, 0.0, 1.0 );
-    refracted = mix( refracted, foamColor, foam * 0.88 );
-    reflected = mix( reflected, foamColor, foam * 0.38 );
+    float radial = smoothstep( 10.8, 11.2, dist ) * ( 1.0 - smoothstep( 12.4, 13.6, dist ) ) * 0.52;
+    float lap = 0.58 + 0.42 * sin( dist * 8.2 + time * 2.1 ) * sin( dist * 3.1 - time * 1.6 );
+    float foam = clamp( max( shore * 0.9, max( radial, coastFoam ) ) * lap, 0.0, 1.0 );
+    refracted = mix( refracted, foamColor, foam * 0.92 );
+    reflected = mix( reflected, foamColor, foam * 0.42 );
   } else {
     float dist = length( vWorld.xz );
     float radial = smoothstep( 11.0, 11.45, dist ) * ( 1.0 - smoothstep( 12.6, 13.8, dist ) ) * 0.35;
@@ -484,6 +502,7 @@ export function createLook(options:{
   const grass=buildGrass(surface,clock,2)
   const planesUniform={value:1}
   const resolutionUniform={value:new THREE.Vector2(1,1)}
+  const reflectionResolutionUniform={value:new THREE.Vector2(512,512)}
   const nearUniform={value:camera.near}
   const farUniform={value:camera.far}
   const textureMatrix=new THREE.Matrix4()
@@ -509,6 +528,7 @@ export function createLook(options:{
       refractionDepth:depthUniform,
       strataPlanes:planesUniform,
       resolution:resolutionUniform,
+      reflectionResolution:reflectionResolutionUniform,
       waterColor:waterColorUniform,
       sunDirection:strataSunDirectionUniform,
       sunColor:strataSunColorUniform,
@@ -530,6 +550,7 @@ export function createLook(options:{
     shader.uniforms.refractionMap=refractionUniform
     shader.uniforms.refractionDepth=depthUniform
     shader.uniforms.resolution=resolutionUniform
+    shader.uniforms.reflectionResolution=reflectionResolutionUniform
     shader.uniforms.waterColor=waterColorUniform
     shader.uniforms.cameraNear=nearUniform
     shader.uniforms.cameraFar=farUniform
@@ -660,11 +681,14 @@ export function createLook(options:{
     width=Math.max(2,Math.floor(nextWidth))
     height=Math.max(2,Math.floor(nextHeight))
     if(level===0)return
-    const reflect=level>1&&!playLean?512:0
-    const scale=level>1&&!playLean?.45:.32
+    const reflect=level>1&&!playLean?(level>=2?896:640):0
+    const scale=level>1&&!playLean?.48:.32
     const refractW=Math.max(2,Math.floor(width*scale))
     const refractH=Math.max(2,Math.floor(height*scale))
-    if(reflect>0&&reflection.width!==reflect)reflection.setSize(reflect,reflect)
+    if(reflect>0&&reflection.width!==reflect){
+      reflection.setSize(reflect,reflect)
+      reflectionResolutionUniform.value.set(reflect,reflect)
+    }
     if(refraction.width!==refractW||refraction.height!==refractH)refraction.setSize(refractW,refractH)
   }
 
