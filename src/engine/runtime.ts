@@ -662,7 +662,7 @@ export class World {
     Object.assign(this.sun.shadow.camera,{left:-24,right:24,top:24,bottom:-24,near:1,far:120});this.sun.shadow.mapSize.set(2048,2048)
     this.sun.shadow.bias=-0.0005;this.sun.shadow.normalBias=.08;this.sun.shadow.radius=1.5
     scene.add(this.terrain.mesh)
-    const bedrock=mesh(scene,cylinder,'#6a635c',0,-2.55,0,11.35,2.2,11.35)
+    const bedrock=mesh(scene,cylinder,'#8f7d62',0,-3.05,0,11.05,1.35,11.05)
     bedrock.castShadow=false
     bedrock.receiveShadow=true
     this.look=createLook({scene,renderer,camera,clock:this.clock,surface:this.terrain,foliage:()=>this.vegetation})
@@ -691,12 +691,6 @@ export class World {
       const span=1.05+random()*.75
       const tone=index%3?'#7a7368':index%2?'#8f877c':'#6e6860'
       place(rock,tone,x,-2.15+random()*.35,z,span,1.2+random()*.5,span*.9,angle+random()*.5)
-    }
-    for(let index=0;index<28;index++){
-      const angle=index*.37+Math.sin(index*.85)*.18
-      const dist=10.28+Math.sin(index*3.4)*.22
-      const x=Math.sin(angle)*dist,z=Math.cos(angle)*dist
-      place(rock,'#d8c49a',x,.01,z,.78+random()*.32,.02,.48+random()*.18,angle,false)
     }
     for(const {shape,surface,shadow,matrices} of batches.values()){
       const material=typeof surface==='string'?paint(surface,shape!==ball&&shape!==disc,0):surface

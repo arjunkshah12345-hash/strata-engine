@@ -456,8 +456,8 @@ void main() {
     float throughLuma = dot( through, vec3( 0.299, 0.587, 0.114 ) );
     shore *= 1.0 - smoothstep( 0.58, 0.9, throughLuma );
     float islandRadius = length( vWorld.xz );
-    float coastFoam = smoothstep( 10.2, 10.75, islandRadius ) * ( 1.0 - smoothstep( 12.1, 13.2, islandRadius ) );
-    coastFoam *= 0.65 + 0.35 * sin( atan( vWorld.z, vWorld.x ) * 9.0 + time * 1.4 );
+    float coastFoam = smoothstep( 9.85, 10.55, islandRadius ) * ( 1.0 - smoothstep( 11.8, 13.0, islandRadius ) );
+    coastFoam *= 0.72 + 0.28 * sin( atan( vWorld.z, vWorld.x ) * 11.0 + time * 1.55 );
     reflected = mix( mirror, deep, 0.12 + fresnel * 0.08 );
     refracted = mix( deep, through, shore * 0.68 );
     float dist = length( vWorld.xz );
@@ -567,7 +567,15 @@ export function createLook(options:{
   water.position.y=-1.35
   water.layers.set(2)
   water.frustumCulled=false
-  scene.add(grass,water)
+  const beach=new THREE.Mesh(
+    new THREE.RingGeometry(9.55,11.55,72),
+    new THREE.MeshStandardMaterial({color:'#cdb995',roughness:.94,metalness:0}),
+  )
+  beach.rotation.x=-Math.PI/2
+  beach.position.y=-.36
+  beach.receiveShadow=true
+  beach.castShadow=false
+  scene.add(grass,water,beach)
 
   const mirrorCamera=new THREE.PerspectiveCamera()
   const mirrorPlane=new THREE.Plane()

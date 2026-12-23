@@ -67,7 +67,6 @@ export class TerrainSurface {
         new THREE.Color('#83984a').toArray(this.colors.array,(base+index)*3)
         new THREE.Color('#72603e').toArray(this.colors.array,(base+index+2)*3)
       }
-      indices.push(base,base+2,base+1,base+1,base+2,base+3)
     }
 
     const meadow = new THREE.Color('#799e50'), sunlit = new THREE.Color('#afbd60')
@@ -167,7 +166,24 @@ export class TerrainSurface {
 
   private refresh(){
     const geometry = this.mesh.geometry
+    const waterLine=-.38,sand=new THREE.Color('#c9b48a'),wetSand=new THREE.Color('#9f8a66')
     for(let index=0;index<count;index++)this.positions.setY(index,this.offsets[index])
+    for(let side=0;side<sides;side++){
+      const base=count+side*4
+      for(let corner=0;corner<2;corner++){
+        const point=corner?corners[(side+1)%sides]:corners[side]
+        const x=point.x,z=point.y
+        const rimY=this.height(x,z)
+        const topY=Math.max(rimY,waterLine-.12)
+        const push=1.045
+        this.positions.setXYZ(base+corner,x,topY,z)
+        this.positions.setXYZ(base+corner+2,x*push,waterLine-.78,z*push)
+        this.beach.setX(base+corner,1)
+        this.beach.setX(base+corner+2,1)
+        sand.toArray(this.colors.array,(base+corner)*3)
+        wetSand.toArray(this.colors.array,(base+corner+2)*3)
+      }
+    }
     this.positions.needsUpdate = true
     geometry.computeVertexNormals()
     geometry.computeBoundingBox()
@@ -177,9 +193,11 @@ export class TerrainSurface {
     for(let index=0;index<count;index++){
       const elevation = this.offsets[index]
       const slope = 1-normals.getY(index)
+      const dist=Math.hypot(this.positions.getX(index),this.positions.getZ(index))
       tint.fromArray(this.grass,index*3)
         .lerp(soil,smoothstep(-elevation,.15,.95))
         .lerp(rock,Math.max(smoothstep(slope,.09,.48),.65*smoothstep(elevation,3,9)))
+        .lerp(sand,smoothstep(radius*.82,radius*.98,dist)*.85)
         .toArray(this.colors.array,index*3)
     }
     this.colors.needsUpdate = true
