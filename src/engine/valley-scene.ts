@@ -7,6 +7,63 @@ import type { HudWidget } from './hud'
 
 const {clamp, smoothstep} = THREE.MathUtils
 
+const woodMap='/assets/pbr/terrain/dirt/color.jpg'
+const woodTint='#dcc2a0'
+const woodDark='#6f5642'
+
+function appendValleyCoastRim(actors:Actor[],ground:(x:number,z:number)=>number){
+  const spots=[
+    [-9.5,2.6,1.32,'/assets/cliffs/cliff_large.glb',.45],[-8.4,6.4,1.15,'/assets/cliffs/cliff_large.glb',.9],
+    [-9.2,-6.4,1.18,'/assets/rocks/rock_large.glb',.35],[8.8,-6.2,1.12,'/assets/cliffs/cliff_large.glb',2.3],
+    [9.4,3.6,.98,'/assets/rocks/rock_large.glb',2.8],[4.2,-9.4,1.02,'/assets/cliffs/cliff_large.glb',-.15],
+    [-3.5,9.8,.92,'/assets/polyhaven/coast_rocks_01/coast_rocks.gltf',2.45],[-6.2,-9.2,1.08,'/assets/cliffs/cliff_large.glb',.65],
+  ] as const
+  for(const [x,z,scale,asset,face] of spots){
+    const y=ground(x,z)-(asset.includes('cliff')?.28:.1)
+    actors.push({
+      ...actor('Boulder',x,z,y),asset,scale:[scale,scale*(asset.includes('cliff')?1.02:.94),scale],
+      rotation:[0,face,(x*z)%1*.06-.03],name:'Coast rock',
+    })
+  }
+}
+
+function appendValleyBridge(actors:Actor[],ground:(x:number,z:number)=>number,bridgeZ:number,deckY:number){
+  const water=-.42
+  actors.push({...actor('Platform',0,bridgeZ,deckY),scale:[1.82,.66,.74],color:woodTint,map:woodMap,roughness:.86,name:'Bridge deck'})
+  const pileXs=[-3.15,-1.58,0,1.58,3.15] as const
+  const pileZs=[bridgeZ-1.02,bridgeZ+1.02] as const
+  for(const x of pileXs){
+    const bed=Math.min(ground(x,bridgeZ),water-.08)
+    const pileH=Math.max(deckY-.14-bed,.55)
+    const midY=bed+pileH*.5
+    const yScale=pileH/2.92
+    for(const z of pileZs){
+      actors.push({...actor('Column',x,z,midY),scale:[.2,yScale,.2],color:woodDark,map:woodMap,roughness:.92,name:'Bridge pile'})
+    }
+    actors.push({...actor('Crate',x,bridgeZ,deckY-.2),scale:[.92,.07,2.48],color:woodDark,map:woodMap,roughness:.9,name:'Bridge beam'})
+  }
+  for(let segment=0;segment<7;segment++){
+    const x=-3+segment
+    for(const zOff of [-1.26,1.26] as const){
+      actors.push({...actor('Column',x,bridgeZ+zOff,deckY+.2),scale:[.09,.32,.09],color:woodDark,map:woodMap,roughness:.9,name:'Bridge post'})
+    }
+    if(segment<6){
+      const railX=x+.5
+      for(const zOff of [-1.26,1.26] as const){
+        actors.push({...actor('Crate',railX,bridgeZ+zOff,deckY+.36),scale:[1.04,.06,.1],color:woodTint,map:woodMap,roughness:.88,name:'Bridge rail'})
+      }
+    }
+  }
+  for(const [x,z] of [[-3.35,bridgeZ],[3.35,bridgeZ]] as const){
+    const bank=ground(x,z)
+    const rampY=bank+(deckY-bank)*.42
+    actors.push({
+      ...actor('Platform',x,z,rampY),scale:[.42,.38,.68],color:woodTint,map:woodMap,roughness:.88,
+      rotation:[0,x<0?Math.PI*.08:-Math.PI*.08,0],name:'Bridge ramp',
+    })
+  }
+}
+
 function spinGraph():Blueprint {
   return {
     nodes:[
@@ -48,7 +105,10 @@ function shrineGraph():Blueprint {
 
 function valleyHeight(x:number,z:number):number {
   const radius=Math.hypot(x,z)
-  const rim=smoothstep(radius,9.4,11.2)
+  const angle=Math.atan2(x,z)
+  const coastWave=0.26*Math.sin(angle*6.8+.35)+0.14*Math.cos(angle*11.4-1.05)+0.08*Math.sin(angle*14.2+z*.4)
+  const rimEdge=9.15+coastWave
+  const rim=smoothstep(radius,rimEdge,rimEdge+1.65)
   const riverAxis=0.32*Math.sin(z*.34)+0.22*Math.sin(z*.11+1.05)+0.08*Math.cos(x*.4)
   const riverDist=Math.abs(x-riverAxis)
   const riverMask=1-smoothstep(riverDist,.32,2.35)
@@ -100,23 +160,7 @@ export function buildValleyScene():Scene {
 
   const bridgeZ=-.15
   const deckY=Math.max(ground(0,bridgeZ)+1.42,1.82)
-  for(let step=0;step<7;step++){
-    const x=-3+step*1
-    actors.push({
-      ...actor('Platform',x,bridgeZ,deckY),scale:[1.05,.34,2.75],
-      color:'#e8d4b0',map:'/assets/pbr/terrain/dirt/color.jpg',roughness:.92,
-    })
-  }
-  for(const side of [-3.05,3.15] as const){
-    for(const zOff of [-1.1,1.1] as const){
-      actors.push({...actor('Column',side,bridgeZ+zOff,deckY-.45),scale:[.32,.95,.32],color:'#5c4a38'})
-    }
-  }
-  for(let rail=0;rail<7;rail++){
-    const x=-3+rail*1
-    actors.push({...actor('Crate',x,bridgeZ-1.35,deckY+.22),scale:[.95,.12,.14],color:'#6d543c'})
-    actors.push({...actor('Crate',x,bridgeZ+1.35,deckY+.22),scale:[.95,.12,.14],color:'#6d543c'})
-  }
+  appendValleyBridge(actors,ground,bridgeZ,deckY)
 
   const pathSteps=[[5.2,7.5],[4.8,4.8],[4.4,2.2],[3.9,-.5],[2.6,-3.2],[1,-5.6],[-1.8,-7.2],[-4.2,-7.8]] as const
   pathSteps.forEach(([x,z],index)=>{
@@ -179,9 +223,10 @@ export function buildValleyScene():Scene {
     actors.push({...actor('Pine',x,z,y),asset:'/assets/foliage/bush_detailed.glb',scale:[s,s,s]})
   }
 
-  for(const [x,z,s,asset] of [[-9.6,2.8,1.28,'/assets/cliffs/cliff_large.glb'],[9,-5.8,1.18,'/assets/cliffs/cliff_large.glb'],[-8.2,7.8,1.08,'/assets/cliffs/cliff_large.glb'],[2.8,-9.2,1,'/assets/rocks/rock_large.glb'],[-1.8,8.9,.92,'/assets/rocks/quaternius_rock.glb'],[8.2,7.6,.94,'/assets/rocks/quaternius_rock.glb'],[-9.2,-6.6,1.05,'/assets/rocks/rock_large.glb']] as const){
+  appendValleyCoastRim(actors,ground)
+  for(const [x,z,s] of [[-1.8,8.9,.92],[8.2,7.6,.94],[2.8,-9.2,.88]] as const){
     const y=ground(x,z)
-    actors.push({...actor('Boulder',x,z,y),asset,scale:[s,s,s]})
+    actors.push({...actor('Boulder',x,z,y),asset:'/assets/rocks/quaternius_rock.glb',scale:[s,s,s]})
   }
   for(const [x,z,s] of [[-.6,bridgeZ,.62],[1.9,-1.4,.55],[5.2,-3.6,.58],[-3.5,6.5,.52]] as const){
     const y=ground(x,z)

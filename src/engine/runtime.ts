@@ -655,7 +655,9 @@ export class World {
     Object.assign(this.sun.shadow.camera,{left:-24,right:24,top:24,bottom:-24,near:1,far:120});this.sun.shadow.mapSize.set(2048,2048)
     this.sun.shadow.bias=-0.0005;this.sun.shadow.normalBias=.08;this.sun.shadow.radius=1.5
     scene.add(this.terrain.mesh)
-    mesh(scene,cylinder,'#7d6a4f',0,-1.7,0,10.4,1.2,10.4)
+    const bedrock=mesh(scene,cylinder,'#6a635c',0,-2.55,0,11.35,2.2,11.35)
+    bedrock.castShadow=false
+    bedrock.receiveShadow=true
     this.look=createLook({scene,renderer,camera,clock:this.clock,surface:this.terrain,foliage:()=>this.vegetation})
     const previousGround=this.terrain.mesh.material
     this.terrain.mesh.material=this.look.terrain
@@ -674,11 +676,21 @@ export class World {
     }
     const backdropNear=valleyBackdropMountainMaterial(0), backdropFar=valleyBackdropMountainMaterial(1)
     buildValleyBackdropMountains(scene,backdropNear,backdropFar)
-    for(let index=0;index<70;index++){
-      const angle=index*2.4
-      place(rock,index%2?'#656972':'#898783',Math.cos(angle)*10,-1.5,Math.sin(angle)*10,1+random(),1.65+random()*.6,1.45,angle)
+    for(let index=0;index<24;index++){
+      const angle=index*(Math.PI*2/24)+Math.sin(index*4.1)*.12
+      const wobble=.32*Math.sin(index*5.6+1.4)+.18*Math.cos(index*3.2)
+      const dist=9.75+wobble
+      const x=Math.sin(angle)*dist,z=Math.cos(angle)*dist
+      const span=1.05+random()*.75
+      const tone=index%3?'#7a7368':index%2?'#8f877c':'#6e6860'
+      place(rock,tone,x,-2.15+random()*.35,z,span,1.2+random()*.5,span*.9,angle+random()*.5)
     }
-    for(let index=0;index<23;index++)place(rock,'#d3b679',Math.sin(index*.25),.008,2+index*.37,1,.025,.69,0,false)
+    for(let index=0;index<28;index++){
+      const angle=index*.37+Math.sin(index*.85)*.18
+      const dist=10.28+Math.sin(index*3.4)*.22
+      const x=Math.sin(angle)*dist,z=Math.cos(angle)*dist
+      place(rock,'#d8c49a',x,.01,z,.78+random()*.32,.02,.48+random()*.18,angle,false)
+    }
     for(const {shape,surface,shadow,matrices} of batches.values()){
       const material=typeof surface==='string'?paint(surface,shape!==ball&&shape!==disc,0):surface
       const instanced=new THREE.InstancedMesh(shape,material,matrices.length)
