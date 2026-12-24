@@ -1,7 +1,7 @@
 import * as THREE from 'three'
 import { UniformsLib, UniformsUtils } from 'three'
 import { foliageBacklightGlsl, foliageDesaturateGlsl, foliageKeepNormalsGlsl, paintGrassClump, paintGroundCover } from './foliage-maps'
-import { loadPbrSet, pbrTerrainBase, prepareValleyPbr } from './pbr'
+import { loadPbrSet, pbrTerrainBase, prepareValleyPbr, valleyWaterNormalTexture } from './pbr'
 import { strataSunColor, strataSunColorUniform, strataSunDirection, strataSunDirectionUniform } from './sun-sync'
 
 export { prepareValleyPbr }
@@ -66,22 +66,24 @@ function installLook(){
 `
     THREE.ShaderChunk.fog_fragment=`#ifdef USE_FOG
 	float strataCamDist = distance( cameraPosition, vStrataWorld );
-	float strataNearClear = smoothstep( 58.0, 74.0, strataCamDist );
+	float strataFogRise = smoothstep( 18.0, 130.0, strataCamDist );
 	float strataHeightFog = exp( - max( vStrataWorld.y + 1.1, 0.0 ) * 0.11 );
 	float strataLowland = exp( - max( vStrataWorld.y - 3.2, 0.0 ) * 0.14 );
-	float strataHorizon = exp( - max( vStrataWorld.y - 2.8, 0.0 ) * 0.11 );
-	float strataFogDepth = mix( vFogDepth, strataCamDist, 0.82 );
+	float strataHorizon = exp( - max( vStrataWorld.y - 2.2, 0.0 ) * 0.085 );
+	float strataFogDepth = mix( vFogDepth, strataCamDist * 0.88, 0.78 );
 	#ifdef FOG_EXP2
-		float fogFactor = 1.0 - exp( - fogDensity * fogDensity * strataFogDepth * strataFogDepth * mix( 0.38, 0.92, strataHeightFog ) );
+		float fogFactor = 1.0 - exp( - fogDensity * fogDensity * strataFogDepth * strataFogDepth * mix( 0.32, 0.78, strataHeightFog ) );
 	#else
 		float fogFactor = smoothstep( fogNear, fogFar, strataFogDepth );
 	#endif
-	fogFactor *= strataNearClear * mix( 0.55, 1.0, strataLowland );
+	float strataPeakClear = smoothstep( 7.5, 17.5, vStrataWorld.y );
+	fogFactor *= strataFogRise * mix( 0.62, 1.0, strataLowland ) * mix( 1.0, 0.42, strataPeakClear );
+	fogFactor = min( fogFactor, 0.88 );
 	float strataRange = clamp( strataCamDist / 260.0, 0.0, 1.0 );
-	vec3 strataAir = mix( vec3( 0.22, 0.30, 0.38 ), fogColor, 0.18 + strataRange * 0.38 );
+	vec3 strataAir = mix( vec3( 0.34, 0.50, 0.62 ), fogColor, 0.1 + strataRange * 0.2 );
 	vec3 strataView = normalize( cameraPosition - vStrataWorld );
-	float strataScatter = pow( max( dot( strataView, normalize( strataSunDirection ) ), 0.0 ), 10.0 );
-	vec3 strataFogColor = strataAir + strataSunColor * strataScatter * ( 0.12 + strataHorizon * 0.1 );
+	float strataScatter = pow( max( dot( strataView, normalize( strataSunDirection ) ), 0.0 ), 14.0 );
+	vec3 strataFogColor = strataAir + strataSunColor * strataScatter * ( 0.05 + strataHorizon * 0.03 );
 	gl_FragColor.rgb = mix( gl_FragColor.rgb, strataFogColor, clamp( fogFactor, 0.0, 1.0 ) );
 #endif
 `
@@ -499,7 +501,7 @@ varying vec4 vMirror;
 #include <fog_pars_vertex>
 void main() {
   vec4 world = modelMatrix * vec4( position, 1.0 );
-  world.y += sin( world.x * 0.32 + time * 1.2 ) * 0.07 + sin( world.z * 0.27 - time * 0.9 ) * 0.06 + sin( ( world.x + world.z ) * 0.71 + time * 2.1 ) * 0.025;
+  world.y += sin( world.x * 0.18 + time * 0.85 ) * 0.018 + sin( world.z * 0.14 - time * 0.62 ) * 0.015;
   vWorld = world.xyz;
   vMirror = textureMatrix * world;
   vec4 mvPosition = viewMatrix * world;
@@ -510,6 +512,7 @@ void main() {
 const waterFragment=`uniform sampler2D reflectionMap;
 uniform sampler2D refractionMap;
 uniform sampler2D refractionDepth;
+uniform sampler2D waterNormalMap;
 uniform float time;
 uniform float strataPlanes;
 uniform vec2 resolution;
@@ -524,6 +527,31 @@ varying vec4 vMirror;
 #include <common>
 #include <packing>
 #include <fog_pars_fragment>
+float strataWaterHash( vec2 p ) {
+  return fract( sin( dot( p, vec2( 127.1, 311.7 ) ) ) * 43758.5453 );
+}
+vec2 strataWaterRot( vec2 v, float a ) {
+  float s = sin( a ), c = cos( a );
+  return vec2( c * v.x - s * v.y, s * v.x + c * v.y );
+}
+vec3 strataWaterProc( vec2 xz, float t ) {
+  float wx = xz.x * 0.19 + t * 0.31, wz = xz.y * 0.23 - t * 0.27;
+  float hx = sin( wx ) * 0.22 + cos( wz * 1.18 + t * 0.4 ) * 0.16 + sin( ( wx + wz ) * 0.71 ) * 0.11;
+  float hz = cos( wz ) * 0.2 + sin( wx * 1.07 - t * 0.36 ) * 0.15 + cos( ( wx - wz ) * 0.64 ) * 0.1;
+  return normalize( vec3( -hx, 1.0, -hz ) );
+}
+vec3 strataWaterNormal( vec2 worldXZ ) {
+  vec2 jitter = vec2( strataWaterHash( worldXZ * 0.17 ), strataWaterHash( worldXZ * 0.23 + 19.2 ) ) * 0.004;
+  vec2 uvA = worldXZ * 0.0095 + vec2( time * 0.022, time * 0.017 ) + jitter;
+  vec2 uvB = strataWaterRot( worldXZ, 1.05 ) * 0.024 + vec2( -time * 0.011, time * 0.019 ) - jitter;
+  vec2 uvC = strataWaterRot( worldXZ, -0.62 ) * 0.041 + vec2( time * 0.007, -time * 0.009 );
+  vec3 nA = texture2D( waterNormalMap, uvA ).xyz * 2.0 - 1.0;
+  vec3 nB = texture2D( waterNormalMap, uvB ).xyz * 2.0 - 1.0;
+  vec3 nC = texture2D( waterNormalMap, uvC ).xyz * 2.0 - 1.0;
+  vec3 texBlend = normalize( nA * 0.42 + nB * 0.36 + nC * 0.3 );
+  vec3 proc = strataWaterProc( worldXZ, time );
+  return normalize( mix( proc, texBlend, 0.48 ) );
+}
 vec3 strataBlurReflection( sampler2D tex, vec2 uv, vec2 texel ) {
   vec3 acc = vec3( 0.0 );
   acc += texture2D( tex, uv ).rgb;
@@ -538,12 +566,10 @@ vec3 strataBlurReflection( sampler2D tex, vec2 uv, vec2 texel ) {
   return acc / 9.0;
 }
 void main() {
-  float dx = cos( vWorld.x * 0.32 + time * 1.2 ) * 0.028 + cos( ( vWorld.x + vWorld.z ) * 0.71 + time * 2.1 ) * 0.018 + cos( vWorld.x * 1.7 + time * 2.4 ) * 0.02;
-  float dz = cos( vWorld.z * 0.27 - time * 0.9 ) * 0.02 + cos( ( vWorld.x + vWorld.z ) * 0.71 + time * 2.1 ) * 0.018 + cos( vWorld.z * 1.5 - time * 1.8 ) * 0.02;
-  vec3 normal = normalize( vec3( -dx, 1.0, -dz ) );
+  vec3 normal = strataWaterNormal( vWorld.xz );
   vec3 viewDir = normalize( cameraPosition - vWorld );
   float ndotv = max( dot( normal, viewDir ), 0.0 );
-  float fresnel = 0.02 + 0.98 * pow( 1.0 - ndotv, 5.0 );
+  float fresnel = 0.028 + 0.97 * pow( 1.0 - ndotv, 4.2 );
   float sunShade = clamp( dot( normal, normalize( sunDirection ) ) * 0.5 + 0.55, 0.35, 1.0 );
   vec3 deep = waterColor * sunShade;
   vec3 reflected = deep;
@@ -562,26 +588,28 @@ void main() {
     float sceneView = perspectiveDepthToViewZ( sceneDepth, cameraNear, cameraFar );
     float waterView = perspectiveDepthToViewZ( gl_FragCoord.z, cameraNear, cameraFar );
     float separation = max( waterView - sceneView, 0.0 );
-    float optical = 1.0 - exp( - separation * 2.8 );
+    float optical = 1.0 - exp( - separation * 3.15 );
     float shore = 1.0 - smoothstep( 0.0, 0.035, separation );
     float throughLuma = dot( through, vec3( 0.299, 0.587, 0.114 ) );
     shore *= 1.0 - smoothstep( 0.7, 0.95, throughLuma );
-    vec3 skyReflect = vec3( 0.52, 0.68, 0.82 );
-    reflected = mix( mirror, skyReflect, 0.03 + ( 1.0 - fresnel ) * 0.02 );
-    vec3 shallow = mix( through, deep, 0.55 );
+    vec3 skyReflect = vec3( 0.48, 0.64, 0.78 );
+    reflected = mix( mirror, skyReflect, 0.018 + ( 1.0 - fresnel ) * 0.012 );
+    vec3 shallowTint = mix( vec3( 0.12, 0.52, 0.58 ), vec3( 0.06, 0.32, 0.44 ), optical * 0.65 );
+    vec3 shallow = mix( through * shallowTint + deep * 0.12, deep, optical * 0.42 );
     refracted = mix( shallow, deep, optical );
-    refracted = mix( refracted, deep, smoothstep( 0.06, 0.28, separation ) );
+    refracted = mix( refracted, deep, smoothstep( 0.04, 0.32, separation ) );
     float foam = clamp( shore * 0.05, 0.0, 1.0 );
     refracted = mix( refracted, foamColor, foam * 0.03 );
     reflected = mix( reflected, foamColor, foam * 0.01 );
   }
   vec3 color = mix( refracted, reflected, clamp( fresnel * 1.08, 0.0, 1.0 ) );
   vec3 halfDir = normalize( viewDir + normalize( sunDirection ) );
-  color += sunColor * pow( max( dot( normal, halfDir ), 0.0 ), 160.0 ) * 0.55;
+  color += sunColor * pow( max( dot( normal, halfDir ), 0.0 ), 72.0 ) * 0.22;
+  float strataHaze = smoothstep( 32.0, 150.0, distance( cameraPosition, vWorld ) );
+  color = mix( color, vec3( 0.42, 0.55, 0.66 ), strataHaze * 0.22 );
   gl_FragColor = vec4( color, 1.0 );
   #include <tonemapping_fragment>
   #include <colorspace_fragment>
-  #include <fog_fragment>
 }`
 
 export type Look = {
@@ -618,6 +646,7 @@ export function createLook(options:{
   const textureMatrix=new THREE.Matrix4()
   const textureMatrixUniform={value:textureMatrix}
   const waterColorUniform={value:new THREE.Color('#0a4554')}
+  const waterNormalUniform={value:valleyWaterNormalTexture()}
   const depth=new THREE.DepthTexture(4,4)
   const refraction=new THREE.WebGLRenderTarget(4,4,{type:THREE.HalfFloatType,samples:0,depthBuffer:true,depthTexture:depth})
   const reflection=new THREE.WebGLRenderTarget(4,4,{type:THREE.HalfFloatType,samples:0,depthBuffer:true})
@@ -640,6 +669,7 @@ export function createLook(options:{
       resolution:resolutionUniform,
       reflectionResolution:reflectionResolutionUniform,
       waterColor:waterColorUniform,
+      waterNormalMap:waterNormalUniform,
       sunDirection:strataSunDirectionUniform,
       sunColor:strataSunColorUniform,
       cameraNear:nearUniform,
@@ -647,7 +677,7 @@ export function createLook(options:{
     }]),
     vertexShader:waterVertex,
     fragmentShader:waterFragment,
-    fog:true,
+    fog:false,
   })
   material.onBeforeCompile=shader=>{
     attachFog(shader as Shader)
@@ -662,6 +692,7 @@ export function createLook(options:{
     shader.uniforms.resolution=resolutionUniform
     shader.uniforms.reflectionResolution=reflectionResolutionUniform
     shader.uniforms.waterColor=waterColorUniform
+    shader.uniforms.waterNormalMap=waterNormalUniform
     shader.uniforms.cameraNear=nearUniform
     shader.uniforms.cameraFar=farUniform
   }

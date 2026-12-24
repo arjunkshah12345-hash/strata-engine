@@ -15,6 +15,7 @@ All files below are stored under `public/assets/` and ship with the editor. Tota
 | `pbr/bark/` | [Poly Haven — Bark Brown 02](https://polyhaven.com/a/bark_brown_02) | CC0 1.0 | 1k JPG color / normal / roughness — procedural tree trunks |
 | `foliage/leaves_diff.png` | [Poly Haven — Tree Small 02](https://polyhaven.com/a/tree_small_02) leaf atlas | CC0 1.0 | 1k PNG with alpha — leaf cards on generated trees and bushes |
 | `pbr/hdri/valley_sky_1k.hdr` | [Poly Haven — Qwantani Pure Sky](https://polyhaven.com/a/qwantani) | CC0 1.0 | 1k HDR image-based lighting |
+| `pbr/water/normal.jpg` | [three.js examples — WaterNormals](https://threejs.org/examples/textures/waternormals.jpg) | MIT (three.js) | Tiling normal map — triple-scrolled valley water detail |
 | `character/pawn.glb` | [three.js glTF sample — Soldier](https://github.com/mrdoob/three.js/tree/dev/examples/models/gltf) (Mixamo rig, bundled for WebGL demos) | MIT (three.js) | Third-person pawn with embedded albedo/normal maps (idle / walk / run; jump falls back to idle) |
 
 Strata Engine code is MIT. These assets remain CC0; attribution is appreciated but not required.
