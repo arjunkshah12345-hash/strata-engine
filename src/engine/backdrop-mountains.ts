@@ -177,7 +177,7 @@ export function buildValleyBackdropMountains(
 ) {
   const group = new THREE.Group()
   group.name = 'valleyBackdrop'
-  group.scale.set(1, 1.52, 1)
+  group.scale.set(1, 1.68, 1)
   const hills: Array<[number, number, number, number, number]> = [
     [-1.5, -10.5, 14, 18, 0.45],
     [2.5, -14.8, 15, 19, 0.95],

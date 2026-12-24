@@ -83,6 +83,10 @@ await page.evaluate(() => {
   window.__strataE2e?.hideCaptureMarkers?.()
 })
 await page.waitForTimeout(2400)
+const backdrop = await page.evaluate(() => window.__strataE2e?.valleyBackdropReport?.())
+if (!backdrop?.ok || backdrop.meshes < 9 || !backdrop.sky || !backdrop.hit) {
+  throw new Error(`valley backdrop check failed: ${JSON.stringify(backdrop)}`)
+}
 await page.waitForFunction(() => {
   const fps = Number(document.querySelector('#view')?.dataset.perfFps ?? '0')
   return fps >= 40

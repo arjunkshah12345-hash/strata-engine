@@ -2111,6 +2111,7 @@ renderer.setAnimationLoop(now=>{
     prepareValleyCapture:()=>void
     hideCaptureMarkers:()=>void
     heroDebug:()=>{camera:[number,number,number],target:[number,number,number],fov:number,pawn:[number,number,number]|null,deck:number,pawnSize:[number,number,number]|null}
+    valleyBackdropReport:()=>{ok:boolean,meshes:number,tris:number,sky:boolean,hit:boolean,hitDist:number}
   }
 }).__strataE2e={
   playReady:()=>playing&&!booting&&!!world.simulation,
@@ -2167,6 +2168,7 @@ renderer.setAnimationLoop(now=>{
     }
     camera.fov=valleyHeroShot.fov
     camera.near=.08
+    camera.far=2400
     camera.updateProjectionMatrix()
     camera.position.set(valleyHeroShot.camera[0],deckTop+1.28,valleyHeroShot.camera[2])
     orbit.target.set(valleyHeroShot.target[0],deckTop+.86,valleyHeroShot.target[2])
@@ -2200,6 +2202,27 @@ renderer.setAnimationLoop(now=>{
       }
     }
     if(world.pawn)world.pawn.visible=true
+  },
+  valleyBackdropReport:()=>{
+    const group=scene.getObjectByName('valleyBackdrop')
+    if(!group)return {ok:false,meshes:0,tris:0,sky:world.sky.visible,hit:false,hitDist:0}
+    let meshes=0,tris=0
+    group.traverse(node=>{
+      if(!(node instanceof THREE.Mesh))return
+      meshes++
+      const geometry=node.geometry
+      tris+=geometry.index?geometry.index.count/3:geometry.attributes.position.count/3
+    })
+    const view=get('view')
+    const dir=new THREE.Vector3().subVectors(orbit.target,camera.position).normalize()
+    const ray=new THREE.Raycaster(camera.position,dir,12,2200)
+    const hits=ray.intersectObject(group,true)
+    const hit=hits.length>0
+    const report={ok:meshes>=9&&world.sky.visible,meshes,tris,sky:world.sky.visible,hit,hitDist:hit?hits[0]!.distance:0}
+    view.dataset.valleyBackdropMeshes=String(meshes)
+    view.dataset.valleyBackdropHit=hit?'1':'0'
+    view.dataset.valleyBackdropSky=report.sky?'1':'0'
+    return report
   },
   heroDebug:()=>{
     const pier=world.live.find(actor=>actor.entry.name.startsWith('Pier deck'))

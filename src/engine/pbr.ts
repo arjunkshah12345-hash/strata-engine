@@ -149,6 +149,7 @@ function installBackdropAerial(material:THREE.MeshStandardMaterial,scale:number,
   material.metalness=0
   material.roughness=1
   material.envMapIntensity=.42
+  material.side=THREE.DoubleSide
   material.fog=true
   installTriplanar(material,scale)
   const tri=material.onBeforeCompile?.bind(material)
@@ -189,20 +190,20 @@ vec3 strataLo = ${shadow};
 float strataMacro = sin( vStrataTriWorld.x * 0.05 + vStrataTriWorld.z * 0.06 ) * 0.5 + 0.5;
 vec3 strataTint = mix( strataLo, strataHi, strataMacro );
 float strataAerialRange = length( vStrataTriWorld - cameraPosition );
-float strataAerial = smoothstep( 38.0, 210.0, strataAerialRange );
-vec3 strataLit = outgoingLight * mix( vec3( 1.0 ), strataTint, 0.18 ) * 0.98;
+float strataAerial = smoothstep( 52.0, 240.0, strataAerialRange );
+vec3 strataLit = outgoingLight * mix( vec3( 1.0 ), strataTint, 0.22 ) * 1.02;
 vec3 strataGray = vec3( dot( strataLit, vec3( 0.299, 0.587, 0.114 ) ) );
-strataLit = mix( strataLit, strataGray, strataAerial * 0.22 );
+strataLit = mix( strataLit, strataGray, strataAerial * 0.14 );
 vec3 strataSky = vec3( 0.44, 0.56, 0.68 );
 #ifdef USE_FOG
-strataLit = mix( strataLit, strataSky, strataAerial * 0.34 );
+strataLit = mix( strataLit, strataSky, strataAerial * 0.16 );
 #endif
 float strataRim = pow( max( dot( normalize( vStrataTriNormal ), normalize( -strataSunDirection ) ), 0.0 ), 3.6 );
 strataLit += strataSunColor * strataRim * ( 1.0 - strataAerial * 0.92 ) * 0.07;
 gl_FragColor = vec4( strataLit, diffuseColor.a );`,
     )
   }
-  material.customProgramCacheKey=()=>`strata-backdrop-v41-${highlight}-${shadow}-${scale}`
+  material.customProgramCacheKey=()=>`strata-backdrop-v42-${highlight}-${shadow}-${scale}`
 }
 
 function valleyBackdropRockSource(){
@@ -223,13 +224,13 @@ function valleyBackdropRockSource(){
 /** Distant sky-ring mountains: triplanar rock read, desaturated aerial fade (not flat tint blobs). */
 export function valleyBackdropMountainMaterial(variant:0|1=0){
   const cached=backdropMaterials[variant]
-  if(cached&&cached.userData.strataBackdrop==='v41')return cached
+  if(cached&&cached.userData.strataBackdrop==='v42')return cached
   const base=valleyBackdropRockSource()
   const tints=variant===0
     ? ['vec3(0.58, 0.60, 0.62)', 'vec3(0.34, 0.38, 0.40)'] as const
     : ['vec3(0.54, 0.57, 0.58)', 'vec3(0.32, 0.36, 0.38)'] as const
   installBackdropAerial(base,.21,tints[0],tints[1])
-  base.userData.strataBackdrop='v41'
+  base.userData.strataBackdrop='v42'
   backdropMaterials[variant]=base
   return base
 }

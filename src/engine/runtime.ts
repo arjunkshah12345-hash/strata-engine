@@ -793,8 +793,9 @@ export class World {
     const day=smooth(-.12,.28,elevation), sunset=day*(1-smooth(.06,.5,elevation)), lit=smooth(-.03,.12,elevation)
     const sunsetHint=Math.min(1,sunset*.55)
     const skyUniforms=this.sky.material.uniforms
-    skyUniforms.turbidity.value=2.05+sunsetHint*.85
-    skyUniforms.rayleigh.value=2.92-sunsetHint*.35
+    const vividSky=!!settings.ibl&&settings.ibl.includes('valley_sky')
+    skyUniforms.turbidity.value=(vividSky?2.35:2.05)+sunsetHint*(vividSky?.95:.85)
+    skyUniforms.rayleigh.value=(vividSky?3.08:2.92)-sunsetHint*(vividSky?.28:.35)
     this.sun.intensity=2.85*lit;this.sun.color.copy(mix('#fff0d8','#ffc078',sunsetHint))
     this.hemi.intensity=.48+.98*day
     this.hemi.color.copy(mix('#6a8fc8','#e8f0ff',day))
@@ -1365,8 +1366,9 @@ export class World {
     if(ibl){
       const hdrKey=`${ibl}:${size}`
       if(!force&&hdrKey===this.envHdrKey&&this.scene.environment){
-        const skyMap=cachedHdriTexture(ibl)
-        if(skyMap){this.scene.background=skyMap;this.scene.backgroundIntensity=.78;this.sky.visible=false}
+        this.scene.background=null
+        this.scene.backgroundIntensity=1
+        this.sky.visible=true
         this.envDirty=false;return
       }
       if(this.envHdrLoading)return
@@ -1374,12 +1376,9 @@ export class World {
       loadHdriEnvironment(ibl,this.pmrem).then(next=>{
         const previous=this.envTarget
         this.envTarget=next;this.scene.environment=next.texture
-        const skyMap=cachedHdriTexture(ibl)
-        if(skyMap){
-          this.scene.background=skyMap
-          this.scene.backgroundIntensity=.78
-          this.sky.visible=false
-        }
+        this.scene.background=null
+        this.scene.backgroundIntensity=1
+        this.sky.visible=true
         if(previous&&previous!==next)previous.dispose()
         this.envHdrKey=hdrKey;this.envKeyPublic=hdrKey;this.envDirty=false;this.envAt=performance.now()
       }).catch(()=>{/* sky probe fallback below */}).finally(()=>{this.envHdrLoading=false})
