@@ -822,6 +822,10 @@ async function testValleyGltf(browser) {
       const [ready, need] = raw.split('/').map(Number)
       return total >= 8 && need >= 8 && ready === need
     }, null, { timeout: 45000 })
+    await page.waitForFunction(() => {
+      const backdrop = window.__strataE2e?.valleyBackdropReport?.()
+      return backdrop?.ok && backdrop.meshes >= 9 && backdrop.sky
+    }, null, { timeout: 45000 })
     const backdrop = await page.evaluate(() => window.__strataE2e?.valleyBackdropReport?.())
     if (!backdrop?.ok || backdrop.meshes < 9 || !backdrop.sky) {
       throw new Error(`valley backdrop meshes: ${JSON.stringify(backdrop)}`)

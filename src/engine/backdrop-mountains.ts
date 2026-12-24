@@ -177,7 +177,9 @@ export function buildValleyBackdropMountains(
 ) {
   const group = new THREE.Group()
   group.name = 'valleyBackdrop'
-  group.scale.set(1, 1.68, 1)
+  group.layers.set(2)
+  group.frustumCulled = false
+  group.scale.set(1, 1.42, 1)
   const hills: Array<[number, number, number, number, number]> = [
     [-1.5, -10.5, 14, 18, 0.45],
     [2.5, -14.8, 15, 19, 0.95],
@@ -189,9 +191,9 @@ export function buildValleyBackdropMountains(
   for (const [cx, cz, rad, peak, seed] of hills) {
     group.add(buildMidIsland(materialNear, cx, cz, rad, peak, seed))
   }
-  group.add(buildRangeRing(materialNear, 42, 58, 88, 0.9, 32))
-  group.add(buildRangeRing(materialNear, 68, 92, 124, 0.4, 36))
-  group.add(buildRangeRing(materialFar, 112, 138, 178, 2.8, 32))
+  group.add(buildRangeRing(materialNear, 74, 98, 126, 0.55, 30))
+  group.add(buildRangeRing(materialNear, 98, 122, 152, 1.05, 34))
+  group.add(buildRangeRing(materialFar, 120, 144, 184, 2.8, 32))
   scene.add(group)
   return group
 }

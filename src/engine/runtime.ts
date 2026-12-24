@@ -1366,9 +1366,7 @@ export class World {
     if(ibl){
       const hdrKey=`${ibl}:${size}`
       if(!force&&hdrKey===this.envHdrKey&&this.scene.environment){
-        this.scene.background=null
-        this.scene.backgroundIntensity=1
-        this.sky.visible=true
+        this.applyValleyHdrBackdrop(ibl)
         this.envDirty=false;return
       }
       if(this.envHdrLoading)return
@@ -1376,9 +1374,7 @@ export class World {
       loadHdriEnvironment(ibl,this.pmrem).then(next=>{
         const previous=this.envTarget
         this.envTarget=next;this.scene.environment=next.texture
-        this.scene.background=null
-        this.scene.backgroundIntensity=1
-        this.sky.visible=true
+        this.applyValleyHdrBackdrop(ibl)
         if(previous&&previous!==next)previous.dispose()
         this.envHdrKey=hdrKey;this.envKeyPublic=hdrKey;this.envDirty=false;this.envAt=performance.now()
       }).catch(()=>{/* sky probe fallback below */}).finally(()=>{this.envHdrLoading=false})
@@ -1409,6 +1405,19 @@ export class World {
       if(previous&&previous!==next)previous.dispose()
       this.envKey=key;this.envKeyPublic=key;this.envHdrKey='';this.envDirty=false;this.envAt=now
     }catch{/* keep the last sky probe */}
+  }
+  /** Valley HDR — vivid sky dome in the frame; PMREM still lights the scene. */
+  private applyValleyHdrBackdrop(ibl:string){
+    const skyMap=cachedHdriTexture(ibl)
+    if(skyMap&&ibl.includes('valley_sky')){
+      this.scene.background=skyMap
+      this.scene.backgroundIntensity=.84
+      this.sky.visible=false
+      return
+    }
+    this.scene.background=null
+    this.scene.backgroundIntensity=1
+    this.sky.visible=true
   }
   envKeyPublic=''
   private updateAutofocus(dt:number){

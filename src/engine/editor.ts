@@ -2205,7 +2205,10 @@ renderer.setAnimationLoop(now=>{
   },
   valleyBackdropReport:()=>{
     const group=scene.getObjectByName('valleyBackdrop')
-    if(!group)return {ok:false,meshes:0,tris:0,sky:world.sky.visible,hit:false,hitDist:0}
+    const settings=playing&&runtimeLevel?runtimeLevel.settings:doc.settings
+    const hdrSky=!!(settings.ibl?.includes('valley_sky')&&scene.background)
+    const skyOk=world.sky.visible||hdrSky
+    if(!group)return {ok:false,meshes:0,tris:0,sky:skyOk,hdrSky,skyVisible:world.sky.visible,hit:false,hitDist:0}
     let meshes=0,tris=0
     group.traverse(node=>{
       if(!(node instanceof THREE.Mesh))return
@@ -2215,13 +2218,14 @@ renderer.setAnimationLoop(now=>{
     })
     const view=get('view')
     const dir=new THREE.Vector3().subVectors(orbit.target,camera.position).normalize()
-    const ray=new THREE.Raycaster(camera.position,dir,12,2200)
+    const ray=new THREE.Raycaster(camera.position,dir,12,2400)
+    ray.layers.enable(2)
     const hits=ray.intersectObject(group,true)
     const hit=hits.length>0
-    const report={ok:meshes>=9&&world.sky.visible,meshes,tris,sky:world.sky.visible,hit,hitDist:hit?hits[0]!.distance:0}
+    const report={ok:meshes>=9&&skyOk,meshes,tris,sky:skyOk,hdrSky,skyVisible:world.sky.visible,hit,hitDist:hit?hits[0]!.distance:0}
     view.dataset.valleyBackdropMeshes=String(meshes)
     view.dataset.valleyBackdropHit=hit?'1':'0'
-    view.dataset.valleyBackdropSky=report.sky?'1':'0'
+    view.dataset.valleyBackdropSky=skyOk?'1':'0'
     return report
   },
   heroDebug:()=>{
