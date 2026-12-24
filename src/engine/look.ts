@@ -400,7 +400,7 @@ if ( strataGrassFade < 0.995 && fract( sin( dot( gl_FragCoord.xy, vec2( 12.9898,
   return material
 }
 
-function buildGrass(surface:Surface,clock:{value:number},level:number){
+function buildGrass(surface:Surface,clock:{value:number},level:number,blockers:THREE.Box3[]){
   const max=grassCounts[2]
   const geometry=grassGeometry()
   const material=foliageMaterial(paintGrassClump(),clock,26,48,'grass')
@@ -411,12 +411,12 @@ function buildGrass(surface:Surface,clock:{value:number},level:number){
   mesh.receiveShadow=false
   mesh.layers.set(2)
   mesh.count=grassCounts[level]??max
-  plantGrass(mesh,surface)
+  plantGrass(mesh,surface,blockers)
   mesh.count=Math.min(grassCounts[level]??mesh.userData.placed, mesh.userData.placed)
   return mesh
 }
 
-function buildCover(surface:Surface,clock:{value:number},level:number){
+function buildCover(surface:Surface,clock:{value:number},level:number,blockers:THREE.Box3[]){
   const max=coverCounts[2]
   const mesh=new THREE.InstancedMesh(coverGeometry(),foliageMaterial(paintGroundCover(),clock,22,42,'cover'),max)
   mesh.userData.foliage='cover'
@@ -424,12 +424,19 @@ function buildCover(surface:Surface,clock:{value:number},level:number){
   mesh.castShadow=false
   mesh.receiveShadow=false
   mesh.layers.set(2)
-  plantCover(mesh,surface)
+  plantCover(mesh,surface,blockers)
   mesh.count=Math.min(coverCounts[level]??mesh.userData.placed, mesh.userData.placed)
   return mesh
 }
 
-function plantGrass(mesh:THREE.InstancedMesh,surface:Surface){
+function grassBlocked(x:number,z:number,boxes:THREE.Box3[]){
+  for(const box of boxes){
+    if(x>=box.min.x&&x<=box.max.x&&z>=box.min.z&&z<=box.max.z)return true
+  }
+  return false
+}
+
+function plantGrass(mesh:THREE.InstancedMesh,surface:Surface,blockers:THREE.Box3[]){
   const max=typeof mesh.userData.capacity==='number'?mesh.userData.capacity:mesh.count
   const matrix=new THREE.Matrix4()
   const position=new THREE.Vector3(), quaternion=new THREE.Quaternion(), scale=new THREE.Vector3()
@@ -444,6 +451,7 @@ function plantGrass(mesh:THREE.InstancedMesh,surface:Surface){
       if(Math.hypot(x,z)>9.62)continue
       const height=surface.height(x,z)
       if(height===-100||height<.08)continue
+      if(grassBlocked(x,z,blockers))continue
       position.set(x,height-.01,z)
       quaternion.setFromAxisAngle(up,random()*Math.PI)
       const width=1.05+random()*.55
@@ -462,7 +470,7 @@ function plantGrass(mesh:THREE.InstancedMesh,surface:Surface){
   mesh.computeBoundingSphere()
 }
 
-function plantCover(mesh:THREE.InstancedMesh,surface:Surface){
+function plantCover(mesh:THREE.InstancedMesh,surface:Surface,blockers:THREE.Box3[]){
   const max=typeof mesh.userData.capacity==='number'?mesh.userData.capacity:mesh.count
   const matrix=new THREE.Matrix4()
   const position=new THREE.Vector3(), quaternion=new THREE.Quaternion(), scale=new THREE.Vector3()
@@ -477,6 +485,7 @@ function plantCover(mesh:THREE.InstancedMesh,surface:Surface){
       if(Math.hypot(x,z)>9.5)continue
       const height=surface.height(x,z)
       if(height===-100||height<.1)continue
+      if(grassBlocked(x,z,blockers))continue
       if(random()<.28)continue
       position.set(x,height-.005,z)
       quaternion.setFromAxisAngle(up,random()*Math.PI*2)
@@ -634,12 +643,14 @@ export function createLook(options:{
   clock:{value:number}
   surface:Surface
   foliage:()=>THREE.Object3D[]
+  grassBlockers?:()=>THREE.Box3[]
 }):Look {
   installLook()
-  const {scene,renderer,camera,clock,surface,foliage}=options
+  const {scene,renderer,camera,clock,surface,foliage,grassBlockers}=options
+  const blockerList=()=>grassBlockers?.()??[]
   const terrain=terrainMaterial()
-  const grass=buildGrass(surface,clock,2)
-  const cover=buildCover(surface,clock,2)
+  const grass=buildGrass(surface,clock,2,blockerList())
+  const cover=buildCover(surface,clock,2,blockerList())
   const planesUniform={value:1}
   const resolutionUniform={value:new THREE.Vector2(1,1)}
   const reflectionResolutionUniform={value:new THREE.Vector2(512,512)}
@@ -846,7 +857,7 @@ export function createLook(options:{
     sync(direction,color){strataSunDirection.copy(direction);strataSunColor.copy(color)},
     setPlayLean(lean){playLean=lean;grass.count=grassForLevel();cover.count=coverForLevel();grass.computeBoundingSphere();cover.computeBoundingSphere();resize(width,height)},
     setBenchMode(bench){benchMode=bench;if(bench){water.visible=false;grass.visible=false;cover.visible=false}},
-    replantGrass(){plantGrass(grass,surface);plantCover(cover,surface);grass.count=grassForLevel();cover.count=coverForLevel();grass.computeBoundingSphere();cover.computeBoundingSphere()},
+    replantGrass(){const blockers=blockerList();plantGrass(grass,surface,blockers);plantCover(cover,surface,blockers);grass.count=grassForLevel();cover.count=coverForLevel();grass.computeBoundingSphere();cover.computeBoundingSphere()},
     setQuality(next){
       level=THREE.MathUtils.clamp(Math.round(next),0,2)
       planesUniform.value=level>0&&!benchMode?1:0

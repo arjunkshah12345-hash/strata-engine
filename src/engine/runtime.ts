@@ -773,7 +773,7 @@ export class World {
     bedrock.visible=false
     bedrock.castShadow=false
     bedrock.receiveShadow=false
-    this.look=createLook({scene,renderer,camera,clock:this.clock,surface:this.terrain,foliage:()=>this.vegetation})
+    this.look=createLook({scene,renderer,camera,clock:this.clock,surface:this.terrain,foliage:()=>this.vegetation,grassBlockers:()=>this.grassStructureFootprints()})
     const previousGround=this.terrain.mesh.material
     this.terrain.mesh.material=this.look.terrain
     if(previousGround instanceof THREE.Material&&previousGround!==this.look.terrain)previousGround.dispose()
@@ -816,6 +816,19 @@ export class World {
     this.applySunShadow()
     this.applyActorShadows()
     this.refreshEnvironment()
+  }
+  private grassFootprintBox=new THREE.Box3()
+  grassStructureFootprints(){
+    let pier:THREE.Box3|undefined
+    for(const actor of this.live){
+      const name=actor.entry.name
+      if(!name?.startsWith('Pier')||!actor.entry.visible)continue
+      const box=this.grassFootprintBox.setFromObject(actor.object)
+      pier=pier?pier.union(box):box.clone()
+    }
+    if(!pier)return []
+    pier.expandByVector(new THREE.Vector3(.22,.32,.32))
+    return [pier]
   }
   setTerrain(data?:Terrain){
     this.terrain.set(data)
@@ -918,6 +931,7 @@ export class World {
         this.terrain.mesh.material=this.benchGround
       }else this.terrain.mesh.material=this.look.terrain
       this.look.setPlayLean(playing)
+      if(!bench)this.look.replantGrass()
     }
     this.setQuality(this.quality)
     if(playing){

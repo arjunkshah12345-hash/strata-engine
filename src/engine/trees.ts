@@ -66,20 +66,36 @@ transformed.y += sin( strataWindTime * 1.4 + transformed.x * 0.7 ) * strataTreeW
   material.customProgramCacheKey = () => `strata-proc-wind-${tag}-${amount}`
 }
 
-function attachFoliageShading(material: THREE.MeshStandardMaterial, amount: number, tag: string, wind: number) {
+function attachFoliageShading(material: THREE.MeshStandardMaterial, amount: number, tag: string, wind: number, canopyCenter: THREE.Vector3) {
+  const centerUniform = { value: canopyCenter.clone() }
   material.onBeforeCompile = shader => {
     shader.uniforms.strataWindTime = strataWindTime
     shader.uniforms.strataSunDirection = strataSunDirectionUniform
     shader.uniforms.strataSunColor = strataSunColorUniform
-    shader.vertexShader = `uniform float strataWindTime;\n` + shader.vertexShader.replace('#include <begin_vertex>', `#include <begin_vertex>
+    shader.uniforms.strataCanopyCenter = centerUniform
+    shader.vertexShader = `uniform float strataWindTime;
+varying vec3 vStrataLeafWorld;
+` + shader.vertexShader.replace('#include <begin_vertex>', `#include <begin_vertex>
 float strataTreeWind = ${wind.toFixed(3)};
 float strataCanopy = smoothstep( 0.18, 4.8, transformed.y );
 float strataSway = sin( strataWindTime * 1.12 + transformed.x * 0.48 + transformed.z * 0.37 );
 transformed.x += strataSway * strataTreeWind * strataCanopy;
 transformed.z += cos( strataWindTime * 0.86 + transformed.z * 0.52 + transformed.x * 0.21 ) * strataTreeWind * 0.78 * strataCanopy;
 transformed.y += sin( strataWindTime * 1.4 + transformed.x * 0.7 ) * strataTreeWind * 0.18 * strataCanopy;`)
-    shader.fragmentShader = shader.fragmentShader
-      .replace('#include <color_fragment>', foliageDesaturateGlsl)
+      .replace('#include <project_vertex>', `#ifdef USE_INSTANCING
+	vStrataLeafWorld = ( modelMatrix * instanceMatrix * vec4( transformed, 1.0 ) ).xyz;
+#else
+	vStrataLeafWorld = ( modelMatrix * vec4( transformed, 1.0 ) ).xyz;
+#endif
+#include <project_vertex>`)
+    shader.fragmentShader = `uniform vec3 strataCanopyCenter;
+varying vec3 vStrataLeafWorld;
+` + shader.fragmentShader
+      .replace('#include <color_fragment>', foliageDesaturateGlsl + `
+float strataHoriz = length( vStrataLeafWorld.xz - strataCanopyCenter.xz );
+float strataVert = strataCanopyCenter.y - vStrataLeafWorld.y;
+float strataInterior = clamp( smoothstep( 0.04, 1.25, strataHoriz ) * 0.55 + smoothstep( -0.12, 0.88, strataVert ) * 0.5, 0.0, 0.78 );
+diffuseColor.rgb *= mix( 0.36, 1.0, 1.0 - strataInterior );`)
       .replace('#include <normal_fragment_begin>', foliageKeepNormalsGlsl)
       .replace('#include <lights_fragment_end>', foliageBacklightGlsl(amount))
   }
@@ -104,7 +120,7 @@ function barkMaterial(birch: boolean) {
   return material
 }
 
-function leafMaterial() {
+function leafMaterial(canopyCenter: THREE.Vector3) {
   if (!leafMap) throw Error('Leaf map missing')
   const material = new THREE.MeshStandardMaterial({
     color: '#d7e2c4',
@@ -120,7 +136,7 @@ function leafMaterial() {
   })
   material.userData.owned = true
   material.userData.strataLeaf = true
-  attachFoliageShading(material, .48, 'leaf', .11)
+  attachFoliageShading(material, .48, 'leaf', .11, canopyCenter)
   return material
 }
 
@@ -186,7 +202,17 @@ function addCurvedBranch(target: THREE.BufferGeometry[], start: THREE.Vector3, d
   const points = branchControlPoints(start, dir, length, random, bend)
   const curve = new THREE.CatmullRomCurve3(points)
   target.push(taperTubeGeometry(curve, 18, radiusStart, radiusEnd, radial))
-  return points[points.length - 1]!
+  return { end: points[points.length - 1]!, curve }
+}
+
+function scatterLeavesOnBranch(curve: THREE.CatmullRomCurve3, leaves: THREE.BufferGeometry[], random: () => number, count: number, size: number, t0 = .32) {
+  const point = new THREE.Vector3()
+  for (let i = 0; i < count; i++) {
+    const t = Math.min(.97, t0 + (1 - t0) * ((i + random() * .45) / Math.max(count, 1)))
+    curve.getPointAt(t, point)
+    point.add(new THREE.Vector3((random() - .5) * .2, random() * .14, (random() - .5) * .2))
+    addLeafCluster(leaves, point, size * (.82 + random() * .24), random)
+  }
 }
 
 function addLeafCard(target: THREE.BufferGeometry[], origin: THREE.Vector3, size: number, yaw: number, pitch: number, roll: number, rect: [number, number, number, number]) {
@@ -211,15 +237,17 @@ function addLeafCluster(target: THREE.BufferGeometry[], origin: THREE.Vector3, s
   const pitch = (random() - .5) * 1.05
   const roll = (random() - .5) * .8
   const card = size * .72
-  for (let i = 0; i < 3; i++) {
+  const cards = 4
+  for (let i = 0; i < cards; i++) {
     const leafRect = leafSpriteRect(Math.floor(random() * leafSpriteCount()))
+    const spread = new THREE.Vector3((random() - .5) * size * .55, (random() - .5) * size * .35, (random() - .5) * size * .55)
     addLeafCard(
       target,
-      origin,
-      card * (.86 + random() * .18),
-      yaw + i * 1.35 + random() * .35,
-      pitch + (random() - .5) * .55,
-      roll + (random() - .5) * .7,
+      origin.clone().add(spread),
+      card * (.78 + random() * .22),
+      yaw + i * (Math.PI * 2 / cards) + random() * .4,
+      pitch + (random() - .5) * .65,
+      roll + (random() - .5) * .75,
       leafRect,
     )
   }
@@ -259,7 +287,12 @@ function grow(options: {
   const sprout = (start: THREE.Vector3, dir: THREE.Vector3, length: number, radius: number, depth: number) => {
     const radial = options.bush || options.flowers ? 6 : depth === 0 ? 12 : 8
     const bend = options.flowers ? .04 : options.bush ? .08 : options.birch ? length * (.14 + random() * .06) : length * (.12 + random() * .05)
-    const end = addCurvedBranch(bark, start, dir, length, radius, radius * .52, radial, random, bend)
+    const branch = addCurvedBranch(bark, start, dir, length, radius, radius * .52, radial, random, bend)
+    const leafBand = options.flowers ? 2 : options.bush ? 3 : 4
+    if (depth > 0 || options.bush || options.flowers) {
+      scatterLeavesOnBranch(branch.curve, leaves, random, leafBand, (options.flowers ? .11 : options.bush ? .14 : .15) + length * .018, depth === 0 ? .22 : .38)
+    }
+    const end = branch.end
     const maxDepth = options.flowers ? 1 : options.bush ? 2 : 2
     if (depth >= maxDepth || length < .2) {
       tips.push({ point: end, dir: dir.clone(), depth })
@@ -287,9 +320,11 @@ function grow(options: {
   const limb = (start: THREE.Vector3, dir: THREE.Vector3, length: number, radius: number) => {
     const radial = options.bush || options.flowers ? 6 : 8
     const bend = options.bush ? .09 : options.birch ? length * (.16 + random() * .05) : length * (.14 + random() * .06)
-    const end = addCurvedBranch(bark, start, dir, length, radius, radius * .48, radial, random, bend)
-    tips.push({ point: end, dir: dir.clone(), depth: 2 })
-    return end
+    const branch = addCurvedBranch(bark, start, dir, length, radius, radius * .48, radial, random, bend)
+    const along = options.birch ? 7 : 8
+    scatterLeavesOnBranch(branch.curve, leaves, random, along, (options.birch ? .16 : .18) + length * .022, .24)
+    tips.push({ point: branch.end, dir: dir.clone(), depth: 2 })
+    return branch.end
   }
 
   if (options.flowers) {
@@ -301,7 +336,8 @@ function grow(options: {
   else if (options.birch) {
     const lean = new THREE.Vector3((random() - .5) * .06, 1, (random() - .5) * .06).normalize()
     const trunkH = 2.55
-    const trunkEnd = addCurvedBranch(bark, new THREE.Vector3(0, 0, 0), lean, trunkH, .11, .075, 12, random, .14)
+    const trunkBranch = addCurvedBranch(bark, new THREE.Vector3(0, 0, 0), lean, trunkH, .11, .075, 12, random, .14)
+    const trunkEnd = trunkBranch.end
     const crown = trunkEnd.clone().addScaledVector(lean, -.12)
     const limbs = 3
     for (let i = 0; i < limbs; i++) {
@@ -310,34 +346,44 @@ function grow(options: {
       const joint = crown.clone().lerp(trunkEnd, .08)
       limb(joint, dir, 1.05 + random() * .35, .042 + random() * .008)
     }
+    for (let i = 0; i < 12; i++) {
+      const origin = crown.clone().add(new THREE.Vector3((random() - .5) * .95, .12 + random() * .78, (random() - .5) * .95))
+      addLeafCluster(leaves, origin, .15 + random() * .09, random)
+    }
   }
   else {
     const lean = new THREE.Vector3((random() - .5) * .05, 1, (random() - .5) * .05).normalize()
     const trunkH = 1.95
-    const trunkEnd = addCurvedBranch(bark, new THREE.Vector3(0, 0, 0), lean, trunkH, .178, .12, 14, random, .11)
+    const trunkBranch = addCurvedBranch(bark, new THREE.Vector3(0, 0, 0), lean, trunkH, .178, .12, 14, random, .11)
+    const trunkEnd = trunkBranch.end
     const crown = trunkEnd.clone()
-    const limbs = 3
+    const limbs = 4
     for (let i = 0; i < limbs; i++) {
       const yaw = i * Math.PI * 2 / limbs + random() * .5
       const dir = new THREE.Vector3(Math.cos(yaw) * .82, .28 + random() * .18, Math.sin(yaw) * .82).normalize()
       limb(crown, dir, .85 + random() * .25, .058 + random() * .01)
     }
+    for (let i = 0; i < 14; i++) {
+      const origin = crown.clone().add(new THREE.Vector3((random() - .5) * 1.05, .15 + random() * .65, (random() - .5) * 1.05))
+      addLeafCluster(leaves, origin, .17 + random() * .1, random)
+    }
   }
 
   for (const tip of tips) {
-    const extra = options.flowers ? 3 : options.bush ? 4 : options.birch ? 5 : 6
+    const extra = options.flowers ? 4 : options.bush ? 7 : options.birch ? 10 : 11
     for (let i = 0; i < extra; i++) {
-      const lift = options.birch ? .12 : .08
+      const lift = options.birch ? .14 : .1
+      const spread = options.birch ? .38 : .42
       const origin = tip.point.clone().add(new THREE.Vector3(
-        (random() - .5) * .32,
-        lift + random() * .16,
-        (random() - .5) * .32,
+        (random() - .5) * spread,
+        lift + random() * .2,
+        (random() - .5) * spread,
       ))
-      addLeafCluster(leaves, origin, (options.flowers ? .12 : options.bush ? .16 : .19) + random() * .07, random)
+      addLeafCluster(leaves, origin, (options.flowers ? .12 : options.bush ? .17 : .2) + random() * .08, random)
     }
   }
   if (options.bush || options.flowers) {
-    const fill = options.flowers ? 14 : 36
+    const fill = options.flowers ? 18 : 42
     for (let i = 0; i < fill; i++) {
       const origin = new THREE.Vector3((random() - .5) * .42, .22 + random() * .34, (random() - .5) * .42)
       addLeafCluster(leaves, origin, .14 + random() * .06, random)
@@ -356,7 +402,7 @@ function grow(options: {
   barkMesh.castShadow = true
   barkMesh.receiveShadow = true
   barkMesh.name = 'bark'
-  const leafMesh = new THREE.Mesh(mergeGeometries(leaves, false) ?? leaves[0]!, leafMaterial())
+  const leafMesh = new THREE.Mesh(mergeGeometries(leaves, false) ?? leaves[0]!, leafMaterial(center))
   leafMesh.castShadow = false
   leafMesh.receiveShadow = false
   leafMesh.name = 'leaves'
