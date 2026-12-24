@@ -339,7 +339,7 @@ function ensurePlanarUvs(geometry:THREE.BufferGeometry){
   geometry.setAttribute('uv',new THREE.BufferAttribute(uvs,2))
 }
 
-/** Third-person pawn: keep embedded glTF maps, smooth shading, matte outdoor read. */
+/** Third-person pawn: smooth shading, slot-aware PBR (CC0 Quaternius Adventurer or textured imports). */
 export function applyPawnAsset(root:THREE.Object3D){
   root.traverse(object=>{
     if(!(object instanceof THREE.Mesh)&&!(object instanceof THREE.SkinnedMesh))return
@@ -349,8 +349,23 @@ export function applyPawnAsset(root:THREE.Object3D){
       if(!(entry instanceof THREE.MeshStandardMaterial))continue
       entry.flatShading=false
       if(entry.map)entry.map.colorSpace=THREE.SRGBColorSpace
-      entry.metalness=Math.min(entry.metalness,.12)
-      entry.roughness=Math.max(entry.roughness,.62)
+      const label=entry.name.toLowerCase()
+      const gold=/gold|metal|armor|steel/i.test(label)
+      const skin=/skin|face|hair|eye|brow/i.test(label)
+      const cloth=/shirt|pants|cloth|leather|boot|brown|green|strap/i.test(label)
+      if(gold){
+        entry.metalness=Math.min(Math.max(entry.metalness,.18),.32)
+        entry.roughness=Math.max(entry.roughness,.48)
+      }else if(skin){
+        entry.metalness=Math.min(entry.metalness,.04)
+        entry.roughness=Math.max(entry.roughness,.78)
+      }else if(cloth){
+        entry.metalness=Math.min(entry.metalness,.06)
+        entry.roughness=Math.max(entry.roughness,.72)
+      }else{
+        entry.metalness=Math.min(entry.metalness,.12)
+        entry.roughness=Math.max(entry.roughness,.62)
+      }
       entry.envMapIntensity=Math.min(entry.envMapIntensity??1,.32)
       entry.needsUpdate=true
     }

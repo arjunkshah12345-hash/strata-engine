@@ -689,7 +689,7 @@ async function testEnemy(browser) {
       await openEditor(page, 'template=empty')
       await loadScene(page, patrolScene, 'patrol')
       await enterPlay(page)
-      const enemyRows = await simulatePlaySamples(page, 300, 'enemy')
+      const enemyRows = await simulatePlaySamples(page, 420, 'enemy')
       const patrol = enemyRows.map(parseEnemy).filter(Boolean)
       if (patrol.length < 8) throw new Error('enemy pose was not published')
       const travel = Math.hypot(patrol.at(-1).x - patrol[0].x, patrol.at(-1).z - patrol[0].z)

@@ -77,10 +77,15 @@ function addContactShadow(root: THREE.Object3D) {
 }
 
 function pickClip(clips: Map<string, THREE.AnimationClip>, key: keyof typeof clipMatchers) {
+  const token = key.charAt(0).toUpperCase() + key.slice(1)
+  const exact = new RegExp(`(^|\\|)${token}$`, 'i')
+  let loose: THREE.AnimationClip | undefined
   for (const [name, clip] of clips) {
-    if (clipMatchers[key].test(name)) return clip
+    if (!clipMatchers[key].test(name)) continue
+    if (exact.test(name) || name === token) return clip
+    loose ??= clip
   }
-  return clips.values().next().value
+  return loose ?? clips.values().next().value
 }
 
 export function makeCharacter(_color: string) {

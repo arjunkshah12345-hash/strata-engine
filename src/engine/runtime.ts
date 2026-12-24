@@ -958,7 +958,7 @@ export class World {
     this.respawn()
     return yaw
   }
-  /** Orbit / simulate — show the third-person knight without moving the editor camera. */
+  /** Orbit / simulate — show the third-person pawn without moving the editor camera. */
   showSpectatorPawn(entries:Actor[]){
     const {anchor,yaw}=this.resolveSpawn(entries)
     if(this.pawnKind!=='third')return
