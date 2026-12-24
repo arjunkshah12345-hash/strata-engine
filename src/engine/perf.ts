@@ -12,6 +12,7 @@ function quantScale(scale: number[]) {
 
 export function canBatch(live: Live, playing: boolean) {
   if (!live.entry.visible || live.destroyed) return false
+  if (live.entry.name?.startsWith('Pier')) return false
   if (!actorUsesArt(live.entry) && !batchKinds.has(live.entry.kind)) return false
   const tags = live.entry.behaviors ?? []
   if (tags.some(tag => tag === 'Spin' || tag === 'Bob')) return false

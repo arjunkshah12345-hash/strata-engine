@@ -400,13 +400,19 @@ function mapTexture(url:string){
   }
   return texture
 }
-function tiledMap(url:string,repeatX:number,repeatY:number,color:boolean){
+function tiledMap(url:string,repeatX:number,repeatY:number,color:boolean,offsetX=0,offsetY=0){
   const texture=mapTexture(url).clone()
   texture.wrapS=texture.wrapT=THREE.RepeatWrapping
   texture.repeat.set(repeatX,repeatY)
+  texture.offset.set(offsetX%1,offsetY%1)
   texture.colorSpace=color?THREE.SRGBColorSpace:THREE.NoColorSpace
   texture.needsUpdate=true
   return texture
+}
+function pierWoodSeed(entry:Actor){
+  const [px,,pz]=entry.position
+  const label=entry.name.length*1.73
+  return Math.abs(Math.sin(px*12.9898+pz*78.233+label)*43758.5453)
 }
 export function retainMaps(entries:Actor[]){
   const keep=new Set(entries.flatMap(entry=>entry.map?[entry.map]:[]))
@@ -444,15 +450,20 @@ export function applyLook(root:THREE.Object3D,entry:Actor){
       if(entry.emissiveIntensity!==undefined)unique.emissiveIntensity=entry.emissiveIntensity
       if(entry.map){
         const wood=entry.map.includes('/pbr/wood/')
+        const pier=!!entry.name?.startsWith('Pier')
         const span=Math.max(Math.abs(entry.scale[0]),Math.abs(entry.scale[2]))
-        const repeatX=wood?Math.max(3.4,Math.abs(entry.scale[0])*5.2):Math.max(1,span*1.15)
-        const repeatY=wood?Math.max(1.8,Math.abs(entry.scale[2])*4.6):Math.max(1,span*1.15)
+        const plankLen=Math.abs(entry.scale[0])*4, plankWide=Math.abs(entry.scale[2])*4
+        const repeatX=wood&&pier?Math.max(.42,plankLen*.28):wood?Math.max(1.4,plankLen*1.05):Math.max(1,span*1.15)
+        const repeatY=wood&&pier?Math.max(.48,plankWide*.92):wood?Math.max(1.1,plankWide*1.35):Math.max(1,span*1.15)
+        const seed=pierWoodSeed(entry)
+        const offX=wood&&pier?seed-Math.floor(seed):0
+        const offY=wood&&pier?(seed*1.6180339)%1:0
         if(pbr){
-          unique.map=tiledMap(entry.map,repeatX,repeatY,true)
-          unique.normalMap=tiledMap(entry.map.replace(/color\.jpg$/i,'normal.jpg'),repeatX,repeatY,false)
-          unique.roughnessMap=tiledMap(entry.map.replace(/color\.jpg$/i,'roughness.jpg'),repeatX,repeatY,false)
-          unique.normalScale=new THREE.Vector2(.75,.75)
-        }else{unique.map=tiledMap(entry.map,repeatX,repeatY,true)}
+          unique.map=tiledMap(entry.map,repeatX,repeatY,true,offX,offY)
+          unique.normalMap=tiledMap(entry.map.replace(/color\.jpg$/i,'normal.jpg'),repeatX,repeatY,false,offX,offY)
+          unique.roughnessMap=tiledMap(entry.map.replace(/color\.jpg$/i,'roughness.jpg'),repeatX,repeatY,false,offX,offY)
+          unique.normalScale=new THREE.Vector2(pier?.88:.75,pier?.88:.75)
+        }else{unique.map=tiledMap(entry.map,repeatX,repeatY,true,offX,offY)}
         unique.flatShading=false
       }
       changed=true
@@ -520,10 +531,26 @@ export function model(entry:Actor){
     case 'Crate':
       mesh(root,box,color,0,.55,0,1.1,1.1,1.1)
       root.add(new THREE.LineSegments(crateEdges,crateInk).translateY(.55));root.children[1].scale.setScalar(1.11);break
-    case 'Platform':
+    case 'Platform': {
+      const wood=!!entry.map?.includes('/pbr/wood/')
+      const label=entry.name??''
+      if(wood&&label.startsWith('Pier rail')&&!label.includes('post')){
+        const len=entry.scale[0]*4, radius=Math.max(entry.scale[1]*.4,entry.scale[2]*4)*.48
+        const rail=new THREE.CylinderGeometry(radius*.95,radius,len,12,1)
+        rail.rotateZ(Math.PI/2)
+        mesh(root,rail,color,0,radius,0,1,1,1)
+        break
+      }
+      if(wood&&(label.startsWith('Pier rail post')||label==='Pier pile')){
+        const height=entry.scale[1]*.4
+        const radius=Math.max(entry.scale[0],entry.scale[2])*4*.44
+        mesh(root,new THREE.CylinderGeometry(radius*.9,radius*1.05,height,12,1),color,0,height*.5,0,1,1,1)
+        break
+      }
       mesh(root,box,color,0,.2,0,4,.4,4)
-      if(!entry.map?.includes('/pbr/wood/'))mesh(root,box,dark,0,.02,0,4.08,.06,4.08)
+      if(!wood)mesh(root,box,dark,0,.02,0,4.08,.06,4.08)
       break
+    }
     case 'Sphere': mesh(root,ball,color,0,.5,0,1,1,1);break
     case 'Lamp': {
       mesh(root,cylinder,dark,0,1,0,.07,2,.07);mesh(root,cylinder,dark,0,.06,0,.25,.12,.25);mesh(root,ball,color,0,2,0,.55,.55,.55,1.05).castShadow=false

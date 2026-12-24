@@ -10,7 +10,7 @@ All files below are stored under `public/assets/` and ship with the editor. Tota
 | `pbr/terrain/grass/` | [Poly Haven — Forrest Ground 01](https://polyhaven.com/a/forrest_ground_01) | CC0 1.0 | 1k JPG color / normal / roughness — valley grass splat |
 | `pbr/terrain/dirt/` | [Poly Haven — Rocky Trail](https://polyhaven.com/a/rocky_trail) | CC0 1.0 | 1k JPG — valley dirt paths and shores |
 | `pbr/terrain/rock/` | [Poly Haven — Cliff Side](https://polyhaven.com/a/cliff_side) | CC0 1.0 | 1k JPG — slope rock splat |
-| `pbr/wood/` | Original procedural maps for this repo | MIT (same as engine) | 1k JPG color / normal / roughness — valley pier planks |
+| `pbr/wood/` | [Poly Haven — Wood Planks Grey](https://polyhaven.com/a/wood_planks_grey) | CC0 1.0 | 1k JPG color / normal / roughness — weathered valley pier planks |
 | `pbr/stone/` | [Poly Haven — Rock Face](https://polyhaven.com/a/rock_face) | CC0 1.0 | 1k JPG — ruin crypt, obelisks, cliff meshes |
 | `pbr/bark/` | [Poly Haven — Bark Brown 02](https://polyhaven.com/a/bark_brown_02) | CC0 1.0 | 1k JPG color / normal / roughness — procedural tree trunks |
 | `foliage/leaves_diff.png` | [Poly Haven — Tree Small 02](https://polyhaven.com/a/tree_small_02) leaf atlas | CC0 1.0 | 1k PNG with alpha — leaf cards on generated trees and bushes |

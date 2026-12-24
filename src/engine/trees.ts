@@ -133,18 +133,60 @@ function rng(seed: number) {
   }
 }
 
-function placeBranch(geometry: THREE.BufferGeometry, start: THREE.Vector3, end: THREE.Vector3, radiusStart: number, radiusEnd: number) {
-  const dir = end.clone().sub(start)
-  const length = Math.max(dir.length(), .04)
-  geometry.scale(1, length, 1)
-  const mid = start.clone().add(end).multiplyScalar(.5)
-  const quat = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), dir.normalize())
-  geometry.applyQuaternion(quat)
-  geometry.translate(mid.x, mid.y, mid.z)
-  const uv = geometry.getAttribute('uv')
-  for (let i = 0; i < uv.count; i++) {
-    uv.setXY(i, uv.getX(i) * Math.max(.6, radiusStart * 8), uv.getY(i) * length * 1.4)
+function branchControlPoints(start: THREE.Vector3, dir: THREE.Vector3, length: number, random: () => number, bend: number) {
+  const forward = dir.clone().normalize()
+  const side = new THREE.Vector3(random() - .5, 0, random() - .5).cross(forward)
+  if (side.lengthSq() < 1e-4) side.set(1, 0, 0)
+  side.normalize()
+  const upBlend = new THREE.Vector3(0, 1, 0)
+  const points: THREE.Vector3[] = [start.clone()]
+  const segments = 5
+  for (let i = 1; i < segments; i++) {
+    const t = i / segments
+    const point = start.clone().addScaledVector(forward, length * t)
+    const curve = Math.sin(t * Math.PI)
+    point.addScaledVector(side, bend * curve * (.55 + random() * .45))
+    point.addScaledVector(upBlend, bend * .22 * curve * (random() - .35))
+    point.x += (random() - .5) * bend * .08
+    point.z += (random() - .5) * bend * .08
+    points.push(point)
   }
+  points.push(start.clone().addScaledVector(forward, length))
+  return points
+}
+
+function taperTubeGeometry(curve: THREE.CatmullRomCurve3, tubular: number, radiusStart: number, radiusEnd: number, radial: number) {
+  const geometry = new THREE.TubeGeometry(curve, tubular, radiusStart, radial, false)
+  const center = new THREE.Vector3()
+  const tangent = new THREE.Vector3()
+  const position = geometry.getAttribute('position')
+  const count = tubular + 1
+  const ring = radial + 1
+  for (let row = 0; row <= tubular; row++) {
+    const t = row / tubular
+    const radius = THREE.MathUtils.lerp(radiusStart, radiusEnd, t)
+    curve.getPointAt(t, center)
+    curve.getTangentAt(t, tangent).normalize()
+    for (let col = 0; col <= radial; col++) {
+      const index = row * ring + col
+      const vertex = new THREE.Vector3(position.getX(index), position.getY(index), position.getZ(index))
+      vertex.sub(center)
+      const len = vertex.length()
+      if (len > 1e-5) vertex.multiplyScalar(radius / Math.max(radiusStart, 1e-4))
+      vertex.add(center)
+      position.setXYZ(index, vertex.x, vertex.y, vertex.z)
+    }
+  }
+  position.needsUpdate = true
+  geometry.computeVertexNormals()
+  return geometry
+}
+
+function addCurvedBranch(target: THREE.BufferGeometry[], start: THREE.Vector3, dir: THREE.Vector3, length: number, radiusStart: number, radiusEnd: number, radial: number, random: () => number, bend: number) {
+  const points = branchControlPoints(start, dir, length, random, bend)
+  const curve = new THREE.CatmullRomCurve3(points)
+  target.push(taperTubeGeometry(curve, 18, radiusStart, radiusEnd, radial))
+  return points[points.length - 1]!
 }
 
 function addLeafCard(target: THREE.BufferGeometry[], origin: THREE.Vector3, size: number, yaw: number, pitch: number, roll: number, rect: [number, number, number, number]) {
@@ -214,53 +256,91 @@ function grow(options: {
   const up = new THREE.Vector3(0, 1, 0)
   const tips: { point: THREE.Vector3, dir: THREE.Vector3, depth: number }[] = []
 
-  const limbs: { start: THREE.Vector3, end: THREE.Vector3, depth: number }[] = []
   const sprout = (start: THREE.Vector3, dir: THREE.Vector3, length: number, radius: number, depth: number) => {
-    const end = start.clone().addScaledVector(dir, length)
-    const radial = options.bush || options.flowers ? 6 : depth === 0 ? 10 : 7
-    const geometry = new THREE.CylinderGeometry(radius * .58, radius, 1, radial, 1, false)
-    placeBranch(geometry, start, end, radius, radius * .58)
-    bark.push(geometry)
-    limbs.push({ start: start.clone(), end: end.clone(), depth })
-    const maxDepth = options.flowers ? 1 : options.bush ? 2 : 3
-    if (depth >= maxDepth || length < .18) {
+    const radial = options.bush || options.flowers ? 6 : depth === 0 ? 12 : 8
+    const bend = options.flowers ? .04 : options.bush ? .08 : options.birch ? length * (.14 + random() * .06) : length * (.12 + random() * .05)
+    const end = addCurvedBranch(bark, start, dir, length, radius, radius * .52, radial, random, bend)
+    const maxDepth = options.flowers ? 1 : options.bush ? 2 : 2
+    if (depth >= maxDepth || length < .2) {
       tips.push({ point: end, dir: dir.clone(), depth })
-      return
+      return end
     }
-    const branches = depth === 0 ? (options.flowers ? 3 : options.bush ? 4 : 5) : 2 + (random() > .5 ? 1 : 0)
+    const branches = depth === 0
+      ? (options.flowers ? 3 : options.bush ? 3 : options.birch ? 3 : 3)
+      : 1 + (random() > .45 ? 1 : 0)
+    const golden = 2.399963
+    const baseYaw = random() * Math.PI * 2
     for (let i = 0; i < branches; i++) {
-      const yaw = (i / branches) * Math.PI * 2 + random() * .55
-      const lift = depth === 0 ? (options.birch ? .55 : .38) + random() * .22 : .22 + random() * .34
-      const next = dir.clone().multiplyScalar(depth === 0 ? .28 : .38).add(new THREE.Vector3(Math.cos(yaw), lift, Math.sin(yaw))).normalize()
-      if (next.dot(up) < .1) next.y = .14
-      next.normalize()
-      sprout(end, next, length * (.58 + random() * .1), radius * (.48 + random() * .08), depth + 1)
+      const yaw = baseYaw + i * golden + (random() - .5) * .35
+      const lift = depth === 0
+        ? (options.birch ? .48 : .32) + random() * .18
+        : .18 + random() * .22
+      const next = dir.clone().multiplyScalar(.22).add(new THREE.Vector3(Math.cos(yaw) * .9, lift, Math.sin(yaw) * .9)).normalize()
+      if (next.dot(up) < .12) { next.y += .12; next.normalize() }
+      const childLen = length * (.52 + random() * .12)
+      const childRad = radius * (.44 + random() * .06)
+      sprout(end, next, childLen, childRad, depth + 1)
     }
-    if (depth > 0) tips.push({ point: end.clone().lerp(start, .28), dir: dir.clone(), depth })
+    return end
   }
 
-  if (options.flowers) sprout(new THREE.Vector3(0, 0, 0), new THREE.Vector3(0, 1, 0), .22, .028, 0)
-  else if (options.bush) sprout(new THREE.Vector3(0, 0, 0), new THREE.Vector3(0, 1, 0), .38, .055, 0)
-  else if (options.birch) sprout(new THREE.Vector3(0, 0, 0), new THREE.Vector3((random() - .5) * .05, 1, (random() - .5) * .05).normalize(), 2.85, .085, 0)
-  else sprout(new THREE.Vector3(0, 0, 0), new THREE.Vector3((random() - .5) * .04, 1, (random() - .5) * .04).normalize(), 2.35, .145, 0)
-
-  const outer = limbs.filter(limb => limb.depth > 0)
-  const clusters = options.flowers ? 22 : options.bush ? 88 : options.birch ? 168 : 196
-  for (let i = 0; i < clusters; i++) {
-    const pool = outer.length ? outer : limbs
-    const limb = pool[Math.floor(random() * pool.length)] ?? { start: new THREE.Vector3(), end: new THREE.Vector3(0, 2.4, 0), depth: 1 }
-    const along = limb.depth === 0 ? .72 + random() * .26 : .22 + random() * .76
-    const origin = limb.start.clone().lerp(limb.end, along)
-    const spread = options.flowers ? .12 : options.bush ? .26 : options.birch ? .38 : .48
-    origin.add(new THREE.Vector3((random() - .5) * spread, (random() - .4) * spread * .55, (random() - .5) * spread))
-    const size = (options.flowers ? .12 : options.bush ? .16 : .18) + random() * (options.flowers ? .05 : .07)
-    addLeafCluster(leaves, origin, size, random)
+  const limb = (start: THREE.Vector3, dir: THREE.Vector3, length: number, radius: number) => {
+    const radial = options.bush || options.flowers ? 6 : 8
+    const bend = options.bush ? .09 : options.birch ? length * (.16 + random() * .05) : length * (.14 + random() * .06)
+    const end = addCurvedBranch(bark, start, dir, length, radius, radius * .48, radial, random, bend)
+    tips.push({ point: end, dir: dir.clone(), depth: 2 })
+    return end
   }
+
+  if (options.flowers) {
+    sprout(new THREE.Vector3(0, 0, 0), new THREE.Vector3(0, 1, 0), .22, .028, 0)
+  }
+  else if (options.bush) {
+    sprout(new THREE.Vector3(0, 0, 0), new THREE.Vector3(0, 1, 0), .38, .055, 0)
+  }
+  else if (options.birch) {
+    const lean = new THREE.Vector3((random() - .5) * .06, 1, (random() - .5) * .06).normalize()
+    const trunkH = 2.55
+    const trunkEnd = addCurvedBranch(bark, new THREE.Vector3(0, 0, 0), lean, trunkH, .11, .075, 12, random, .14)
+    const crown = trunkEnd.clone().addScaledVector(lean, -.12)
+    const limbs = 3
+    for (let i = 0; i < limbs; i++) {
+      const yaw = i * Math.PI * 2 / limbs + random() * .4
+      const dir = new THREE.Vector3(Math.cos(yaw) * .75, .42 + random() * .2, Math.sin(yaw) * .75).normalize()
+      const joint = crown.clone().lerp(trunkEnd, .08)
+      limb(joint, dir, 1.05 + random() * .35, .042 + random() * .008)
+    }
+  }
+  else {
+    const lean = new THREE.Vector3((random() - .5) * .05, 1, (random() - .5) * .05).normalize()
+    const trunkH = 1.95
+    const trunkEnd = addCurvedBranch(bark, new THREE.Vector3(0, 0, 0), lean, trunkH, .178, .12, 14, random, .11)
+    const crown = trunkEnd.clone()
+    const limbs = 3
+    for (let i = 0; i < limbs; i++) {
+      const yaw = i * Math.PI * 2 / limbs + random() * .5
+      const dir = new THREE.Vector3(Math.cos(yaw) * .82, .28 + random() * .18, Math.sin(yaw) * .82).normalize()
+      limb(crown, dir, .85 + random() * .25, .058 + random() * .01)
+    }
+  }
+
   for (const tip of tips) {
-    const extra = options.flowers ? 2 : options.bush ? 3 : 4
+    const extra = options.flowers ? 3 : options.bush ? 4 : options.birch ? 5 : 6
     for (let i = 0; i < extra; i++) {
-      const origin = tip.point.clone().add(new THREE.Vector3((random() - .5) * .28, (random() - .35) * .22, (random() - .5) * .28))
-      addLeafCluster(leaves, origin, (options.flowers ? .11 : options.bush ? .15 : .17) + random() * .06, random)
+      const lift = options.birch ? .12 : .08
+      const origin = tip.point.clone().add(new THREE.Vector3(
+        (random() - .5) * .32,
+        lift + random() * .16,
+        (random() - .5) * .32,
+      ))
+      addLeafCluster(leaves, origin, (options.flowers ? .12 : options.bush ? .16 : .19) + random() * .07, random)
+    }
+  }
+  if (options.bush || options.flowers) {
+    const fill = options.flowers ? 14 : 36
+    for (let i = 0; i < fill; i++) {
+      const origin = new THREE.Vector3((random() - .5) * .42, .22 + random() * .34, (random() - .5) * .42)
+      addLeafCluster(leaves, origin, .14 + random() * .06, random)
     }
   }
 

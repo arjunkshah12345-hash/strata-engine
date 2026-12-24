@@ -231,15 +231,15 @@ export function valleyWoodMaterial(){
   if(woodMaterial)return woodMaterial
   const base='/assets/pbr/wood'
   woodMaterial=new THREE.MeshStandardMaterial({
-    color:'#fff6ea',
+    color:'#c9c2b8',
     map:wireTexture(loader.load(`${base}/color.jpg`),true),
     normalMap:wireTexture(loader.load(`${base}/normal.jpg`),false),
     roughnessMap:wireTexture(loader.load(`${base}/roughness.jpg`),false),
     metalness:0,
     roughness:1,
-    envMapIntensity:.82,
+    envMapIntensity:.74,
   })
-  woodMaterial.normalScale=new THREE.Vector2(.65,.65)
+  woodMaterial.normalScale=new THREE.Vector2(.92,.92)
   return woodMaterial
 }
 

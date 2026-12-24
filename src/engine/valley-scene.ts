@@ -8,8 +8,8 @@ import type { HudWidget } from './hud'
 const {clamp, smoothstep} = THREE.MathUtils
 
 const woodMap='/assets/pbr/wood/color.jpg'
-const woodTint='#ffffff'
-const woodDark='#d8c4a4'
+const woodTint='#e4ded4'
+const woodDark='#9a9288'
 
 type WoodProps={color:string,map:string,roughness:number}
 
@@ -82,7 +82,19 @@ function appendValleyPier(actors:Actor[],ground:(x:number,z:number)=>number,brid
   const dark:WoodProps={color:woodDark,map:woodMap,roughness:.84}
   const walkW=1.92,spanX=8.4,deckThick=.18
   const deckTop=deckY+deckThick
-  woodPlatform(actors,0,bridgeZ,deckY,[spanX,deckThick,walkW],light,'Pier deck')
+  const plankCount=15,plankW=spanX/plankCount
+  for(let plank=0;plank<plankCount;plank++){
+    const x=-spanX*.5+plankW*(plank+.5)
+    const tonePalette=[
+      light,
+      dark,
+      {color:'#ccc4ba',map:woodMap,roughness:.76},
+      {color:'#b0a89e',map:woodMap,roughness:.82},
+      {color:'#ded6cc',map:woodMap,roughness:.7},
+    ] as const
+    const tone=tonePalette[plank%tonePalette.length]!
+    woodPlatform(actors,x,bridgeZ,deckY,[plankW*.97,deckThick,walkW*.98],tone,plank===0?'Pier deck':`Pier plank ${plank}`)
+  }
   woodPlatform(actors,0,bridgeZ,deckY-.08,[spanX*.98,.08,walkW*.22],dark,'Pier keel')
   const pileXs=[-3.15,-1.05,1.05,3.15]
   for(const x of pileXs){
@@ -93,7 +105,7 @@ function appendValleyPier(actors:Actor[],ground:(x:number,z:number)=>number,brid
     }
   }
   for(const zRail of [bridgeZ-walkW*.47,bridgeZ+walkW*.47] as const){
-    woodPlatform(actors,0,zRail,deckTop+.38,[spanX*.96,.07,.07],dark,'Pier rail')
+    woodPlatform(actors,0,zRail,deckTop+.42,[spanX*.96,.11,.11],dark,'Pier rail')
     for(const x of [-spanX*.38,0,spanX*.38] as const){
       woodPlatform(actors,x,zRail,deckTop,[.12,.4,.12],dark,'Pier rail post')
     }
