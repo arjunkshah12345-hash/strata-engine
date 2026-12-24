@@ -36,32 +36,43 @@ function contactShadowMap() {
   const canvas = document.createElement('canvas')
   canvas.width = canvas.height = 128
   const ctx = canvas.getContext('2d')!
-  const gradient = ctx.createRadialGradient(64, 64, 4, 64, 64, 62)
-  gradient.addColorStop(0, 'rgba(0,0,0,.72)')
-  gradient.addColorStop(.45, 'rgba(0,0,0,.32)')
-  gradient.addColorStop(1, 'rgba(0,0,0,0)')
+  const gradient = ctx.createRadialGradient(64, 64, 6, 64, 64, 62)
+  gradient.addColorStop(0, 'rgba(255,255,255,.88)')
+  gradient.addColorStop(.28, 'rgba(255,255,255,.52)')
+  gradient.addColorStop(.62, 'rgba(255,255,255,.16)')
+  gradient.addColorStop(1, 'rgba(255,255,255,0)')
   ctx.fillStyle = gradient
   ctx.fillRect(0, 0, 128, 128)
   contactShadowTexture = new THREE.CanvasTexture(canvas)
-  contactShadowTexture.colorSpace = THREE.SRGBColorSpace
+  contactShadowTexture.colorSpace = THREE.NoColorSpace
   contactShadowTexture.needsUpdate = true
   return contactShadowTexture
 }
 
 function addContactShadow(root: THREE.Object3D) {
+  const inv = 1 / Math.max(root.scale.x, 1e-4)
   const shadow = new THREE.Mesh(
-    new THREE.CircleGeometry(.42, 32),
+    new THREE.CircleGeometry(.62, 48),
     new THREE.MeshBasicMaterial({
-      map: contactShadowMap(),
+      color: 0x140c08,
+      alphaMap: contactShadowMap(),
       transparent: true,
       depthWrite: false,
-      opacity: .88,
+      opacity: .7,
+      toneMapped: false,
+      polygonOffset: true,
+      polygonOffsetFactor: -4,
+      polygonOffsetUnits: -4,
     }),
   )
   shadow.name = 'pawnContactShadow'
   shadow.rotation.x = -Math.PI / 2
-  shadow.position.y = .02
-  shadow.renderOrder = 2
+  shadow.scale.set(1.18 * inv, inv, 1.02 * inv)
+  shadow.position.y = .038 * inv
+  shadow.renderOrder = 3
+  shadow.frustumCulled = false
+  shadow.castShadow = false
+  shadow.receiveShadow = false
   root.add(shadow)
 }
 
@@ -77,7 +88,11 @@ export function makeCharacter(_color: string) {
   if (!template) throw Error('Pawn model not prepared')
   const root = clone(template.scene) as PawnRig
   root.name = 'pawn'
-  root.scale.setScalar(.9)
+  root.scale.setScalar(1)
+  root.updateMatrixWorld(true)
+  const raw = new THREE.Box3().setFromObject(root)
+  const height = Math.max(raw.max.y - raw.min.y, 1e-3)
+  root.scale.setScalar(1.72 / height)
   const mixer = new THREE.AnimationMixer(root)
   const idleClip = pickClip(template.clips, 'idle')
   const walkClip = pickClip(template.clips, 'walk')
@@ -99,8 +114,10 @@ export function makeCharacter(_color: string) {
   root.userData.pawnActions = { idle, walk, run, jump }
   root.userData.pawnState = 'idle'
   stripLegacyPawnMeshes(root)
+  root.updateMatrixWorld(true)
   const bounds = new THREE.Box3().setFromObject(root)
-  root.position.y -= bounds.min.y
+  root.userData.footLift = -bounds.min.y
+  root.position.y += root.userData.footLift
   addContactShadow(root)
   return root
 }
@@ -113,6 +130,18 @@ function crossfade(rig: PawnRig, next: 'idle' | 'walk' | 'run' | 'jump', duratio
   to.reset().play()
   from.crossFadeTo(to, duration, false)
   rig.userData.pawnState = next
+}
+
+export function posePawnIdle(rig: THREE.Group | undefined, time = .42) {
+  if (!rig) return
+  const pawn = rig as PawnRig
+  const mixer = pawn.userData.pawnMixer
+  const actions = pawn.userData.pawnActions
+  if (!mixer || !actions) return
+  for (const action of Object.values(actions)) action.stop()
+  actions.idle.reset().play()
+  pawn.userData.pawnState = 'idle'
+  mixer.update(time)
 }
 
 export function tickPawn(rig: THREE.Group | undefined, dt: number, horizontalSpeed: number, running: boolean, airborne: boolean) {

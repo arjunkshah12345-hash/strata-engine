@@ -217,6 +217,16 @@ function relic(actors:Actor[], x:number,z:number, height:(x:number,z:number)=>nu
 
 const numbered=(actors:Actor[])=>{actors.forEach((entry,index)=>entry.name+=` ${String(index+1).padStart(2,'0')}`);return actors}
 
+/** Cinematic 35 mm three-quarter hero framing for the valley still. */
+export const valleyHeroShot={
+  fov:36,
+  pawnX:-2.18,
+  pawnZ:.18,
+  pawnYaw:1.12,
+  camera:[.08,3.68,4.78] as [number,number,number],
+  target:[-1.28,3.18,-2.35] as [number,number,number],
+}
+
 export function buildValleyScene():Scene {
   const {terrain,ground}=buildTerrain()
   const [sx,sz]=inland(2.4,4.1,ground,.22)
@@ -390,7 +400,7 @@ export function buildValleyScene():Scene {
     },
     actors:numbered(actors),variables,hud,terrain,
     bookmarks:[
-      {position:[10.35,3.55,10.85],target:[.05,.05,bridgeZ]},
+      {position:[.08,3.68,4.78],target:[-1.28,3.18,-2.35]},
       {position:[9.65,3.05,10.15],target:[.25,0,bridgeZ]},
       {position:[-8.6,4.5,5.8],target:[-7.2,1.8,-4.6]},
       null,null,null,null,null,

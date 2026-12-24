@@ -6,6 +6,8 @@ import { animationNames, assetStorageWeight, getPreparedModel, importModel, isPa
 import * as THREE from 'three'
 import { createIcons, Save, Play, Square, Undo2, Redo2, Download, FolderOpen, Move, RotateCw, Scaling, Focus, Box, Boxes, Eye, EyeOff, Copy, Trash2, Plus, Search, ChevronDown, Settings2, Layers, Grid3X3, Mountain, Trees, Package, Lightbulb, Flag, Circle, Castle, PanelBottom, Maximize, MousePointer2, Coins, ArrowUpFromLine, Landmark, Magnet, Share2, Globe, Puzzle, Trophy, Timer, Link, Github, X, Code, FileCode, Sun, Flashlight, Lamp, Workflow, PersonStanding, Sparkles, Volume2, Image, Axis3d, Ghost, MapPin } from 'lucide'
 import { World, actor, beacon, course, valley, empty, laboratory, arena, platformer, playground, stress, kinds, behaviors, behaviorHelp, model, defaultSettings, normalizeSettings, applyLook, isLight, lightSettings, playerAnchor, type Actor, type Kind, type Scene, type Behavior, type Prefab, type CameraBookmark, type Level, type Settings } from './runtime'
+import { valleyHeroShot } from './valley-scene'
+import { posePawnIdle } from './pawn'
 import { prepareValleyPbr } from './look'
 import { childIndices, ensureActors, makeId, parentIndex, releaseRemoved, reparent, subtree, topmost, worldMatrix, writeLocal, linkObjects } from './hierarchy'
 
@@ -2103,11 +2105,12 @@ renderer.setAnimationLoop(now=>{
     advancePlay:(frames:number)=>number
     playTicks:()=>number
     poseSpectatorPawn:(x:number,y:number,z:number,yaw:number)=>void
-    pawnMaterialReport:()=>{mesh:string,name:string,color:string,map:string|null,w:number,h:number}[]
+    pawnMaterialReport:()=>{mesh:string,name:string,color:string,map:string|null,w:number,h:number,metalness?:number,roughness?:number,ymin?:number,ymax?:number}[]
     stageValleyHero:()=>void
     lockQuality:()=>void
     prepareValleyCapture:()=>void
     hideCaptureMarkers:()=>void
+    heroDebug:()=>{camera:[number,number,number],target:[number,number,number],fov:number,pawn:[number,number,number]|null,deck:number,pawnSize:[number,number,number]|null}
   }
 }).__strataE2e={
   playReady:()=>playing&&!booting&&!!world.simulation,
@@ -2125,7 +2128,7 @@ renderer.setAnimationLoop(now=>{
     world.pawn.rotation.set(0,yaw,0)
   },
   pawnMaterialReport:()=>{
-    const rows:{mesh:string,name:string,color:string,map:string|null,w:number,h:number}[]=[]
+    const rows:{mesh:string,name:string,color:string,map:string|null,w:number,h:number,metalness?:number,roughness?:number,ymin?:number,ymax?:number}[]=[]
   if(!world.pawn)return rows
   world.pawn.traverse(node=>{
     if(!(node instanceof THREE.Mesh))return
@@ -2136,7 +2139,8 @@ renderer.setAnimationLoop(now=>{
       const image=map?.image as HTMLImageElement|{width:number;height:number}|undefined
       const w=image&&'naturalWidth' in image?image.naturalWidth:image?.width??0
       const h=image&&'naturalHeight' in image?image.naturalHeight:image?.height??0
-      rows.push({mesh:node.name||node.type,name:mat.name,color:mat.color.getHexString(),map:map?.name||map?.uuid||null,w,h})
+      const box=new THREE.Box3().setFromObject(node)
+      rows.push({mesh:node.name||node.type,name:mat.name,color:mat.color.getHexString(),map:map?.name||map?.uuid||null,w,h,metalness:mat.metalness,roughness:mat.roughness,ymin:box.min.y,ymax:box.max.y})
     }
   })
     return rows
@@ -2146,9 +2150,36 @@ renderer.setAnimationLoop(now=>{
     world.look?.setPlayLean(false)
     world.setQuality(2)
     quality.value='2'
-    if(world.pawn)world.pawn.position.set(0.1,1.84,-0.15)
-    else world.stageMarketingPawn(doc.actors,0.1,1.84,-0.15,2.78)
-    if(world.pawn)world.pawn.rotation.set(0,2.78,0)
+    const pier=world.live.find(actor=>actor.entry.name.startsWith('Pier deck'))
+    const deckTop=pier?new THREE.Box3().setFromObject(pier.object).max.y:2.45
+    const pawnX=valleyHeroShot.pawnX, pawnZ=valleyHeroShot.pawnZ, pawnYaw=valleyHeroShot.pawnYaw
+    if(!world.pawn)world.stageMarketingPawn(doc.actors,pawnX,deckTop,pawnZ,pawnYaw)
+    if(world.pawn){
+      world.pawn.rotation.set(0,pawnYaw,0)
+      posePawnIdle(world.pawn)
+      const shadow=world.pawn.getObjectByName('pawnContactShadow')
+      if(shadow)shadow.visible=false
+      world.pawn.position.set(pawnX,deckTop,pawnZ)
+      world.pawn.updateMatrixWorld(true)
+      const posed=new THREE.Box3().setFromObject(world.pawn)
+      world.pawn.position.y+=deckTop-posed.min.y
+      if(shadow)shadow.visible=true
+    }
+    camera.fov=valleyHeroShot.fov
+    camera.near=.08
+    camera.updateProjectionMatrix()
+    camera.position.set(valleyHeroShot.camera[0],deckTop+1.28,valleyHeroShot.camera[2])
+    orbit.target.set(valleyHeroShot.target[0],deckTop+.86,valleyHeroShot.target[2])
+    orbit.enableDamping=false
+    orbit.update()
+    const focus=new THREE.Vector3(pawnX,deckTop,pawnZ)
+    world.setHeroLights(focus,true)
+    for(const actor of world.live){
+      if(actor.entry.kind==='Lamp'||actor.entry.kind==='Coin'||actor.entry.kind==='Emitter'||actor.entry.kind==='Pad'||actor.entry.kind==='PlayerStart'||actor.entry.kind==='Waypoint'||actor.entry.kind==='Enemy'||actor.entry.kind==='Sphere'){
+        actor.object.userData.captureHidden=true
+        actor.object.visible=false
+      }
+    }
   },
   lockQuality:()=>{
     autoQuality=false
@@ -2163,9 +2194,32 @@ renderer.setAnimationLoop(now=>{
   },
   hideCaptureMarkers:()=>{
     for(const actor of world.live){
-      if(actor.entry.kind==='PlayerStart'||actor.entry.kind==='Waypoint'||actor.entry.kind==='Spawn'||actor.entry.kind==='Enemy')actor.object.visible=false
+      if(actor.entry.kind==='PlayerStart'||actor.entry.kind==='Waypoint'||actor.entry.kind==='Spawn'||actor.entry.kind==='Enemy'||actor.entry.kind==='Lamp'||actor.entry.kind==='Coin'||actor.entry.kind==='Emitter'||actor.entry.kind==='Pad'||actor.entry.kind==='Sphere'){
+        actor.object.userData.captureHidden=true
+        actor.object.visible=false
+      }
     }
     if(world.pawn)world.pawn.visible=true
+  },
+  heroDebug:()=>{
+    const pier=world.live.find(actor=>actor.entry.name.startsWith('Pier deck'))
+    const deck=pier?new THREE.Box3().setFromObject(pier.object).max.y:2.45
+    const size=world.pawn?new THREE.Box3().setFromObject(world.pawn).getSize(new THREE.Vector3()).toArray() as [number,number,number]:null
+    return {
+      camera:camera.position.toArray() as [number,number,number],
+      target:orbit.target.toArray() as [number,number,number],
+      fov:camera.fov,
+      pawn:world.pawn?world.pawn.position.toArray() as [number,number,number]:null,
+      deck,
+      pawnSize:size,
+      shadow:(()=>{
+        const node=world.pawn?.getObjectByName('pawnContactShadow')
+        if(!node)return null
+        const pos=new THREE.Vector3()
+        node.getWorldPosition(pos)
+        return {visible:node.visible,pos:pos.toArray(),scale:node.scale.toArray(),parentScale:world.pawn!.scale.toArray()}
+      })(),
+    }
   },
 }
 ;(window as Window & {__strataTerrainHit?:()=>{x:number,y:number}|null}).__strataTerrainHit=()=>{

@@ -109,7 +109,7 @@ function leafMaterial() {
   const material = new THREE.MeshStandardMaterial({
     color: '#ffffff',
     map: leafMap,
-    alphaTest: .46,
+    alphaTest: .38,
     alphaToCoverage: true,
     transparent: false,
     side: THREE.DoubleSide,
@@ -164,15 +164,14 @@ function addLeafCard(target: THREE.BufferGeometry[], origin: THREE.Vector3, size
 }
 
 function addLeafCluster(target: THREE.BufferGeometry[], origin: THREE.Vector3, size: number, random: () => number) {
-  const sprite = random() > .28
-  const rect = sprite ? leafSpriteRect(Math.floor(random() * leafSpriteCount())) : leafClusterRect(Math.floor(random() * 6))
+  const rect = leafSpriteRect(Math.floor(random() * leafSpriteCount()))
   const yaw = random() * Math.PI * 2
   const pitch = (random() - .5) * 1.05
   const roll = (random() - .5) * .8
-  const card = sprite ? size * .72 : size
+  const card = size * .78
   addLeafCard(target, origin, card, yaw, pitch, roll, rect)
-  addLeafCard(target, origin, card * .92, yaw + Math.PI * .5, pitch * .65, roll * .55, rect)
-  if (!sprite) addLeafCard(target, origin, card * .84, yaw + Math.PI * .25, pitch + .55, roll * .4, rect)
+  addLeafCard(target, origin, card * .9, yaw + Math.PI * .5, pitch * .65, roll * .55, rect)
+  addLeafCard(target, origin, card * .82, yaw + Math.PI * .25, pitch + .55, roll * .4, rect)
 }
 
 function bendLeafNormals(leaves: THREE.BufferGeometry[], center: THREE.Vector3) {

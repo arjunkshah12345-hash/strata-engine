@@ -137,10 +137,10 @@ export function valleyTriplanarStoneMaterial(){
 const backdropMaterials:THREE.MeshStandardMaterial[]=[]
 
 function installBackdropAerial(material:THREE.MeshStandardMaterial,scale:number,highlight:string,shadow:string){
-  material.color.set('#ffffff')
+  material.color.set('#8d7b68')
   material.metalness=0
   material.roughness=1
-  material.envMapIntensity=.72
+  material.envMapIntensity=.28
   material.fog=true
   installTriplanar(material,scale)
   const tri=material.onBeforeCompile?.bind(material)
@@ -157,9 +157,9 @@ float strataGrassW = ( 1.0 - smoothstep( 0.14, 0.48, strataSlope ) ) * smoothste
 float strataSnowW = smoothstep( 8.5, 20.0, strataElev ) * smoothstep( 0.08, 0.62, strataSlope );
 strataGrassW = clamp( strataGrassW * ( 1.0 - strataSnowW * 0.85 ), 0.0, 1.0 );
 vec3 strataGrass = vec3( 0.42, 0.54, 0.36 );
-vec3 strataSnow = vec3( 0.86, 0.9, 0.94 );
-diffuseColor.rgb = mix( diffuseColor.rgb, strataGrass, strataGrassW * 0.42 );
-diffuseColor.rgb = mix( diffuseColor.rgb, strataSnow, strataSnowW * 0.72 );`,
+vec3 strataSnow = vec3( 0.70, 0.74, 0.78 );
+diffuseColor.rgb = mix( diffuseColor.rgb, strataGrass, strataGrassW * 0.22 );
+diffuseColor.rgb = mix( diffuseColor.rgb, strataSnow, strataSnowW * 0.22 );`,
     ).replace(
       '#include <output_fragment>',
       `#ifdef OPAQUE
@@ -174,7 +174,7 @@ float strataMacro = sin( vStrataTriWorld.x * 0.05 + vStrataTriWorld.z * 0.06 ) *
 vec3 strataTint = mix( strataLo, strataHi, strataMacro );
 float strataAerialRange = length( vStrataTriWorld - cameraPosition );
 float strataAerial = smoothstep( 96.0, 210.0, strataAerialRange );
-vec3 strataLit = outgoingLight * mix( vec3( 1.0 ), strataTint, 0.12 );
+vec3 strataLit = outgoingLight * mix( vec3( 1.0 ), strataTint, 0.58 );
 vec3 strataGray = vec3( dot( strataLit, vec3( 0.299, 0.587, 0.114 ) ) );
 strataLit = mix( strataLit, strataGray, strataAerial * 0.22 );
 vec3 strataSky = vec3( 0.42, 0.58, 0.74 );
@@ -186,19 +186,19 @@ strataLit += strataSunColor * strataRim * ( 1.0 - strataAerial * 0.92 ) * 0.07;
 gl_FragColor = vec4( strataLit, diffuseColor.a );`,
     )
   }
-  material.customProgramCacheKey=()=>`strata-backdrop-v9-${highlight}-${shadow}-${scale}`
+  material.customProgramCacheKey=()=>`strata-backdrop-v10-${highlight}-${shadow}-${scale}`
 }
 
 /** Distant sky-ring mountains: triplanar rock read, desaturated aerial fade (not flat tint blobs). */
 export function valleyBackdropMountainMaterial(variant:0|1=0){
   const cached=backdropMaterials[variant]
-  if(cached&&cached.userData.strataBackdrop==='v9')return cached
+  if(cached&&cached.userData.strataBackdrop==='v10')return cached
   const base=valleyStoneMaterial().clone()
   const tints=variant===0
-    ? ['vec3(0.70, 0.76, 0.82)', 'vec3(0.58, 0.66, 0.74)'] as const
-    : ['vec3(0.64, 0.72, 0.80)', 'vec3(0.52, 0.62, 0.72)'] as const
-  installBackdropAerial(base,.048,tints[0],tints[1])
-  base.userData.strataBackdrop='v9'
+    ? ['vec3(0.46, 0.42, 0.36)', 'vec3(0.28, 0.30, 0.32)'] as const
+    : ['vec3(0.42, 0.42, 0.40)', 'vec3(0.26, 0.30, 0.34)'] as const
+  installBackdropAerial(base,.19,tints[0],tints[1])
+  base.userData.strataBackdrop='v10'
   backdropMaterials[variant]=base
   return base
 }
@@ -310,74 +310,264 @@ function knightMaterialSource(material:THREE.Material){
   return null
 }
 
+function knightCanvasTexture(paint:(ctx:CanvasRenderingContext2D,size:number)=>void,color:boolean){
+  const size=256
+  const canvas=document.createElement('canvas')
+  canvas.width=canvas.height=size
+  const ctx=canvas.getContext('2d')!
+  paint(ctx,size)
+  const texture=new THREE.CanvasTexture(canvas)
+  texture.wrapS=texture.wrapT=THREE.RepeatWrapping
+  texture.anisotropy=8
+  texture.colorSpace=color?THREE.SRGBColorSpace:THREE.NoColorSpace
+  texture.needsUpdate=true
+  return texture
+}
+
+let knightSteelMaps:{color:THREE.Texture,roughness:THREE.Texture}|undefined
+let knightLeatherMaps:{color:THREE.Texture,roughness:THREE.Texture}|undefined
+let knightClothMaps:{color:THREE.Texture,roughness:THREE.Texture}|undefined
+
+function knightSteelTextures(){
+  if(knightSteelMaps)return knightSteelMaps
+  knightSteelMaps={
+    color:knightCanvasTexture((ctx,size)=>{
+      ctx.fillStyle='#2a3138'
+      ctx.fillRect(0,0,size,size)
+      for(let i=0;i<4200;i++){
+        const x=Math.random()*size,y=Math.random()*size
+        const shade=38+Math.random()*28
+        ctx.fillStyle=`rgba(${shade+6},${shade+10},${shade+16},${.18+Math.random()*.22})`
+        ctx.fillRect(x,y,1.2,1.2)
+      }
+      ctx.strokeStyle='rgba(18,22,28,.28)'
+      ctx.lineWidth=1
+      for(let i=0;i<18;i++){
+        ctx.beginPath()
+        ctx.moveTo(Math.random()*size,Math.random()*size)
+        ctx.lineTo(Math.random()*size,Math.random()*size)
+        ctx.stroke()
+      }
+    },true),
+    roughness:knightCanvasTexture((ctx,size)=>{
+      ctx.fillStyle='#6a6a6a'
+      ctx.fillRect(0,0,size,size)
+      for(let i=0;i<2800;i++){
+        const v=90+Math.random()*70
+        ctx.fillStyle=`rgb(${v},${v},${v})`
+        ctx.fillRect(Math.random()*size,Math.random()*size,2,2)
+      }
+    },false),
+  }
+  return knightSteelMaps
+}
+
+function knightLeatherTextures(){
+  if(knightLeatherMaps)return knightLeatherMaps
+  knightLeatherMaps={
+    color:knightCanvasTexture((ctx,size)=>{
+      ctx.fillStyle='#3a2416'
+      ctx.fillRect(0,0,size,size)
+      for(let i=0;i<3600;i++){
+        const x=Math.random()*size,y=Math.random()*size
+        ctx.fillStyle=`rgba(${48+Math.random()*36},${28+Math.random()*18},${14+Math.random()*10},${.22+Math.random()*.3})`
+        ctx.fillRect(x,y,1.6,1.1)
+      }
+    },true),
+    roughness:knightCanvasTexture((ctx,size)=>{
+      ctx.fillStyle='#c4b49a'
+      ctx.fillRect(0,0,size,size)
+    },false),
+  }
+  return knightLeatherMaps
+}
+
+function knightClothTextures(){
+  if(knightClothMaps)return knightClothMaps
+  knightClothMaps={
+    color:knightCanvasTexture((ctx,size)=>{
+      ctx.fillStyle='#243044'
+      ctx.fillRect(0,0,size,size)
+      ctx.strokeStyle='rgba(28,18,14,.35)'
+      for(let y=0;y<size;y+=3){
+        ctx.beginPath();ctx.moveTo(0,y);ctx.lineTo(size,y+1);ctx.stroke()
+      }
+      for(let x=0;x<size;x+=4){
+        ctx.beginPath();ctx.moveTo(x,0);ctx.lineTo(x+1,size);ctx.stroke()
+      }
+    },true),
+    roughness:knightCanvasTexture((ctx,size)=>{
+      ctx.fillStyle='#d8c8b0'
+      ctx.fillRect(0,0,size,size)
+    },false),
+  }
+  return knightClothMaps
+}
+
+function knightUvSpan(geometry:THREE.BufferGeometry){
+  const uv=geometry.getAttribute('uv')
+  if(!uv||uv.count<3)return 0
+  let minU=Infinity,maxU=-Infinity,minV=Infinity,maxV=-Infinity
+  for(let index=0;index<uv.count;index++){
+    const u=uv.getX(index),v=uv.getY(index)
+    minU=Math.min(minU,u);maxU=Math.max(maxU,u)
+    minV=Math.min(minV,v);maxV=Math.max(maxV,v)
+  }
+  return Math.max(maxU-minU,maxV-minV)
+}
+
+function dressKnightUvs(geometry:THREE.BufferGeometry){
+  if(knightUvSpan(geometry)>=.04)return
+  const position=geometry.getAttribute('position')
+  const uvs=new Float32Array(position.count*2)
+  for(let index=0;index<position.count;index++){
+    const x=position.getX(index),y=position.getY(index),z=position.getZ(index)
+    uvs[index*2]=x*46+z*18
+    uvs[index*2+1]=y*38+z*27
+  }
+  geometry.setAttribute('uv',new THREE.BufferAttribute(uvs,2))
+}
+
 function applyKnightMaterial(material:THREE.MeshStandardMaterial){
   stripMaterialMaps(material)
   const name=(material.name||'').toLowerCase()
-  material.customProgramCacheKey=()=>`strata-knight-v5-${name}`
+  material.customProgramCacheKey=()=>`strata-knight-v7-${name}`
   material.flatShading=false
+  material.vertexColors=false
   if(/armor|plate|mail|steel|helmet|sword|shield/i.test(name)){
-    material.color.setRGB(.62,.64,.68)
-    material.metalness=.48
-    material.roughness=.4
-    material.envMapIntensity=.9
-  }else if(/boot|leather|cloth|fabric|cape|tunic|glove/i.test(name)){
-    material.color.setRGB(.28,.16,.09)
-    material.metalness=.08
-    material.roughness=.82
-    material.envMapIntensity=.55
+    const maps=knightSteelTextures()
+    material.color.setRGB(.78,.80,.84)
+    material.map=maps.color
+    material.roughnessMap=maps.roughness
+    material.metalness=.14
+    material.roughness=.72
+    material.envMapIntensity=.18
+  }else if(/boot|leather|glove/i.test(name)){
+    const maps=knightLeatherTextures()
+    material.color.setRGB(.86,.78,.70)
+    material.map=maps.color
+    material.roughnessMap=maps.roughness
+    material.metalness=0
+    material.roughness=.84
+    material.envMapIntensity=.16
+  }else if(/cloth|fabric|cape|tunic/i.test(name)){
+    const maps=knightClothTextures()
+    material.color.setRGB(.72,.70,.68)
+    material.map=maps.color
+    material.roughnessMap=maps.roughness
+    material.metalness=0
+    material.roughness=.9
+    material.envMapIntensity=.12
   }else if(/skin|face|hand/i.test(name)){
-    material.color.setRGB(.72,.52,.38)
-    material.metalness=.02
-    material.roughness=.68
-    material.envMapIntensity=.32
+    const maps=knightLeatherTextures()
+    material.color.setRGB(.62,.46,.36)
+    material.map=maps.color
+    material.roughnessMap=maps.roughness
+    material.metalness=0
+    material.roughness=.8
+    material.envMapIntensity=.08
   }else{
     const lum=material.color.r*.2126+material.color.g*.7152+material.color.b*.0722
     if(lum<.24){
-      material.color.setRGB(.48,.51,.56)
-      material.metalness=.58
-      material.roughness=.36
+      const maps=knightSteelTextures()
+      material.color.setRGB(.76,.78,.82)
+      material.map=maps.color
+      material.roughnessMap=maps.roughness
+      material.metalness=.16
+      material.roughness=.7
     }else{
-      material.color.setRGB(.46,.32,.22)
-      material.metalness=.06
-      material.roughness=.78
+      const maps=knightLeatherTextures()
+      material.color.setRGB(.84,.76,.68)
+      material.map=maps.color
+      material.roughnessMap=maps.roughness
+      material.metalness=0
+      material.roughness=.82
     }
-    material.envMapIntensity=.6
+    material.envMapIntensity=.16
   }
   material.needsUpdate=true
+}
+
+function knightOwnedMaterial(entry:THREE.Material,name:string){
+  const source=knightMaterialSource(entry)
+  if(!source)return null
+  const material=source.userData.owned?source:source.clone()
+  material.userData.owned=true
+  material.name=name
+  applyKnightMaterial(material)
+  return material
+}
+
+function splitKnightArmor(mesh:THREE.Mesh,armor:THREE.Material){
+  const geometry=mesh.geometry
+  const position=geometry.getAttribute('position')
+  const index=geometry.index
+  if(!position||!index)return false
+  const steel:number[]=[]
+  const cloth:number[]=[]
+  for(let offset=0;offset<index.count;offset+=3){
+    const a=index.getX(offset),b=index.getX(offset+1),c=index.getX(offset+2)
+    const z=(position.getZ(a)+position.getZ(b)+position.getZ(c))/3
+    const bucket=z>=.0354?steel:cloth
+    bucket.push(a,b,c)
+  }
+  if(steel.length<24||cloth.length<24)return false
+  geometry.setIndex(steel.concat(cloth))
+  geometry.clearGroups()
+  geometry.addGroup(0,steel.length,0)
+  geometry.addGroup(steel.length,cloth.length,1)
+  const steelMat=knightOwnedMaterial(armor,'Armor')
+  const clothMat=knightOwnedMaterial(armor,'Cloth')
+  if(!steelMat||!clothMat)return false
+  mesh.material=[steelMat,clothMat]
+  return true
+}
+
+function splitKnightSkin(mesh:THREE.Mesh,skin:THREE.Material){
+  const geometry=mesh.geometry
+  const position=geometry.getAttribute('position')
+  const index=geometry.index
+  if(!position||!index)return false
+  const helmet:number[]=[]
+  const gloves:number[]=[]
+  for(let offset=0;offset<index.count;offset+=3){
+    const a=index.getX(offset),b=index.getX(offset+1),c=index.getX(offset+2)
+    const x=(Math.abs(position.getX(a))+Math.abs(position.getX(b))+Math.abs(position.getX(c)))/3
+    const bucket=x<.012?helmet:gloves
+    bucket.push(a,b,c)
+  }
+  if(helmet.length<24||gloves.length<24)return false
+  geometry.setIndex(helmet.concat(gloves))
+  geometry.clearGroups()
+  geometry.addGroup(0,helmet.length,0)
+  geometry.addGroup(helmet.length,gloves.length,1)
+  const helmetMat=knightOwnedMaterial(skin,'Armor')
+  const gloveMat=knightOwnedMaterial(skin,'Boots')
+  if(!helmetMat||!gloveMat)return false
+  mesh.material=[helmetMat,gloveMat]
+  return true
 }
 
 export function applyKnightAsset(root:THREE.Object3D){
   root.traverse(object=>{
     if(!(object instanceof THREE.Mesh))return
-    if(!object.geometry.getAttribute('uv'))ensurePlanarUvs(object.geometry)
+    dressKnightUvs(object.geometry)
     const slot=Array.isArray(object.material)?object.material:[object.material]
+    const armor=slot.find(entry=>/armor|plate|mail|steel|helmet/i.test(entry.name||''))
+    if(armor&&slot.length===1&&splitKnightArmor(object,armor)){
+      object.castShadow=true
+      object.receiveShadow=true
+      return
+    }
+    const skin=slot.find(entry=>/skin|face|hand/i.test(entry.name||''))
+    if(skin&&slot.length===1&&splitKnightSkin(object,skin)){
+      object.castShadow=true
+      object.receiveShadow=true
+      return
+    }
     const next=slot.map(entry=>{
-      const source=knightMaterialSource(entry)
-      if(!source)return entry
-      const material=source.userData.owned?source:source.clone()
-      material.userData.owned=true
-      applyKnightMaterial(material)
-      const name=(material.name||'').toLowerCase()
-      if(/armor|plate|mail|steel|helmet|sword|shield/i.test(name)){
-        const stone=valleyStoneMaterial()
-        material.map=stone.map
-        material.normalMap=stone.normalMap
-        material.roughnessMap=stone.roughnessMap
-        material.normalScale=new THREE.Vector2(.45,.45)
-      }else if(/boot|leather|cloth|fabric|cape|tunic|glove/i.test(name)){
-        const wood=valleyWoodMaterial()
-        material.map=wood.map
-        material.normalMap=wood.normalMap
-        material.roughnessMap=wood.roughnessMap
-        material.normalScale=new THREE.Vector2(.35,.35)
-      }else{
-        const stone=valleyStoneMaterial()
-        material.map=stone.map
-        material.roughnessMap=stone.roughnessMap
-        material.normalMap=stone.normalMap
-        material.normalScale=new THREE.Vector2(.22,.22)
-      }
-      return material
+      const material=knightOwnedMaterial(entry,entry.name||'Armor')
+      return material??entry
     })
     object.material=Array.isArray(object.material)?next:next[0]!
     object.castShadow=true

@@ -1,7 +1,7 @@
 import * as THREE from 'three'
 
-export const leafClusterCols = 2
-export const leafClusterRows = 3
+export const leafClusterCols = 4
+export const leafClusterRows = 4
 
 function canvasTexture(canvas: HTMLCanvasElement, color: boolean) {
   const texture = new THREE.CanvasTexture(canvas)
@@ -133,12 +133,13 @@ function extractLeafSprites(canvas: HTMLCanvasElement) {
         }
       }
       if (count < 28) continue
-      const pad = 6
+      const pad = 4
       const x0 = Math.max(0, minX * scale - pad)
       const y0 = Math.max(0, minY * scale - pad)
       const x1 = Math.min(width, (maxX + 1) * scale + pad)
       const y1 = Math.min(height, (maxY + 1) * scale + pad)
-      if (x1 - x0 < 28 || y1 - y0 < 28) continue
+      const rw = x1 - x0, rh = y1 - y0
+      if (rw < 24 || rh < 20 || rw > 96 || rh > 96) continue
       rects.push([x0 / width, 1 - y1 / height, x1 / width, 1 - y0 / height])
     }
   }
@@ -151,6 +152,12 @@ function olivePixels(image: ImageData) {
     if (data[i + 3]! < 10) continue
     const r = data[i]!, g = data[i + 1]!, b = data[i + 2]!
     const luma = r * .3 + g * .59 + b * .11
+    const max = Math.max(r, g, b), min = Math.min(r, g, b)
+    const sat = max <= 1 ? 0 : (max - min) / max
+    if (luma > 148 || (luma > 112 && sat < .34) || (g > 150 && r > 120 && b > 90)) {
+      data[i + 3] = 0
+      continue
+    }
     data[i] = Math.max(0, Math.min(255, r * .4 + luma * .34 + 28))
     data[i + 1] = Math.max(0, Math.min(255, g * .52 + luma * .3 + 24))
     data[i + 2] = Math.max(0, Math.min(255, b * .5 + luma * .2 + 16))
@@ -168,6 +175,7 @@ export function oliveLeafAtlas(image: HTMLImageElement) {
   olivePixels(pixels)
   ctx.putImageData(pixels, 0, 0)
   extractLeafSprites(canvas)
+  if (leafSpriteRects.length < 10) return paintLeafClusterAtlas()
   const texture = canvasTexture(canvas, true)
   texture.wrapS = texture.wrapT = THREE.ClampToEdgeWrapping
   return texture
@@ -197,6 +205,20 @@ export function paintLeafClusterAtlas() {
         const rot = hash(n + 4.8) * Math.PI * 2
         drawLeaf(ctx, x, y, length, width, rot, leafFill(n), `hsla(${70 + hash(n) * 20} 18% 18% / 0.55)`)
       }
+    }
+  }
+  leafAtlasWidth = size
+  leafAtlasHeight = size
+  leafSpriteRects = []
+  for (let row = 0; row < grid; row++) {
+    for (let col = 0; col < grid; col++) {
+      const pad = .02
+      leafSpriteRects.push([
+        col / grid + pad,
+        1 - (row + 1) / grid + pad,
+        (col + 1) / grid - pad,
+        1 - row / grid - pad,
+      ])
     }
   }
   return canvasTexture(canvas, true)

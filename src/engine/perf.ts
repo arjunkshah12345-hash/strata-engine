@@ -181,6 +181,10 @@ export function updateScenePerf(
   const far = quality === 0 ? 96 : quality === 1 ? 142 : 220
   for (const actor of live) {
     if (actor.destroyed || actor.object.userData.batched) continue
+    if (actor.object.userData.captureHidden) {
+      actor.object.visible = false
+      continue
+    }
     if (!actor.bounds.isEmpty()) {
       lodPoint.copy(actor.bounds.getCenter(new THREE.Vector3()))
       const dist = camera.position.distanceTo(lodPoint)

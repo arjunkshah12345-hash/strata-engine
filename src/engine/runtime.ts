@@ -19,7 +19,7 @@ import type { Simulation, WorkerSimulation } from './physics'
 import { instantiateModel, tickModel } from './models'
 import { beginActorAudio, bindListener, playActorSound, retainAudio, stopActorAudio } from './audio'
 import { actorUsesArt } from './builtin-assets'
-import { disposeCharacter, makeCharacter, tickPawn } from './pawn'
+import { disposeCharacter, makeCharacter, posePawnIdle, tickPawn } from './pawn'
 import { createEmitter, tickEmitters } from './particles'
 import { bindScripts, type ScriptSession } from './scripting'
 import { strataWindTime } from './sun-sync'
@@ -665,6 +665,8 @@ export class World {
   eye=new THREE.Vector3()
   pawnKind:PawnMode='first'
   pawn?:THREE.Group
+  private heroRim?:THREE.DirectionalLight
+  private heroFill?:THREE.DirectionalLight
   onEvent:(event:PlayEvent)=>void=()=>{}
   private shown=0
   private aimRay=new THREE.Raycaster()
@@ -947,6 +949,25 @@ export class World {
     if(!this.pawn)return
     this.pawn.position.set(x,y,z)
     this.pawn.rotation.set(0,yaw,0)
+    posePawnIdle(this.pawn)
+  }
+  setHeroLights(focus:THREE.Vector3, on=true){
+    if(!this.heroRim||!this.heroFill){
+      this.heroRim=new THREE.DirectionalLight(0xffe2b8,1.85)
+      this.heroFill=new THREE.DirectionalLight(0xd7e6ff,.42)
+      this.heroRim.castShadow=false
+      this.heroFill.castShadow=false
+      this.scene.add(this.heroRim,this.heroRim.target,this.heroFill,this.heroFill.target)
+    }
+    this.heroRim.visible=on
+    this.heroFill.visible=on
+    if(!on)return
+    this.heroRim.position.copy(focus).add(new THREE.Vector3(1.55,2.15,-1.85))
+    this.heroRim.target.position.copy(focus).add(new THREE.Vector3(0,1.12,0))
+    this.heroFill.position.copy(focus).add(new THREE.Vector3(1.55,1.35,2.15))
+    this.heroFill.target.position.copy(focus).add(new THREE.Vector3(0,.92,0))
+    this.heroRim.target.updateMatrixWorld()
+    this.heroFill.target.updateMatrixWorld()
   }
   private mountPawn(color:string){
     this.clearPawn()

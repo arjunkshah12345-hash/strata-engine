@@ -73,13 +73,16 @@ await page.waitForFunction(() => {
 }, null, { timeout: 60000 })
 await page.waitForFunction(() => /^[1-9]\d+x[1-9]\d+x[1-9]\d+$/.test(document.querySelector('#view')?.dataset.terrainPbr ?? ''), null, { timeout: 30000 })
 await page.waitForTimeout(4200)
-await page.keyboard.press('Digit1')
-await page.waitForTimeout(800)
 await page.evaluate(() => {
-  window.__strataE2e?.poseSpectatorPawn?.(0.1, 1.12, -0.15, 2.78)
+  window.__strataE2e?.stageValleyHero?.()
   window.__strataE2e?.hideCaptureMarkers?.()
 })
 await page.waitForTimeout(3200)
+await page.evaluate(() => {
+  window.__strataE2e?.stageValleyHero?.()
+  window.__strataE2e?.hideCaptureMarkers?.()
+})
+await page.waitForTimeout(2400)
 await page.waitForFunction(() => {
   const fps = Number(document.querySelector('#view')?.dataset.perfFps ?? '0')
   return fps >= 40
@@ -87,6 +90,8 @@ await page.waitForFunction(() => {
 const epicFps = await page.evaluate(() => Number(document.querySelector('#view')?.dataset.perfFps ?? '0'))
 if (epicFps < 40) throw new Error(`valley Epic FPS ${epicFps} (want ≥40)`)
 console.log('terrainPbr', await page.evaluate(() => document.querySelector('#view')?.dataset.terrainPbr ?? ''), 'fps', epicFps)
+console.log('pawnMaterials', JSON.stringify(await page.evaluate(() => window.__strataE2e?.pawnMaterialReport?.() ?? [])))
+console.log('heroCam', JSON.stringify(await page.evaluate(() => window.__strataE2e?.heroDebug?.() ?? null)))
 await page.evaluate(() => {
   document.querySelector('#hint')?.setAttribute('hidden', '')
   document.querySelector('#fps')?.setAttribute('hidden', '')

@@ -563,7 +563,7 @@ void main() {
     float shore = 1.0 - smoothstep( 0.0, 0.06, separation );
     float throughLuma = dot( through, vec3( 0.299, 0.587, 0.114 ) );
     shore *= 1.0 - smoothstep( 0.62, 0.92, throughLuma );
-    reflected = mix( mirror, deep, 0.86 + fresnel * 0.06 );
+    reflected = mix( mirror, deep, 0.48 + fresnel * 0.10 );
     vec3 shallow = mix( through, deep, 0.88 );
     refracted = mix( shallow, deep, optical );
     float foam = clamp( shore * 0.08, 0.0, 1.0 );

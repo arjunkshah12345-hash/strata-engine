@@ -59,7 +59,7 @@ function buildRidgeSegment(
   depth: number,
   seed: number,
 ) {
-  const segW = 56, segD = 40
+  const segW = 112, segD = 80
   const geom = new THREE.PlaneGeometry(width, depth, segW, segD)
   geom.rotateX(-Math.PI / 2)
   const pos = geom.attributes.position as THREE.BufferAttribute
