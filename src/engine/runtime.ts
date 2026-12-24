@@ -748,7 +748,7 @@ export class World {
     const previousGround=this.terrain.mesh.material
     this.terrain.mesh.material=this.look.terrain
     if(previousGround instanceof THREE.Material&&previousGround!==this.look.terrain)previousGround.dispose()
-    this.vegetation.push(this.look.grass)
+    this.vegetation.push(this.look.grass,this.look.cover)
     const backdropNear=valleyBackdropMountainMaterial(0), backdropFar=valleyBackdropMountainMaterial(1)
     buildValleyBackdropMountains(scene,backdropNear,backdropFar)
     this.apply(this.settings)
@@ -792,7 +792,7 @@ export class World {
     this.look?.replantGrass()
     const matrix=new THREE.Matrix4()
     for(const batch of this.vegetation){
-      if(batch.userData.foliage==='grass')continue
+      if(batch.userData.foliage==='grass'||batch.userData.foliage==='cover')continue
       const total=typeof batch.userData.capacity==='number'?batch.userData.capacity:batch.count
       const lift=.008
       for(let index=0;index<total;index++){
@@ -881,6 +881,7 @@ export class World {
     if(this.look){
       this.look.setBenchMode(bench)
       this.look.grass.visible=!bench
+      this.look.cover.visible=!bench
       this.look.water.visible=!bench
       if(bench){
         if(!this.benchGround)this.benchGround=new THREE.MeshStandardMaterial({color:'#5a7354',flatShading:true,roughness:1})
@@ -1440,7 +1441,7 @@ export class World {
         const scenery:THREE.Object3D[]=[]
         this.scene.traverse(node=>{
           if(node===this.sky||node===this.stars||node===this.objects||node===this.staticBatcher.root||node===this.terrain.mesh)return
-          if(node===this.look?.water||node===this.look?.grass||node===this.pawn)return
+          if(node===this.look?.water||node===this.look?.grass||node===this.look?.cover||node===this.pawn)return
           if(node instanceof THREE.InstancedMesh||node instanceof THREE.Mesh)scenery.push(node)
         })
         applyShadowCasters(this.camera,this.quality,[this.objects,this.staticBatcher.root,...scenery],[])

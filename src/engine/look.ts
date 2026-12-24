@@ -1,5 +1,6 @@
 import * as THREE from 'three'
 import { UniformsLib, UniformsUtils } from 'three'
+import { foliageBacklightGlsl, foliageDesaturateGlsl, foliageKeepNormalsGlsl, paintGrassClump, paintGroundCover } from './foliage-maps'
 import { loadPbrSet, pbrTerrainBase, prepareValleyPbr } from './pbr'
 import { strataSunColor, strataSunColorUniform, strataSunDirection, strataSunDirectionUniform } from './sun-sync'
 
@@ -291,59 +292,66 @@ normal = normalize( mat3( viewMatrix ) * strataBlend );`)
 }
 
 const grassCounts = [1200,3600,5600]
+const coverCounts = [700,1600,2400]
 function grassGeometry(){
   const positions:number[]=[], normals:number[]=[], uvs:number[]=[]
-  const card=(yaw:number,tilt=0)=>{
+  const card=(yaw:number,tilt=0,width=.2,height=.34)=>{
     const c=Math.cos(yaw), s=Math.sin(yaw)
     const ct=Math.cos(tilt), st=Math.sin(tilt)
     const rot=(x:number,y:number,z:number):[number,number,number]=>{
       const y2=y*ct-z*st, z2=y*st+z*ct
       return [x*c-z2*s,y2,x*s+z2*c]
     }
-    const corners=[rot(-.11,0,0),rot(.11,0,0),rot(-.028,.26,0),rot(.028,.26,0)]
-    const normal=rot(0,st,ct)
-    const uv:[[number,number],[number,number],[number,number],[number,number]]=[[0,0],[1,0],[.42,1],[.58,1]]
+    const corners=[rot(-width,0,0),rot(width,0,0),rot(-width*.72,height,0),rot(width*.72,height,0)]
+    const face=new THREE.Vector3(...rot(0,st,ct)).normalize()
+    const uv:[[number,number],[number,number],[number,number],[number,number]]=[[0,0],[1,0],[.08,1],[.92,1]]
     for(const index of [0,1,3,0,3,2]){
-      positions.push(...corners[index])
-      normals.push(...normal)
+      const corner=corners[index]
+      positions.push(...corner)
+      const outward=new THREE.Vector3(corner[0],Math.max(corner[1],.04)*.35,corner[2])
+      if(outward.lengthSq()<1e-6)outward.copy(face)
+      else outward.normalize().lerp(face,.28).normalize()
+      normals.push(outward.x,outward.y,outward.z)
       uvs.push(...uv[index])
     }
   }
-  card(0);card(Math.PI/2);card(Math.PI/4);card(Math.PI/6,.72);card(Math.PI/2+.4,.58)
+  card(0,0,.22,.42);card(Math.PI/2,0,.22,.42);card(Math.PI/4,.18,.2,.38);card(Math.PI/6,.62,.16,.32);card(Math.PI/2+.4,.5,.15,.3)
   const geometry=new THREE.BufferGeometry()
   geometry.setAttribute('position',new THREE.Float32BufferAttribute(positions,3))
   geometry.setAttribute('normal',new THREE.Float32BufferAttribute(normals,3))
   geometry.setAttribute('uv',new THREE.Float32BufferAttribute(uvs,2))
   return geometry
 }
-function bladeMap(){
-  const canvas=document.createElement('canvas')
-  canvas.width=32;canvas.height=64
-  const context=canvas.getContext('2d')
-  if(!context)throw Error('Could not paint grass blades')
-  context.clearRect(0,0,32,64)
-  const gradient=context.createLinearGradient(0,0,0,64)
-  gradient.addColorStop(0,'#d4ea86')
-  gradient.addColorStop(.55,'#8fbe4a')
-  gradient.addColorStop(1,'#4a7a2c')
-  context.fillStyle=gradient
-  context.beginPath()
-  context.moveTo(16,1)
-  context.quadraticCurveTo(30,28,21,63)
-  context.lineTo(11,63)
-  context.quadraticCurveTo(2,28,16,1)
-  context.fill()
-  const texture=new THREE.CanvasTexture(canvas)
-  texture.colorSpace=THREE.SRGBColorSpace
-  texture.needsUpdate=true
-  return texture
+function coverGeometry(){
+  const positions:number[]=[], normals:number[]=[], uvs:number[]=[]
+  const card=(yaw:number,tilt:number)=>{
+    const c=Math.cos(yaw), s=Math.sin(yaw)
+    const ct=Math.cos(tilt), st=Math.sin(tilt)
+    const rot=(x:number,y:number,z:number):[number,number,number]=>{
+      const y2=y*ct-z*st, z2=y*st+z*ct
+      return [x*c-z2*s,y2,x*s+z2*c]
+    }
+    const corners=[rot(-.16,.02,0),rot(.16,.02,0),rot(-.16,.02,.22),rot(.16,.02,.22)]
+    const uv:[[number,number],[number,number],[number,number],[number,number]]=[[0,0],[1,0],[0,1],[1,1]]
+    for(const index of [0,1,3,0,3,2]){
+      const corner=corners[index]
+      positions.push(...corner)
+      const outward=new THREE.Vector3(corner[0],.55,corner[2]).normalize()
+      normals.push(outward.x,outward.y,outward.z)
+      uvs.push(...uv[index])
+    }
+  }
+  card(0,.18);card(Math.PI/2,.12);card(Math.PI/4,.42)
+  const geometry=new THREE.BufferGeometry()
+  geometry.setAttribute('position',new THREE.Float32BufferAttribute(positions,3))
+  geometry.setAttribute('normal',new THREE.Float32BufferAttribute(normals,3))
+  geometry.setAttribute('uv',new THREE.Float32BufferAttribute(uvs,2))
+  return geometry
 }
 
-function buildGrass(surface:Surface,clock:{value:number},level:number){
-  const max=grassCounts[2]
-  const geometry=grassGeometry()
+function foliageMaterial(map:THREE.Texture,clock:{value:number},fadeNear:number,fadeFar:number,tag:string){
   const material=new THREE.MeshStandardMaterial({
-    color:'#ffffff',map:bladeMap(),roughness:.86,metalness:0,side:THREE.DoubleSide,alphaTest:.32,
+    color:'#ffffff',map,roughness:.9,metalness:0,side:THREE.DoubleSide,alphaTest:.38,alphaToCoverage:true,
   })
   material.onBeforeCompile=shader=>{
     attachFog(shader as Shader)
@@ -360,7 +368,7 @@ varying vec3 vGrassWorld;
 #else
 	vec3 strataPivot = vec3( 0.0 );
 #endif
-float strataTip = smoothstep( 0.03, 0.2, position.y );
+float strataTip = smoothstep( 0.03, 0.22, position.y );
 float strataBend = sin( time * 1.65 + strataPivot.x * 0.42 + strataPivot.z * 0.28 );
 float strataBend2 = sin( time * 0.72 + strataPivot.z * 0.21 + strataPivot.x * 0.09 );
 transformed.x += ( strataBend * 0.12 + strataBend2 * 0.05 ) * strataTip;
@@ -372,15 +380,26 @@ transformed.z += ( strataBend2 * 0.1 + strataBend * 0.03 ) * strataTip;`)
 vGrassWorld = ( modelMatrix * strataGrassWorld ).xyz;
 #include <project_vertex>`)
     shader.fragmentShader=`varying vec3 vGrassWorld;
-`+shader.fragmentShader.replace('#include <clipping_planes_fragment>',`#include <clipping_planes_fragment>
+`+shader.fragmentShader
+      .replace('#include <color_fragment>',foliageDesaturateGlsl+`
 float strataHash = fract( sin( dot( vGrassWorld.xz, vec2( 12.9898, 78.233 ) ) ) * 43758.5453 );
-vec3 strataGrassTint = mix( vec3( 0.62, 0.86, 0.38 ), vec3( 0.82, 0.96, 0.48 ), strataHash );
-diffuseColor.rgb *= mix( strataGrassTint, vec3( 0.78, 0.92, 0.46 ), 0.18 + strataHash * 0.16 );
+diffuseColor.rgb *= mix( vec3( 0.78, 0.9, 0.66 ), vec3( 0.88, 0.94, 0.72 ), strataHash );`)
+      .replace('#include <normal_fragment_begin>',foliageKeepNormalsGlsl)
+      .replace('#include <lights_fragment_end>',foliageBacklightGlsl(.36))
+      .replace('#include <clipping_planes_fragment>',`#include <clipping_planes_fragment>
 float strataGrassAway = distance( cameraPosition, vGrassWorld );
-float strataGrassFade = 1.0 - smoothstep( 26.0, 48.0, strataGrassAway );
+float strataGrassFade = 1.0 - smoothstep( ${fadeNear.toFixed(1)}, ${fadeFar.toFixed(1)}, strataGrassAway );
 if ( strataGrassFade < 0.04 ) discard;
 if ( strataGrassFade < 0.995 && fract( sin( dot( gl_FragCoord.xy, vec2( 12.9898, 78.233 ) ) ) * 43758.5453 ) > strataGrassFade ) discard;`)
   }
+  material.customProgramCacheKey=()=>`strata-ground-foliage-${tag}`
+  return material
+}
+
+function buildGrass(surface:Surface,clock:{value:number},level:number){
+  const max=grassCounts[2]
+  const geometry=grassGeometry()
+  const material=foliageMaterial(paintGrassClump(),clock,26,48,'grass')
   const mesh=new THREE.InstancedMesh(geometry,material,max)
   mesh.userData.foliage='grass'
   mesh.userData.capacity=max
@@ -393,6 +412,19 @@ if ( strataGrassFade < 0.995 && fract( sin( dot( gl_FragCoord.xy, vec2( 12.9898,
   return mesh
 }
 
+function buildCover(surface:Surface,clock:{value:number},level:number){
+  const max=coverCounts[2]
+  const mesh=new THREE.InstancedMesh(coverGeometry(),foliageMaterial(paintGroundCover(),clock,22,42,'cover'),max)
+  mesh.userData.foliage='cover'
+  mesh.userData.capacity=max
+  mesh.castShadow=false
+  mesh.receiveShadow=false
+  mesh.layers.set(2)
+  plantCover(mesh,surface)
+  mesh.count=Math.min(coverCounts[level]??mesh.userData.placed, mesh.userData.placed)
+  return mesh
+}
+
 function plantGrass(mesh:THREE.InstancedMesh,surface:Surface){
   const max=typeof mesh.userData.capacity==='number'?mesh.userData.capacity:mesh.count
   const matrix=new THREE.Matrix4()
@@ -401,7 +433,7 @@ function plantGrass(mesh:THREE.InstancedMesh,surface:Surface){
   const tint=new THREE.Color()
   let seed=12011, placed=0
   const random=()=>(seed=seed*16807%2147483647)/2147483647
-  const step=.128
+  const step=.15
   for(let gx=-9.7;gx<=9.7&&placed<max;gx+=step){
     for(let gz=-9.7;gz<=9.7&&placed<max;gz+=step){
       const x=gx+(random()-.5)*step*.92, z=gz+(random()-.5)*step*.92
@@ -414,8 +446,41 @@ function plantGrass(mesh:THREE.InstancedMesh,surface:Surface){
       const tall=.9+random()*.38
       scale.set(width,tall,width)
       mesh.setMatrixAt(placed,matrix.compose(position,quaternion,scale))
-      const hue=.23+random()*.09, sat=.48+random()*.22, lit=.42+random()*.14
-      tint.setHSL(hue,sat,lit)
+      tint.setRGB(.84+random()*.16,.86+random()*.12,.72+random()*.14)
+      tint.offsetHSL((random()-.5)*.05,(random()-.5)*.08,(random()-.5)*.1)
+      mesh.setColorAt(placed,tint)
+      placed++
+    }
+  }
+  mesh.userData.placed=placed
+  mesh.instanceMatrix.needsUpdate=true
+  if(mesh.instanceColor)mesh.instanceColor.needsUpdate=true
+  mesh.computeBoundingSphere()
+}
+
+function plantCover(mesh:THREE.InstancedMesh,surface:Surface){
+  const max=typeof mesh.userData.capacity==='number'?mesh.userData.capacity:mesh.count
+  const matrix=new THREE.Matrix4()
+  const position=new THREE.Vector3(), quaternion=new THREE.Quaternion(), scale=new THREE.Vector3()
+  const up=new THREE.Vector3(0,1,0)
+  const tint=new THREE.Color()
+  let seed=90421, placed=0
+  const random=()=>(seed=seed*16807%2147483647)/2147483647
+  const step=.22
+  for(let gx=-9.5;gx<=9.5&&placed<max;gx+=step){
+    for(let gz=-9.5;gz<=9.5&&placed<max;gz+=step){
+      const x=gx+(random()-.5)*step*.9, z=gz+(random()-.5)*step*.9
+      if(Math.hypot(x,z)>9.5)continue
+      const height=surface.height(x,z)
+      if(height===-100||height<.1)continue
+      if(random()<.28)continue
+      position.set(x,height-.005,z)
+      quaternion.setFromAxisAngle(up,random()*Math.PI*2)
+      const width=.85+random()*.55
+      scale.set(width,.7+random()*.35,width)
+      mesh.setMatrixAt(placed,matrix.compose(position,quaternion,scale))
+      tint.setRGB(.8+random()*.18,.84+random()*.14,.7+random()*.16)
+      tint.offsetHSL((random()-.5)*.07,(random()-.5)*.1,(random()-.5)*.12)
       mesh.setColorAt(placed,tint)
       placed++
     }
@@ -517,6 +582,7 @@ void main() {
 export type Look = {
   terrain:THREE.MeshStandardMaterial
   grass:THREE.InstancedMesh
+  cover:THREE.InstancedMesh
   water:THREE.Mesh
   sync(direction:THREE.Vector3,color:THREE.Color):void
   setQuality(level:number):void
@@ -538,6 +604,7 @@ export function createLook(options:{
   const {scene,renderer,camera,clock,surface,foliage}=options
   const terrain=terrainMaterial()
   const grass=buildGrass(surface,clock,2)
+  const cover=buildCover(surface,clock,2)
   const planesUniform={value:1}
   const resolutionUniform={value:new THREE.Vector2(1,1)}
   const reflectionResolutionUniform={value:new THREE.Vector2(512,512)}
@@ -601,7 +668,7 @@ export function createLook(options:{
   water.position.y=-1.35
   water.layers.set(2)
   water.frustumCulled=false
-  scene.add(grass,water)
+  scene.add(grass,cover,water)
 
   const mirrorCamera=new THREE.PerspectiveCamera()
   const mirrorPlane=new THREE.Plane()
@@ -627,6 +694,10 @@ export function createLook(options:{
     const tier=level
     const placed=typeof grass.userData.placed==='number'?grass.userData.placed:grassCounts[2]
     return Math.min(grassCounts[tier]??grassCounts[2], placed)
+  }
+  const coverForLevel=()=>{
+    const placed=typeof cover.userData.placed==='number'?cover.userData.placed:coverCounts[2]
+    return Math.min(coverCounts[level]??coverCounts[2], placed)
   }
 
   let waterFrame=0
@@ -732,18 +803,21 @@ export function createLook(options:{
   }
 
   return {
-    terrain,grass,water,
+    terrain,grass,cover,water,
     sync(direction,color){strataSunDirection.copy(direction);strataSunColor.copy(color)},
-    setPlayLean(lean){playLean=lean;grass.count=grassForLevel();grass.computeBoundingSphere();resize(width,height)},
-    setBenchMode(bench){benchMode=bench;if(bench){water.visible=false;grass.visible=false}},
-    replantGrass(){plantGrass(grass,surface);grass.count=grassForLevel();grass.computeBoundingSphere()},
+    setPlayLean(lean){playLean=lean;grass.count=grassForLevel();cover.count=coverForLevel();grass.computeBoundingSphere();cover.computeBoundingSphere();resize(width,height)},
+    setBenchMode(bench){benchMode=bench;if(bench){water.visible=false;grass.visible=false;cover.visible=false}},
+    replantGrass(){plantGrass(grass,surface);plantCover(cover,surface);grass.count=grassForLevel();cover.count=coverForLevel();grass.computeBoundingSphere();cover.computeBoundingSphere()},
     setQuality(next){
       level=THREE.MathUtils.clamp(Math.round(next),0,2)
       planesUniform.value=level>0&&!benchMode?1:0
       water.visible=level>0&&!benchMode
       grass.visible=level>0&&!benchMode
+      cover.visible=level>0&&!benchMode
       grass.count=grassForLevel()
+      cover.count=coverForLevel()
       grass.computeBoundingSphere()
+      cover.computeBoundingSphere()
       const segments=waterSegments[level]??waterSegments[2]
       if(segments!==waterSegmentsLevel){
         waterSegmentsLevel=segments

@@ -485,7 +485,7 @@ export function usesValleyRuin(asset:string){return /\/ruins\//.test(asset)}
 export function usesValleyStone(asset:string){return usesValleyCliff(asset)||usesValleyRuin(asset)}
 
 export function usesKenneyNature(asset:string){
-  return (/\/(foliage|rocks)\/|rock_large\.glb|\/trees\/oak\.glb/.test(asset)) && !/quaternius_rock\.glb/.test(asset)
+  return (/\/(foliage|rocks)\/|rock_large\.glb|\/trees\/oak\.glb/.test(asset)) && !/quaternius_rock\.glb/.test(asset) && !/\/foliage\/(bush_detailed|flowers)\.glb$/.test(asset)
 }
 
 export function usesQuaterniusRock(asset:string){
