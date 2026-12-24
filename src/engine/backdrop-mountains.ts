@@ -24,10 +24,10 @@ function fbm(x: number, y: number, octaves = 5) {
 }
 
 /** Ridged multifractal — sharp erosion-like crests for distant ranges. */
-function ridgedMultifractal(x: number, z: number) {
-  let sum = 0, amp = 0.62, freq = 0.011, weight = 1
+function ridgedMultifractal(x: number, z: number, seed = 0) {
+  let sum = 0, amp = 0.62, freq = 0.013, weight = 1
   for (let layer = 0; layer < 6; layer++) {
-    let n = valueNoise(x * freq + 41.2, z * freq - 17.8)
+    let n = valueNoise(x * freq + 41.2 + seed, z * freq - 17.8 - seed * 0.37)
     n = 1 - Math.abs(n * 2 - 1)
     n *= n
     n *= weight
@@ -39,54 +39,74 @@ function ridgedMultifractal(x: number, z: number) {
   return sum
 }
 
-function backdropHeight(worldX: number, worldZ: number, ridgeBias = 0) {
-  const macro = fbm(worldX * 0.0045, worldZ * 0.0045, 4)
-  const ridges = ridgedMultifractal(worldX, worldZ)
-  const erosion = Math.pow(ridges, 1.35) * (0.55 + macro * 0.9)
-  const valleyPull = THREE.MathUtils.smoothstep(Math.hypot(worldX, worldZ), 72, 118)
-  const shoulder = 1 - valleyPull * 0.42
+function rangeHeight(
+  worldX: number,
+  worldZ: number,
+  inner: number,
+  crest: number,
+  outer: number,
+  seed: number,
+  peakScale: number,
+) {
+  const radius = Math.hypot(worldX, worldZ)
+  const rise = THREE.MathUtils.smoothstep(radius, inner, inner + 9.5)
+  const fall = 1 - THREE.MathUtils.smoothstep(radius, outer - 12, outer)
+  const belt = rise * fall
+  const crestBand = THREE.MathUtils.smoothstep(radius, inner + 6, crest - 4)
+    * (1 - THREE.MathUtils.smoothstep(radius, crest + 10, outer - 8))
+  const macro = fbm(worldX * 0.0052 + seed, worldZ * 0.0052 - seed, 4)
+  const ridges = ridgedMultifractal(worldX, worldZ, seed)
+  const peaks = Math.pow(ridges, 1.18) * (0.62 + macro * 0.85)
+  const foothill = 1.55 + macro * 1.85
   const detail =
-    0.18 * Math.sin(worldX * 0.09 + worldZ * 0.07) +
-    0.11 * Math.sin(worldX * 0.16 - worldZ * 0.12 + ridgeBias)
-  return (erosion * 38 + macro * 9 + detail * 4) * shoulder - 6.2
+    0.22 * Math.sin(worldX * 0.085 + worldZ * 0.06 + seed) +
+    0.14 * Math.sin(worldX * 0.15 - worldZ * 0.11)
+  const land = foothill + peaks * peakScale * crestBand + detail * (0.6 + crestBand)
+  return THREE.MathUtils.lerp(-5.6, land, Math.pow(belt, 0.82))
 }
 
-function buildRidgeSegment(
+function buildRangeRing(
   material: THREE.Material,
-  angle: number,
-  distance: number,
-  width: number,
-  depth: number,
+  inner: number,
+  crest: number,
+  outer: number,
   seed: number,
+  peakScale: number,
 ) {
-  const segW = 128, segD = 92
-  const geom = new THREE.PlaneGeometry(width, depth, segW, segD)
-  geom.rotateX(-Math.PI / 2)
-  const pos = geom.attributes.position as THREE.BufferAttribute
-  const cx = Math.cos(angle) * distance, cz = Math.sin(angle) * distance
-
-  const halfW = width * 0.5, halfD = depth * 0.5
-  for (let index = 0; index < pos.count; index++) {
-    const lx = pos.getX(index), lz = pos.getZ(index)
-    const wx = cx + lx, wz = cz + lz
-    const edgeX = 1 - Math.pow(THREE.MathUtils.clamp(Math.abs(lx) / halfW, 0, 1), 1.35)
-    const edgeZ = 1 - Math.pow(THREE.MathUtils.clamp(Math.abs(lz) / halfD, 0, 1), 1.35)
-    const falloff = edgeX * edgeZ
-    const rise = Math.pow(THREE.MathUtils.smoothstep(falloff, 0.0, 0.90), 1.42)
-    const peak = backdropHeight(wx, wz, seed)
-    pos.setY(index, THREE.MathUtils.lerp(-6.8, peak, rise))
+  const radial = 72, angular = 220
+  const positions: number[] = []
+  const indices: number[] = []
+  for (let ring = 0; ring <= radial; ring++) {
+    const t = ring / radial
+    const radius = THREE.MathUtils.lerp(inner, outer, t)
+    for (let step = 0; step <= angular; step++) {
+      const angle = (step / angular) * Math.PI * 2
+      const x = Math.sin(angle) * radius
+      const z = Math.cos(angle) * radius
+      positions.push(x, rangeHeight(x, z, inner, crest, outer, seed, peakScale), z)
+    }
   }
-  geom.computeVertexNormals()
-
-  const mesh = new THREE.Mesh(geom, material)
-  mesh.position.set(cx, 0, cz)
+  const stride = angular + 1
+  for (let ring = 0; ring < radial; ring++) {
+    for (let step = 0; step < angular; step++) {
+      const a = ring * stride + step
+      const b = a + stride
+      indices.push(a, a + 1, b, a + 1, b + 1, b)
+    }
+  }
+  const geometry = new THREE.BufferGeometry()
+  geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3))
+  geometry.setIndex(indices)
+  geometry.computeVertexNormals()
+  const mesh = new THREE.Mesh(geometry, material)
   mesh.castShadow = false
   mesh.receiveShadow = false
   mesh.layers.set(2)
+  mesh.frustumCulled = false
   return mesh
 }
 
-/** Sky-ring terrain meshes replacing low-poly rock instances. */
+/** Continuous sky-ring ranges that rise from the water and sink again — no plane-edge plateau. */
 export function buildValleyBackdropMountains(
   scene: THREE.Scene,
   materialNear: THREE.Material,
@@ -94,16 +114,8 @@ export function buildValleyBackdropMountains(
 ) {
   const group = new THREE.Group()
   group.name = 'valleyBackdrop'
-  const count = 12
-  for (let index = 0; index < count; index++) {
-    const angle = (index / count) * Math.PI * 2 + 0.31
-    const wobble = Math.sin(index * 1.7) * 0.08
-    const distance = 102 + (index % 3) * 11 + wobble * 14
-    const width = 52 + (index % 4) * 8
-    const depth = 36 + (index % 5) * 5
-    const material = index % 2 ? materialFar : materialNear
-    group.add(buildRidgeSegment(material, angle, distance, width, depth, index * 2.17))
-  }
+  group.add(buildRangeRing(materialNear, 80, 104, 132, 0.4, 18))
+  group.add(buildRangeRing(materialFar, 124, 148, 176, 2.8, 16))
   scene.add(group)
   return group
 }

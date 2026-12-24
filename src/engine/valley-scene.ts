@@ -66,12 +66,12 @@ function appendValleyCoastRim(actors:Actor[],ground:(x:number,z:number)=>number)
     const radius=coastRadius(angle,ground,-1.28)+(index%3===0?.22:-.1)
     const x=Math.sin(angle)*radius,z=Math.cos(angle)*radius
     const y=ground(x,z)
-    if(y<-1.85||y>-.95)continue
-    const scale=.72+(index%5)*.09
+    if(y<-1.55||y>-.72)continue
+    const scale=.78+(index%5)*.1
     actors.push({
-      ...actor('Boulder',x,z,Math.min(y,-1.18)-.08),
+      ...actor('Boulder',x,z,Math.max(y,-1.08)+.04),
       asset:index%3===0?'/assets/rocks/sculpted_rock.glb':index%3===1?'/assets/rocks/sculpted_rock_b.glb':'/assets/rocks/sculpted_rock_c.glb',
-      scale:[scale*1.22,scale*1.05,scale*1.16],
+      scale:[scale*1.28,scale*1.12,scale*1.22],
       rotation:[0,angle+(index%3)*.45,0],name:'Coast rock',
     })
   }
@@ -193,10 +193,10 @@ function valleyHeight(x:number,z:number):number {
     height=beach+(waterEdge-beach)*wetT
   }
   if(radius>waterline){
-    const seaT=smoothstep(radius,waterline,waterline+3.15)
+    const seaT=smoothstep(radius,waterline,waterline+.72)
     height=waterEdge+(deep-waterEdge)*seaT
   }
-  height=height*(1-smoothstep(radius,9.55,10.82))+deep*smoothstep(radius,9.55,10.82)
+  height=height*(1-smoothstep(radius,waterline+.55,waterline+1.45))+deep*smoothstep(radius,waterline+.55,waterline+1.45)
   return clamp(height,-6.2,10.4)
 }
 

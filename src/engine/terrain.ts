@@ -201,11 +201,10 @@ export class TerrainSurface {
         const dist=Math.hypot(x,z)||1
         const angle=Math.atan2(x,z)
         const wobble=1+.03*Math.sin(angle*2.6+ring*.4)+.018*Math.cos(angle*5.1-ring*.5)
-        const grow=(1.04+ring*0.072)*wobble
+        const grow=(1.008+ring*0.018)*wobble
         const coastY=this.offsets[coastIndex]
         const t=(ring+1)/skirtRings
-        const floor=Math.min(coastY, waterY-.35)-t*1.55
-        const y=Math.min(coastY-.12-t*.85, floor)
+        const y=Math.min(coastY-.8, waterY-1.65)-t*2.6
         this.positions.setXYZ(base+index,x/dist*radius*grow,y,z/dist*radius*grow)
         this.beach.setX(base+index,1)
         deep.toArray(this.colors.array,(base+index)*3)
