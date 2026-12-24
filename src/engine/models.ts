@@ -18,6 +18,7 @@ export function packagedModelsReady(urls: string[]) {
 import { installActorLod } from './perf'
 import { applyKenneyNature, applyKnightAsset, applyQuaterniusRock, applyQuaterniusTree, applyValleyStone, usesKenneyNature, usesQuaterniusRock, usesQuaterniusTree, usesValleyStone } from './pbr'
 import { buildFoliageAsset, prepareTreeAssets, tintFoliageInstance, usesProceduralFoliage } from './trees'
+import { buildSculptedRock, prepareSculptedRocks, usesProceduralRock } from './rocks'
 
 const maxBytes = 8 * 1024 * 1024
 const tooLarge = 'GLB exceeds 8 MiB'
@@ -52,7 +53,7 @@ function validateEmbeddedGlb(buffer: ArrayBuffer) {
 function finishModel(scene: THREE.Group, animations: THREE.AnimationClip[], asset: string) {
   const bounds = new THREE.Box3().setFromObject(scene)
   if (bounds.isEmpty() || !Number.isFinite(bounds.getSize(new THREE.Vector3()).length())) throw Error('GLB has no usable geometry')
-  const procedural = usesProceduralFoliage(asset)
+  const procedural = usesProceduralFoliage(asset) || usesProceduralRock(asset)
   const softShadow = !procedural && /\/foliage\/|flowers\.glb|bush_detailed|\/trees\//.test(asset)
   scene.traverse(object => {
     if (!object.name) object.name = object.uuid
@@ -92,6 +93,11 @@ async function loadAssetBody(asset: string) {
   if (usesProceduralFoliage(asset)) {
     await prepareTreeAssets()
     finishModel(buildFoliageAsset(asset), [], asset)
+    return
+  }
+  if (usesProceduralRock(asset)) {
+    await prepareSculptedRocks()
+    finishModel(buildSculptedRock(asset), [], asset)
     return
   }
   if (isPackagedAsset(asset)) {

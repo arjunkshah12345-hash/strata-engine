@@ -40,13 +40,14 @@ function appendValleyForegroundRocks(actors:Actor[],ground:(x:number,z:number)=>
     [-5.35,7.85,.3,1.02,.88],[-4.65,8.35,.26,.95,1.04],[-5.95,7.45,.28,1.08,.92],
     [-4.15,7.55,.24,.9,.86],[-5.55,8.65,.22,.88,.94],[-4.85,6.95,.27,1.05,.9],
   ] as const
-  for(const [x,z,s,sx,sz] of rocks){
+  rocks.forEach(([x,z,s,sx,sz],index)=>{
     const [rx,rz]=inland(x,z,ground,.16)
+    const asset=index%3===0?'/assets/rocks/sculpted_rock.glb':index%3===1?'/assets/rocks/sculpted_rock_b.glb':'/assets/rocks/sculpted_rock_c.glb'
     actors.push({
-      ...actor('Boulder',rx,rz,ground(rx,rz)-.03),asset:'/assets/rocks/quaternius_rock.glb',
-      scale:[s*sx,s*.9,s*sz],rotation:[0,Math.atan2(rx,rz)+.35,(rx-rz)%1*.05],name:'Framing rock',
+      ...actor('Boulder',rx,rz,ground(rx,rz)-.03),asset,
+      scale:[s*sx*1.35,s*1.15,s*sz*1.35],rotation:[0,Math.atan2(rx,rz)+.35,(rx-rz)%1*.05],name:'Framing rock',
     })
-  }
+  })
 }
 
 function coastRadius(angle:number,ground:(x:number,z:number)=>number,target:number){
@@ -69,8 +70,8 @@ function appendValleyCoastRim(actors:Actor[],ground:(x:number,z:number)=>number)
     const scale=.72+(index%5)*.09
     actors.push({
       ...actor('Boulder',x,z,Math.min(y,-1.18)-.08),
-      asset:index%2===0?'/assets/rocks/rock_large.glb':'/assets/rocks/quaternius_rock.glb',
-      scale:[scale*1.15,scale*.92,scale*1.08],
+      asset:index%3===0?'/assets/rocks/sculpted_rock.glb':index%3===1?'/assets/rocks/sculpted_rock_b.glb':'/assets/rocks/sculpted_rock_c.glb',
+      scale:[scale*1.22,scale*1.05,scale*1.16],
       rotation:[0,angle+(index%3)*.45,0],name:'Coast rock',
     })
   }
@@ -182,7 +183,7 @@ function valleyHeight(x:number,z:number):number {
   const rampStart=waterline-3.15-sandMask*.28
   const beach=-1.2+.014*Math.sin(angle*3.8)+.01*Math.cos(x*.6+z*.4)
   const waterEdge=-1.35
-  const deep=-2.52+.03*Math.sin(angle*4.6)+.02*Math.cos(x*.45+z*.55)
+  const deep=-5.35+.04*Math.sin(angle*4.6)+.03*Math.cos(x*.45+z*.55)
   if(radius>rampStart){
     const inlandT=smoothstep(radius,rampStart,waterline-.55)
     height=height*(1-inlandT)+beach*inlandT
@@ -196,7 +197,7 @@ function valleyHeight(x:number,z:number):number {
     height=waterEdge+(deep-waterEdge)*seaT
   }
   height=height*(1-smoothstep(radius,9.55,10.82))+deep*smoothstep(radius,9.55,10.82)
-  return clamp(height,-2.55,10.4)
+  return clamp(height,-6.2,10.4)
 }
 
 function buildTerrain():{terrain:Terrain, ground:(x:number,z:number)=>number} {
@@ -255,8 +256,8 @@ export function buildValleyScene():Scene {
   pathSteps.forEach(([x,z],index)=>{
     const [px,pz]=inland(x,z,ground,.16)
     actors.push({
-      ...actor('Boulder',px,pz,ground(px,pz)-.02),asset:'/assets/rocks/quaternius_rock.glb',
-      scale:[.38,.12,.32],rotation:[0,index*.7,0],name:'Path stone',
+      ...actor('Boulder',px,pz,ground(px,pz)-.02),asset:index%2===0?'/assets/rocks/sculpted_rock_b.glb':'/assets/rocks/sculpted_rock_c.glb',
+      scale:[.42,.16,.36],rotation:[0,index*.7,0],name:'Path stone',
     })
   })
 
@@ -362,11 +363,11 @@ export function buildValleyScene():Scene {
   }
   for(const [x,z,s] of [[-1.6,7.6,.92],[6.6,6.4,.94],[2.4,-7.6,.88]] as const){
     const [rx,rz]=inland(x,z,ground,.16)
-    actors.push({...actor('Boulder',rx,rz,ground(rx,rz)),asset:'/assets/rocks/quaternius_rock.glb',scale:[s,s,s]})
+    actors.push({...actor('Boulder',rx,rz,ground(rx,rz)),asset:'/assets/rocks/sculpted_rock.glb',scale:[s*1.08,s*1.02,s*1.08]})
   }
   for(const [x,z,s] of [[-.6,bridgeZ,.62],[1.9,-1.4,.55],[5.2,-3.6,.58],[-3.5,6.5,.52]] as const){
     const [rx,rz]=inland(x,z,ground,.16)
-    actors.push({...actor('Boulder',rx,rz,ground(rx,rz)),asset:'/assets/rocks/quaternius_rock.glb',scale:[s,s,s]})
+    actors.push({...actor('Boulder',rx,rz,ground(rx,rz)),asset:'/assets/rocks/sculpted_rock_b.glb',scale:[s*1.08,s*1.02,s*1.08]})
   }
 
   {

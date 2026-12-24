@@ -61,7 +61,7 @@ export async function prepareValleyPbr(){
   ])
   const stone=valleyStoneMaterial()
   const tri=valleyTriplanarStoneMaterial()
-  const maps=[stone.map,stone.normalMap,stone.roughnessMap,tri.map,tri.normalMap,tri.roughnessMap,valleyBackdropMountainMaterial(0).map,valleyBackdropMountainMaterial(1).map,kenneyColormapTexture(),foliageAlphaTexture()].filter((tex):tex is THREE.Texture=>!!tex)
+  const maps=[stone.map,stone.normalMap,stone.roughnessMap,tri.map,tri.normalMap,tri.roughnessMap,valleyBackdropMountainMaterial(0).map,valleyBackdropMountainMaterial(1).map,valleySculptedRockMaterial().map,kenneyColormapTexture(),foliageAlphaTexture()].filter((tex):tex is THREE.Texture=>!!tex)
   await Promise.all(maps.map(wait))
   const { prepareTreeAssets } = await import('./trees')
   await prepareTreeAssets()
@@ -137,10 +137,10 @@ export function valleyTriplanarStoneMaterial(){
 const backdropMaterials:THREE.MeshStandardMaterial[]=[]
 
 function installBackdropAerial(material:THREE.MeshStandardMaterial,scale:number,highlight:string,shadow:string){
-  material.color.set('#8d7b68')
+  material.color.set('#b7bcc0')
   material.metalness=0
   material.roughness=1
-  material.envMapIntensity=.28
+  material.envMapIntensity=.42
   material.fog=true
   installTriplanar(material,scale)
   const tri=material.onBeforeCompile?.bind(material)
@@ -150,18 +150,26 @@ function installBackdropAerial(material:THREE.MeshStandardMaterial,scale:number,
     shader.uniforms.strataSunColor=strataSunColorUniform
     shader.fragmentShader=shader.fragmentShader.replace(
       'diffuseColor.rgb *= strataTriSample( map, vStrataTriWorld, vStrataTriNormal, strataTriScale );',
-      `diffuseColor.rgb *= strataTriSample( map, vStrataTriWorld, vStrataTriNormal, strataTriScale );
+      `vec3 strataTex = strataTriSample( map, vStrataTriWorld, vStrataTriNormal, strataTriScale );
+float strataLuma = dot( strataTex, vec3( 0.299, 0.587, 0.114 ) );
 float strataSlope = 1.0 - clamp( normalize( vStrataTriNormal ).y, 0.0, 1.0 );
 float strataElev = vStrataTriWorld.y;
-float strataGrassW = ( 1.0 - smoothstep( 0.14, 0.48, strataSlope ) ) * smoothstep( -1.5, 5.5, strataElev ) * ( 1.0 - smoothstep( 10.0, 18.0, strataElev ) );
-float strataSnowW = smoothstep( 8.5, 20.0, strataElev ) * smoothstep( 0.08, 0.62, strataSlope );
-strataGrassW = clamp( strataGrassW * ( 1.0 - strataSnowW * 0.85 ), 0.0, 1.0 );
-vec3 strataGrass = vec3( 0.42, 0.54, 0.36 );
-vec3 strataSnow = vec3( 0.70, 0.74, 0.78 );
-diffuseColor.rgb = mix( diffuseColor.rgb, strataGrass, strataGrassW * 0.22 );
-diffuseColor.rgb = mix( diffuseColor.rgb, strataSnow, strataSnowW * 0.22 );`,
+vec3 strataRock = mix( vec3( 0.16, 0.17, 0.18 ), vec3( 0.28, 0.29, 0.30 ), clamp( strataLuma * 0.85 + strataSlope * 0.18, 0.0, 1.0 ) );
+strataRock = mix( strataRock, vec3( 0.12, 0.13, 0.14 ), strataSlope * 0.48 );
+float strataGrassW = ( 1.0 - smoothstep( 0.16, 0.50, strataSlope ) ) * smoothstep( -1.55, -0.15, strataElev ) * ( 1.0 - smoothstep( 2.4, 5.6, strataElev ) );
+float strataSnowW = smoothstep( 7.4, 11.2, strataElev ) * ( 1.0 - smoothstep( 0.42, 0.82, strataSlope ) );
+strataSnowW = max( strataSnowW, smoothstep( 10.6, 15.4, strataElev ) * 0.58 );
+strataSnowW *= 0.62 + 0.38 * strataLuma;
+strataGrassW = clamp( strataGrassW * ( 1.0 - strataSnowW ), 0.0, 1.0 );
+vec3 strataGrass = vec3( 0.18, 0.34, 0.14 );
+vec3 strataSnow = vec3( 0.86, 0.89, 0.93 );
+diffuseColor.rgb = strataRock;
+diffuseColor.rgb = mix( diffuseColor.rgb, strataGrass, clamp( strataGrassW, 0.0, 1.0 ) * 0.92 );
+diffuseColor.rgb = mix( diffuseColor.rgb, strataSnow, clamp( strataSnowW, 0.0, 1.0 ) );
+float strataWet = 1.0 - smoothstep( -1.72, -0.85, strataElev );
+diffuseColor.rgb = mix( diffuseColor.rgb, vec3( 0.26, 0.30, 0.28 ), strataWet * 0.42 );`,
     ).replace(
-      '#include <output_fragment>',
+      '#include <opaque_fragment>',
       `#ifdef OPAQUE
 diffuseColor.a = 1.0;
 #endif
@@ -174,31 +182,46 @@ float strataMacro = sin( vStrataTriWorld.x * 0.05 + vStrataTriWorld.z * 0.06 ) *
 vec3 strataTint = mix( strataLo, strataHi, strataMacro );
 float strataAerialRange = length( vStrataTriWorld - cameraPosition );
 float strataAerial = smoothstep( 96.0, 210.0, strataAerialRange );
-vec3 strataLit = outgoingLight * mix( vec3( 1.0 ), strataTint, 0.58 );
+vec3 strataLit = outgoingLight * mix( vec3( 1.0 ), strataTint, 0.28 ) * 0.94;
 vec3 strataGray = vec3( dot( strataLit, vec3( 0.299, 0.587, 0.114 ) ) );
-strataLit = mix( strataLit, strataGray, strataAerial * 0.22 );
-vec3 strataSky = vec3( 0.42, 0.58, 0.74 );
+strataLit = mix( strataLit, strataGray, strataAerial * 0.16 );
+vec3 strataSky = vec3( 0.46, 0.60, 0.74 );
 #ifdef USE_FOG
-strataLit = mix( strataLit, strataSky, strataAerial * 0.24 );
+strataLit = mix( strataLit, strataSky, strataAerial * 0.18 );
 #endif
 float strataRim = pow( max( dot( normalize( vStrataTriNormal ), normalize( -strataSunDirection ) ), 0.0 ), 3.6 );
 strataLit += strataSunColor * strataRim * ( 1.0 - strataAerial * 0.92 ) * 0.07;
 gl_FragColor = vec4( strataLit, diffuseColor.a );`,
     )
   }
-  material.customProgramCacheKey=()=>`strata-backdrop-v10-${highlight}-${shadow}-${scale}`
+  material.customProgramCacheKey=()=>`strata-backdrop-v21-${highlight}-${shadow}-${scale}`
+}
+
+function valleyBackdropRockSource(){
+  const base=pbrTerrainBase('rock')
+  const material=new THREE.MeshStandardMaterial({
+    color:'#c4c8cb',
+    map:wireTexture(loader.load(`${base}/color.jpg`),true),
+    normalMap:wireTexture(loader.load(`${base}/normal.jpg`),false),
+    roughnessMap:wireTexture(loader.load(`${base}/roughness.jpg`),false),
+    metalness:0,
+    roughness:1,
+    envMapIntensity:.55,
+  })
+  material.normalScale=new THREE.Vector2(1.05,1.05)
+  return material
 }
 
 /** Distant sky-ring mountains: triplanar rock read, desaturated aerial fade (not flat tint blobs). */
 export function valleyBackdropMountainMaterial(variant:0|1=0){
   const cached=backdropMaterials[variant]
-  if(cached&&cached.userData.strataBackdrop==='v10')return cached
-  const base=valleyStoneMaterial().clone()
+  if(cached&&cached.userData.strataBackdrop==='v21')return cached
+  const base=valleyBackdropRockSource()
   const tints=variant===0
-    ? ['vec3(0.46, 0.42, 0.36)', 'vec3(0.28, 0.30, 0.32)'] as const
-    : ['vec3(0.42, 0.42, 0.40)', 'vec3(0.26, 0.30, 0.34)'] as const
-  installBackdropAerial(base,.19,tints[0],tints[1])
-  base.userData.strataBackdrop='v10'
+    ? ['vec3(0.58, 0.60, 0.62)', 'vec3(0.34, 0.38, 0.40)'] as const
+    : ['vec3(0.54, 0.57, 0.58)', 'vec3(0.32, 0.36, 0.38)'] as const
+  installBackdropAerial(base,.28,tints[0],tints[1])
+  base.userData.strataBackdrop='v21'
   backdropMaterials[variant]=base
   return base
 }
@@ -235,6 +258,18 @@ export function valleyPathStoneMaterial(){
   })
   pathStoneMaterial.normalScale=new THREE.Vector2(.85,.85)
   return pathStoneMaterial
+}
+
+let sculptedRockMaterial:THREE.MeshStandardMaterial|undefined
+export function valleySculptedRockMaterial(){
+  if(sculptedRockMaterial)return sculptedRockMaterial
+  const base=valleyPathStoneMaterial().clone()
+  base.color.set('#d8d2c8')
+  base.envMapIntensity=.78
+  base.normalScale=new THREE.Vector2(1.35,1.35)
+  installTriplanar(base,1.35)
+  sculptedRockMaterial=base
+  return sculptedRockMaterial
 }
 
 let kenneyColormap:THREE.Texture|undefined
@@ -551,6 +586,7 @@ function splitKnightSkin(mesh:THREE.Mesh,skin:THREE.Material){
 export function applyKnightAsset(root:THREE.Object3D){
   root.traverse(object=>{
     if(!(object instanceof THREE.Mesh))return
+    object.geometry.computeVertexNormals()
     dressKnightUvs(object.geometry)
     const slot=Array.isArray(object.material)?object.material:[object.material]
     const armor=slot.find(entry=>/armor|plate|mail|steel|helmet/i.test(entry.name||''))

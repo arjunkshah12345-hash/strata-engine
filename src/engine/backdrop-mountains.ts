@@ -48,7 +48,7 @@ function backdropHeight(worldX: number, worldZ: number, ridgeBias = 0) {
   const detail =
     0.18 * Math.sin(worldX * 0.09 + worldZ * 0.07) +
     0.11 * Math.sin(worldX * 0.16 - worldZ * 0.12 + ridgeBias)
-  return (erosion * 38 + macro * 9 + detail * 4) * shoulder - 8
+  return (erosion * 38 + macro * 9 + detail * 4) * shoulder - 6.2
 }
 
 function buildRidgeSegment(
@@ -59,7 +59,7 @@ function buildRidgeSegment(
   depth: number,
   seed: number,
 ) {
-  const segW = 112, segD = 80
+  const segW = 128, segD = 92
   const geom = new THREE.PlaneGeometry(width, depth, segW, segD)
   geom.rotateX(-Math.PI / 2)
   const pos = geom.attributes.position as THREE.BufferAttribute
@@ -69,10 +69,12 @@ function buildRidgeSegment(
   for (let index = 0; index < pos.count; index++) {
     const lx = pos.getX(index), lz = pos.getZ(index)
     const wx = cx + lx, wz = cz + lz
-    const edgeX = 1 - Math.pow(THREE.MathUtils.clamp(Math.abs(lx) / halfW, 0, 1), 1.8)
-    const edgeZ = 1 - Math.pow(THREE.MathUtils.clamp(Math.abs(lz) / halfD, 0, 1), 1.8)
-    const edge = edgeX * edgeZ
-    pos.setY(index, backdropHeight(wx, wz, seed) * edge)
+    const edgeX = 1 - Math.pow(THREE.MathUtils.clamp(Math.abs(lx) / halfW, 0, 1), 1.35)
+    const edgeZ = 1 - Math.pow(THREE.MathUtils.clamp(Math.abs(lz) / halfD, 0, 1), 1.35)
+    const falloff = edgeX * edgeZ
+    const rise = Math.pow(THREE.MathUtils.smoothstep(falloff, 0.0, 0.90), 1.42)
+    const peak = backdropHeight(wx, wz, seed)
+    pos.setY(index, THREE.MathUtils.lerp(-6.8, peak, rise))
   }
   geom.computeVertexNormals()
 

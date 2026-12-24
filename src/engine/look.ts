@@ -267,8 +267,8 @@ strataGrassW /= strataSum; strataRockW /= strataSum; strataDirtW /= strataSum;
 vec3 strataAlbedo = strataGrassTex * strataGrassW + strataDirtTex * strataDirtW + strataRockTex * strataRockW;
 float strataMacro = 0.94 + 0.06 * sin( vTerrainWorld.x * 0.17 + vTerrainWorld.z * 0.13 );
 float strataCavity = 1.0 - smoothstep( 0.08, 0.82, dot( normalize( vTerrainNormal ), normalize( vec3( 0.35, 1.0, 0.25 ) ) ) );
-float strataDeep = 1.0 - smoothstep( -1.72, -1.355, vTerrainWorld.y );
-strataAlbedo = mix( strataAlbedo, vec3( 0.039, 0.271, 0.329 ), strataDeep );
+float strataDeep = 1.0 - smoothstep( -2.55, -1.38, vTerrainWorld.y );
+strataAlbedo = mix( strataAlbedo, vec3( 0.024, 0.145, 0.188 ), strataDeep );
 diffuseColor.rgb = strataAlbedo * strataMacro * mix( 1.0, 0.78, strataCavity * 0.42 );
 float strataRough = texture2D( strataGrassR, strataUv ).r * strataGrassW
   + ( texture2D( strataDirtR, strataUv * 1.35 ).r * strataBlendW.y + texture2D( strataDirtR, strataUvX * 1.35 ).r * strataBlendW.x + texture2D( strataDirtR, strataUvZ * 1.35 ).r * strataBlendW.z ) * strataDirtW
@@ -542,29 +542,33 @@ void main() {
   float dz = cos( vWorld.z * 0.27 - time * 0.9 ) * 0.02 + cos( ( vWorld.x + vWorld.z ) * 0.71 + time * 2.1 ) * 0.018 + cos( vWorld.z * 1.5 - time * 1.8 ) * 0.02;
   vec3 normal = normalize( vec3( -dx, 1.0, -dz ) );
   vec3 viewDir = normalize( cameraPosition - vWorld );
-  float fresnel = 0.02 + 0.98 * pow( 1.0 - max( dot( normal, viewDir ), 0.0 ), 5.0 );
+  float ndotv = max( dot( normal, viewDir ), 0.0 );
+  float fresnel = 0.02 + 0.98 * pow( 1.0 - ndotv, 5.0 );
   float sunShade = clamp( dot( normal, normalize( sunDirection ) ) * 0.5 + 0.55, 0.35, 1.0 );
   vec3 deep = waterColor * sunShade;
   vec3 reflected = deep;
   vec3 refracted = deep;
   vec3 foamColor = vec3( 0.84, 0.92, 0.9 );
   if ( strataPlanes > 0.5 ) {
-    vec2 reflectUv = clamp( vMirror.xy / vMirror.w + normal.xz * 0.028, 0.004, 0.996 );
+    vec2 distort = normal.xz * ( 0.052 + ( 1.0 - ndotv ) * 0.028 );
+    distort += vec2( sin( vWorld.x * 0.41 + time * 1.1 ), cos( vWorld.z * 0.37 - time * 0.85 ) ) * 0.006;
+    vec2 reflectUv = clamp( vMirror.xy / vMirror.w + distort, 0.004, 0.996 );
     vec2 screenUv = gl_FragCoord.xy / resolution;
-    vec2 refractUv = clamp( screenUv + normal.xz * 0.018, 0.004, 0.996 );
+    vec2 refractUv = clamp( screenUv + normal.xz * 0.016, 0.004, 0.996 );
     vec2 reflectTexel = vec2( 1.0 ) / max( reflectionResolution, vec2( 1.0 ) );
-    vec3 mirror = strataBlurReflection( reflectionMap, reflectUv, reflectTexel * 1.35 );
+    vec3 mirror = strataBlurReflection( reflectionMap, reflectUv, reflectTexel * 1.05 );
     vec3 through = texture2D( refractionMap, refractUv ).rgb;
     float sceneDepth = texture2D( refractionDepth, screenUv ).x;
     float sceneView = perspectiveDepthToViewZ( sceneDepth, cameraNear, cameraFar );
     float waterView = perspectiveDepthToViewZ( gl_FragCoord.z, cameraNear, cameraFar );
     float separation = max( waterView - sceneView, 0.0 );
-    float optical = 1.0 - exp( - separation * 4.4 );
-    float shore = 1.0 - smoothstep( 0.0, 0.06, separation );
+    float optical = 1.0 - exp( - separation * 1.55 );
+    float shore = 1.0 - smoothstep( 0.0, 0.10, separation );
     float throughLuma = dot( through, vec3( 0.299, 0.587, 0.114 ) );
     shore *= 1.0 - smoothstep( 0.62, 0.92, throughLuma );
-    reflected = mix( mirror, deep, 0.48 + fresnel * 0.10 );
-    vec3 shallow = mix( through, deep, 0.88 );
+    vec3 skyReflect = vec3( 0.56, 0.70, 0.82 );
+    reflected = mix( mirror, skyReflect, 0.06 + fresnel * 0.12 );
+    vec3 shallow = mix( through, deep, 0.48 );
     refracted = mix( shallow, deep, optical );
     float foam = clamp( shore * 0.08, 0.0, 1.0 );
     refracted = mix( refracted, foamColor, foam * 0.04 );
@@ -766,6 +770,7 @@ export function createLook(options:{
         projection.elements[6]=clipPlane.y
         projection.elements[10]=clipPlane.z+1-0.003
         projection.elements[14]=clipPlane.w
+        renderer.setClearColor('#8eb6d4',1)
         renderer.setRenderTarget(reflection)
         renderer.clear(true,true,true)
         renderer.render(scene,mirrorCamera)

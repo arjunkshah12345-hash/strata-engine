@@ -8,8 +8,8 @@ function canvasTexture(canvas: HTMLCanvasElement, color: boolean) {
   texture.colorSpace = color ? THREE.SRGBColorSpace : THREE.NoColorSpace
   texture.wrapS = texture.wrapT = THREE.ClampToEdgeWrapping
   texture.anisotropy = 8
-  texture.generateMipmaps = false
-  texture.minFilter = THREE.LinearFilter
+  texture.generateMipmaps = true
+  texture.minFilter = THREE.LinearMipmapLinearFilter
   texture.magFilter = THREE.LinearFilter
   texture.needsUpdate = true
   return texture
@@ -132,14 +132,16 @@ function extractLeafSprites(canvas: HTMLCanvasElement) {
           stack.push(n)
         }
       }
-      if (count < 28) continue
+      if (count < 180) continue
       const pad = 4
       const x0 = Math.max(0, minX * scale - pad)
       const y0 = Math.max(0, minY * scale - pad)
       const x1 = Math.min(width, (maxX + 1) * scale + pad)
       const y1 = Math.min(height, (maxY + 1) * scale + pad)
       const rw = x1 - x0, rh = y1 - y0
-      if (rw < 24 || rh < 20 || rw > 96 || rh > 96) continue
+      if (rw < 90 || rh < 70 || rw > 340 || rh > 340) continue
+      const aspect = Math.max(rw, rh) / Math.max(1, Math.min(rw, rh))
+      if (aspect < 1.05 || aspect > 1.85) continue
       rects.push([x0 / width, 1 - y1 / height, x1 / width, 1 - y0 / height])
     }
   }
@@ -150,11 +152,11 @@ function olivePixels(image: ImageData) {
   const data = image.data
   for (let i = 0; i < data.length; i += 4) {
     if (data[i + 3]! < 10) continue
-    const r = data[i]!, g = data[i + 1]!, b = data[i + 2]!
+    const r = data[i]!, g = data[i + 1]!, b = data[i + 2]!, a = data[i + 3]!
     const luma = r * .3 + g * .59 + b * .11
     const max = Math.max(r, g, b), min = Math.min(r, g, b)
     const sat = max <= 1 ? 0 : (max - min) / max
-    if (luma > 148 || (luma > 112 && sat < .34) || (g > 150 && r > 120 && b > 90)) {
+    if (a > 10 && luma > 210 && sat < .18) {
       data[i + 3] = 0
       continue
     }
@@ -171,14 +173,64 @@ export function oliveLeafAtlas(image: HTMLImageElement) {
   const ctx = canvas.getContext('2d')
   if (!ctx) throw Error('Could not recolor leaf atlas')
   ctx.drawImage(image, 0, 0)
+  extractLeafSprites(canvas)
   const pixels = ctx.getImageData(0, 0, canvas.width, canvas.height)
   olivePixels(pixels)
   ctx.putImageData(pixels, 0, 0)
-  extractLeafSprites(canvas)
-  if (leafSpriteRects.length < 10) return paintLeafClusterAtlas()
-  const texture = canvasTexture(canvas, true)
-  texture.wrapS = texture.wrapT = THREE.ClampToEdgeWrapping
-  return texture
+  if (leafSpriteRects.length >= 4) return canvasTexture(canvas, true)
+  return paintLeafClusterAtlas()
+}
+
+function paintPhotoLeafClusters(source: HTMLCanvasElement) {
+  const size = 1024
+  const canvas = document.createElement('canvas')
+  canvas.width = canvas.height = size
+  const ctx = canvas.getContext('2d')
+  if (!ctx) throw Error('Could not paint photo leaf clusters')
+  ctx.clearRect(0, 0, size, size)
+  const grid = 4
+  const cell = size / grid
+  const rects = leafSpriteRects.slice()
+  for (let row = 0; row < grid; row++) {
+    for (let col = 0; col < grid; col++) {
+      const originX = col * cell
+      const originY = row * cell
+      const seed = row * 19.7 + col * 7.3 + 3
+      const leaves = 22 + Math.floor(hash(seed) * 8)
+      for (let i = 0; i < leaves; i++) {
+        const n = seed + i * 13.17
+        const rect = rects[Math.floor(hash(n) * rects.length)] ?? rects[0]!
+        const sx = rect[0] * source.width
+        const sy = (1 - rect[3]) * source.height
+        const sw = Math.max(8, (rect[2] - rect[0]) * source.width)
+        const sh = Math.max(8, (rect[3] - rect[1]) * source.height)
+        const dw = cell * (.11 + hash(n + 2.2) * .12)
+        const dh = dw * (sh / sw)
+        const x = originX + cell * (.22 + hash(n) * .56)
+        const y = originY + cell * (.22 + hash(n + 1.4) * .56)
+        ctx.save()
+        ctx.translate(x, y)
+        ctx.rotate(hash(n + 4.8) * Math.PI * 2)
+        ctx.drawImage(source, sx, sy, sw, sh, -dw * .5, -dh * .5, dw, dh)
+        ctx.restore()
+      }
+    }
+  }
+  leafAtlasWidth = size
+  leafAtlasHeight = size
+  leafSpriteRects = []
+  for (let row = 0; row < grid; row++) {
+    for (let col = 0; col < grid; col++) {
+      const pad = .02
+      leafSpriteRects.push([
+        col / grid + pad,
+        1 - (row + 1) / grid + pad,
+        (col + 1) / grid - pad,
+        1 - row / grid - pad,
+      ])
+    }
+  }
+  return canvasTexture(canvas, true)
 }
 
 export function paintLeafClusterAtlas() {

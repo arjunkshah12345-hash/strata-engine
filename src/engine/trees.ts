@@ -107,9 +107,9 @@ function barkMaterial(birch: boolean) {
 function leafMaterial() {
   if (!leafMap) throw Error('Leaf map missing')
   const material = new THREE.MeshStandardMaterial({
-    color: '#ffffff',
+    color: '#d7e2c4',
     map: leafMap,
-    alphaTest: .38,
+    alphaTest: .34,
     alphaToCoverage: true,
     transparent: false,
     side: THREE.DoubleSide,
@@ -168,10 +168,19 @@ function addLeafCluster(target: THREE.BufferGeometry[], origin: THREE.Vector3, s
   const yaw = random() * Math.PI * 2
   const pitch = (random() - .5) * 1.05
   const roll = (random() - .5) * .8
-  const card = size * .78
-  addLeafCard(target, origin, card, yaw, pitch, roll, rect)
-  addLeafCard(target, origin, card * .9, yaw + Math.PI * .5, pitch * .65, roll * .55, rect)
-  addLeafCard(target, origin, card * .82, yaw + Math.PI * .25, pitch + .55, roll * .4, rect)
+  const card = size * .72
+  for (let i = 0; i < 3; i++) {
+    const leafRect = leafSpriteRect(Math.floor(random() * leafSpriteCount()))
+    addLeafCard(
+      target,
+      origin,
+      card * (.86 + random() * .18),
+      yaw + i * 1.35 + random() * .35,
+      pitch + (random() - .5) * .55,
+      roll + (random() - .5) * .7,
+      leafRect,
+    )
+  }
 }
 
 function bendLeafNormals(leaves: THREE.BufferGeometry[], center: THREE.Vector3) {
@@ -236,7 +245,7 @@ function grow(options: {
   else sprout(new THREE.Vector3(0, 0, 0), new THREE.Vector3((random() - .5) * .04, 1, (random() - .5) * .04).normalize(), 2.35, .145, 0)
 
   const outer = limbs.filter(limb => limb.depth > 0)
-  const clusters = options.flowers ? 10 : options.bush ? 42 : options.birch ? 78 : 92
+  const clusters = options.flowers ? 22 : options.bush ? 88 : options.birch ? 168 : 196
   for (let i = 0; i < clusters; i++) {
     const pool = outer.length ? outer : limbs
     const limb = pool[Math.floor(random() * pool.length)] ?? { start: new THREE.Vector3(), end: new THREE.Vector3(0, 2.4, 0), depth: 1 }
@@ -244,14 +253,14 @@ function grow(options: {
     const origin = limb.start.clone().lerp(limb.end, along)
     const spread = options.flowers ? .12 : options.bush ? .26 : options.birch ? .38 : .48
     origin.add(new THREE.Vector3((random() - .5) * spread, (random() - .4) * spread * .55, (random() - .5) * spread))
-    const size = (options.flowers ? .2 : options.bush ? .3 : .38) + random() * (options.flowers ? .08 : .14)
+    const size = (options.flowers ? .12 : options.bush ? .16 : .18) + random() * (options.flowers ? .05 : .07)
     addLeafCluster(leaves, origin, size, random)
   }
   for (const tip of tips) {
     const extra = options.flowers ? 2 : options.bush ? 3 : 4
     for (let i = 0; i < extra; i++) {
       const origin = tip.point.clone().add(new THREE.Vector3((random() - .5) * .28, (random() - .35) * .22, (random() - .5) * .28))
-      addLeafCluster(leaves, origin, (options.flowers ? .18 : options.bush ? .28 : .34) + random() * .12, random)
+      addLeafCluster(leaves, origin, (options.flowers ? .11 : options.bush ? .15 : .17) + random() * .06, random)
     }
   }
 
@@ -271,7 +280,7 @@ function grow(options: {
   leafMesh.castShadow = false
   leafMesh.receiveShadow = false
   leafMesh.name = 'leaves'
-  const depth = new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking, map: leafMap, alphaTest: .46 })
+  const depth = new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking, map: leafMap, alphaTest: .34 })
   leafMesh.customDepthMaterial = depth
   const root = new THREE.Group()
   root.add(barkMesh, leafMesh)
