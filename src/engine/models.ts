@@ -16,7 +16,7 @@ export function packagedModelsReady(urls: string[]) {
   return urls.length > 0 && urls.every(url => models.has(url))
 }
 import { installActorLod } from './perf'
-import { applyKenneyNature, applyKnightAsset, applyQuaterniusRock, applyQuaterniusTree, applyValleyStone, usesKenneyNature, usesQuaterniusRock, usesQuaterniusTree, usesValleyStone } from './pbr'
+import { applyKenneyNature, applyPawnAsset, applyQuaterniusRock, applyQuaterniusTree, applyValleyStone, usesKenneyNature, usesQuaterniusRock, usesQuaterniusTree, usesValleyStone } from './pbr'
 import { buildFoliageAsset, prepareTreeAssets, tintFoliageInstance, usesProceduralFoliage } from './trees'
 import { buildSculptedRock, prepareSculptedRocks, usesProceduralRock } from './rocks'
 
@@ -63,7 +63,7 @@ function finishModel(scene: THREE.Group, animations: THREE.AnimationClip[], asse
       if (object instanceof THREE.SkinnedMesh) object.frustumCulled = false
     }
   })
-  if (asset === PAWN_ASSET) applyKnightAsset(scene)
+  if (asset === PAWN_ASSET) applyPawnAsset(scene)
   else if (usesValleyStone(asset)) applyValleyStone(scene, asset)
   else if (usesQuaterniusRock(asset)) applyQuaterniusRock(scene)
   else if (procedural) { /* materials already authored on the generated tree */ }

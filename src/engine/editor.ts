@@ -285,7 +285,7 @@ function pruneModels(){
   for(const prefab of doc.prefabs??[])for(const entry of prefab.actors)if(entry.asset)keep.add(entry.asset)
   for(const state of [...past,...future])for(const asset of state.assets)keep.add(asset)
   for(const prefab of builtinPrefabs)keep.add(prefab.asset)
-  keep.add('/assets/character/knight.glb')
+  keep.add('/assets/character/pawn.glb')
   releaseModelsExcept(keep)
 }
 let stable=snapshot()

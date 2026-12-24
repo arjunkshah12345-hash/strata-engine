@@ -10,7 +10,7 @@ export type BuiltinPrefab = {
   color?: string
 }
 
-export const PAWN_ASSET = '/assets/character/knight.glb'
+export const PAWN_ASSET = '/assets/character/pawn.glb'
 
 export const builtinPrefabs: BuiltinPrefab[] = [
   { id: 'rock-kenney', label: 'Rock', kind: 'Boulder', asset: '/assets/rocks/rock_large.glb' },

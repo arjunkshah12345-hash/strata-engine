@@ -98,11 +98,11 @@ export function makeCharacter(_color: string) {
   const walkClip = pickClip(template.clips, 'walk')
   const runClip = pickClip(template.clips, 'run')
   const jumpClip = pickClip(template.clips, 'jump')
-  if (!idleClip || !walkClip || !runClip || !jumpClip) throw Error('Pawn model is missing locomotion clips')
+  if (!idleClip || !walkClip || !runClip) throw Error('Pawn model is missing locomotion clips')
   const idle = mixer.clipAction(idleClip)
   const walk = mixer.clipAction(walkClip)
   const run = mixer.clipAction(runClip)
-  const jump = mixer.clipAction(jumpClip)
+  const jump = mixer.clipAction(jumpClip ?? idleClip)
   for (const action of [idle, walk, run, jump]) {
     action.setLoop(THREE.LoopRepeat, Infinity)
     action.enabled = true

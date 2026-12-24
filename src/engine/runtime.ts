@@ -951,7 +951,7 @@ export class World {
     this.pawn.rotation.set(0,yaw,0)
     posePawnIdle(this.pawn)
   }
-  setHeroLights(focus:THREE.Vector3, on=true){
+  setHeroLights(focus:THREE.Vector3, on=true, strengths?:{rim:number,fill:number}){
     if(!this.heroRim||!this.heroFill){
       this.heroRim=new THREE.DirectionalLight(0xffe2b8,1.85)
       this.heroFill=new THREE.DirectionalLight(0xd7e6ff,.42)
@@ -962,6 +962,8 @@ export class World {
     this.heroRim.visible=on
     this.heroFill.visible=on
     if(!on)return
+    this.heroRim.intensity=strengths?.rim??1.85
+    this.heroFill.intensity=strengths?.fill??.42
     this.heroRim.position.copy(focus).add(new THREE.Vector3(1.55,2.15,-1.85))
     this.heroRim.target.position.copy(focus).add(new THREE.Vector3(0,1.12,0))
     this.heroFill.position.copy(focus).add(new THREE.Vector3(1.55,1.35,2.15))
@@ -980,6 +982,7 @@ export class World {
     if(!this.pawn)return
     disposeCharacter(this.pawn)
     this.pawn=undefined
+    this.setHeroLights(this.spawn,false)
   }
   useBook(levels:Level[], id:string){
     this.book=levels
@@ -1217,6 +1220,7 @@ export class World {
     }
     this.pawn.position.set(this.eye.x,this.eye.y-1.7,this.eye.z)
     this.pawn.rotation.set(0,yaw,0)
+    this.setHeroLights(this.pawn.position,true,{rim:1.05,fill:.26})
     this.camera.rotation.set(pitch,yaw,0,'YXZ')
     this.camera.getWorldDirection(this.aimDir)
     this.aimDir.multiplyScalar(-1)
