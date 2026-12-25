@@ -1590,7 +1590,7 @@ export class World {
     if(this.ssao.enabled)this.syncAoCamera()
     if(this.benchOrbit)this.perf={frustumCulled:0,lodSwapped:0,instances:this.staticBatcher.root.children.reduce((sum,child)=>sum+((child as THREE.InstancedMesh).count??0),0)}
     else{
-      this.perf=updateScenePerf(this.camera,this.live,this.quality,this.staticBatcher,this.benchOrbit)
+      this.perf=updateScenePerf(this.camera,this.live,this.quality,this.staticBatcher,this.benchOrbit,this.valleyStillCapture)
       if(!this.benchOrbit&&++this.shadowTick%6===0){
         const scenery:THREE.Object3D[]=[]
         this.scene.traverse(node=>{

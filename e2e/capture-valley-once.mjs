@@ -9,6 +9,7 @@ const port = 41784
 const origin = `http://127.0.0.1:${port}`
 const chrome = '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome'
 const hero = join(root, 'public/shots/valley.jpg')
+const wide = join(root, 'public/shots/valley-wide.jpg')
 const chromium = createRequire(import.meta.url)('playwright-core').chromium
 
 spawnSync('bash', ['-c', `lsof -ti tcp:${port} 2>/dev/null | xargs kill -9 2>/dev/null`])
@@ -55,9 +56,7 @@ await page.waitForFunction(() => {
   return need >= 8 && ready === need
 }, null, { timeout: 120000 })
 await page.waitForFunction(() => (document.querySelector('#view')?.dataset.env ?? '').includes('valley_sky'), null, { timeout: 120000 })
-await page.evaluate(() => { window.__strataE2e?.stageValleyHero?.(); window.__strataE2e?.hideCaptureMarkers?.() })
-await page.waitForTimeout(5000)
-await page.evaluate(() => {
+const hideChrome = () => page.evaluate(() => {
   document.querySelector('#hint')?.setAttribute('hidden', '')
   document.querySelector('#fps')?.setAttribute('hidden', '')
   document.querySelector('#stats')?.setAttribute('hidden', '')
@@ -65,13 +64,30 @@ await page.evaluate(() => {
   const hud = document.querySelector('#gameHud')
   if (hud) hud.style.visibility = 'hidden'
 })
-const backdrop = await page.evaluate(() => window.__strataE2e?.valleyBackdropReport?.())
-const mtn = await page.evaluate(() => window.__strataE2e?.valleyMountainFrustum?.())
-const audit = await page.evaluate(() => window.__strataE2e?.valleyMeshAudit?.())
-writeFileSync(join(root, 'e2e/valley-mesh-audit-round45.json'), JSON.stringify({ backdrop, mtn, audit }, null, 2))
+
+await page.evaluate(() => { window.__strataE2e?.stageValleyHero?.(); window.__strataE2e?.hideCaptureMarkers?.() })
+await page.waitForTimeout(5000)
+await hideChrome()
+let backdrop = await page.evaluate(() => window.__strataE2e?.valleyBackdropReport?.())
+let mtn = await page.evaluate(() => window.__strataE2e?.valleyMountainFrustum?.())
+let audit = await page.evaluate(() => window.__strataE2e?.valleyMeshAudit?.())
 if (!backdrop?.ok || !backdrop.hit) throw new Error(`backdrop ${JSON.stringify(backdrop)}`)
 if (!mtn || mtn.rings < 2 || mtn.inFrustum < 2 || mtn.islands !== 0) throw new Error(`mtn ${JSON.stringify(mtn)}`)
-await page.locator('#canvas canvas').screenshot({ path: hero, type: 'jpeg', quality: 88 })
+const canvas = page.locator('#canvas canvas')
+await canvas.screenshot({ path: hero, type: 'jpeg', quality: 88 })
+
+await page.evaluate(() => { window.__strataE2e?.stageValleyWide?.(); window.__strataE2e?.hideCaptureMarkers?.() })
+await page.waitForTimeout(5200)
+await hideChrome()
+backdrop = await page.evaluate(() => window.__strataE2e?.valleyBackdropReport?.())
+mtn = await page.evaluate(() => window.__strataE2e?.valleyMountainFrustum?.())
+audit = await page.evaluate(() => window.__strataE2e?.valleyMeshAudit?.())
+if (!backdrop?.ok) throw new Error(`wide backdrop ${JSON.stringify(backdrop)}`)
+if (!backdrop.hit) console.warn('wide backdrop center-ray miss (frustum check is authoritative):', JSON.stringify(backdrop))
+if (!mtn || mtn.rings < 2 || mtn.inFrustum < 2 || mtn.islands !== 0) throw new Error(`wide mtn ${JSON.stringify(mtn)}`)
+await canvas.screenshot({ path: wide, type: 'jpeg', quality: 88 })
+
+writeFileSync(join(root, 'e2e/valley-mesh-audit-round46.json'), JSON.stringify({ hero: { backdrop, mtn, audit } }, null, 2))
 await browser.close()
 preview.child.kill('SIGTERM')
-console.log('saved', hero, JSON.stringify({ backdrop, mtn, sky: audit?.sky }))
+console.log('saved', hero, wide, JSON.stringify({ backdrop, mtn, sky: audit?.sky }))

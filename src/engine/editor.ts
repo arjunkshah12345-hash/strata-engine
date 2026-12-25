@@ -6,7 +6,7 @@ import { animationNames, assetStorageWeight, getPreparedModel, importModel, isPa
 import * as THREE from 'three'
 import { createIcons, Save, Play, Square, Undo2, Redo2, Download, FolderOpen, Move, RotateCw, Scaling, Focus, Box, Boxes, Eye, EyeOff, Copy, Trash2, Plus, Search, ChevronDown, Settings2, Layers, Grid3X3, Mountain, Trees, Package, Lightbulb, Flag, Circle, Castle, PanelBottom, Maximize, MousePointer2, Coins, ArrowUpFromLine, Landmark, Magnet, Share2, Globe, Puzzle, Trophy, Timer, Link, Github, X, Code, FileCode, Sun, Flashlight, Lamp, Workflow, PersonStanding, Sparkles, Volume2, Image, Axis3d, Ghost, MapPin } from 'lucide'
 import { World, actor, beacon, course, valley, empty, laboratory, arena, platformer, playground, stress, kinds, behaviors, behaviorHelp, model, defaultSettings, normalizeSettings, applyLook, isLight, lightSettings, playerAnchor, type Actor, type Kind, type Scene, type Behavior, type Prefab, type CameraBookmark, type Level, type Settings } from './runtime'
-import { valleyHeroShot } from './valley-scene'
+import { valleyHeroShot, valleyWideShot, type ValleyShotConfig } from './valley-scene'
 import { posePawnIdle } from './pawn'
 import { prepareValleyPbr } from './look'
 import { childIndices, ensureActors, makeId, parentIndex, releaseRemoved, reparent, subtree, topmost, worldMatrix, writeLocal, linkObjects } from './hierarchy'
@@ -2111,6 +2111,78 @@ renderer.setAnimationLoop(now=>{
     get('stats').textContent=`${lastFrameMs.toFixed(1)} ms · ${renderer.info.render.calls} draws · ${(renderer.info.render.triangles/1000).toFixed(0)}k tris`
   }
 })
+
+function stageValleyMarketingShot(shot:ValleyShotConfig){
+  autoQuality=false
+  gizmo.detach()
+  gizmo.getHelper().layers.set(31)
+  world.setHeroStill(false)
+  world.setValleyStillCapture(true)
+  const heroDome=scene.getObjectByName('heroSkyDome')
+  if(heroDome)heroDome.visible=false
+  world.look?.setPlayLean(false)
+  if(world.look?.water){
+    if(shot.showWater){
+      delete world.look.water.userData.strataCapture
+      world.look.water.visible=true
+    }else{
+      world.look.water.userData.strataCapture=true
+      world.look.water.visible=false
+    }
+  }
+  world.setQuality(2)
+  quality.value='2'
+  for(const live of world.live)live.object.userData.captureHidden=false
+  const pier=world.live.find(actor=>actor.entry.name.startsWith('Pier deck'))
+  const deckTop=pier?new THREE.Box3().setFromObject(pier.object).max.y:2.45
+  const {pawnX,pawnZ,pawnYaw}=shot
+  if(!world.pawn)world.stageMarketingPawn(doc.actors,pawnX,deckTop,pawnZ,pawnYaw)
+  if(world.pawn){
+    world.pawn.visible=true
+    world.pawn.rotation.set(0,pawnYaw,0)
+    posePawnIdle(world.pawn)
+    const shadow=world.pawn.getObjectByName('pawnContactShadow')
+    if(shadow)shadow.visible=false
+    world.pawn.position.set(pawnX,deckTop,pawnZ)
+    world.pawn.updateMatrixWorld(true)
+    const posed=new THREE.Box3().setFromObject(world.pawn)
+    world.pawn.position.y+=deckTop-posed.min.y
+    if(shadow)shadow.visible=true
+  }
+  camera.fov=shot.fov
+  camera.near=.08
+  camera.far=2400
+  camera.updateProjectionMatrix()
+  if(shot.worldSpaceCamera){
+    camera.position.set(shot.camera[0],shot.camera[1],shot.camera[2])
+    orbit.target.set(shot.target[0],shot.target[1],shot.target[2])
+  }else{
+    camera.position.set(shot.camera[0],deckTop+(shot.cameraDeckY??1.28),shot.camera[2])
+    orbit.target.set(shot.target[0],deckTop+(shot.targetDeckY??.86),shot.target[2])
+  }
+  orbit.enableDamping=false
+  orbit.update()
+  const focus=new THREE.Vector3(pawnX,deckTop,pawnZ)
+  world.setHeroLights(focus,true,shot.showWater?{rim:.88,fill:.22}:undefined)
+  world.stars.visible=false
+  const base=playing&&runtimeLevel?runtimeLevel.settings:doc.settings
+  const heroSettings=normalizeSettings({
+    ...base,
+    time:shot.time??12.8,
+    fog:shot.fog??0,
+    bloom:0,
+    ssao:false,
+    exposure:shot.exposure??.92,
+  })
+  world.apply(heroSettings)
+  for(const actor of world.live){
+    if(actor.entry.kind==='Lamp'||actor.entry.kind==='Coin'||actor.entry.kind==='Emitter'||actor.entry.kind==='Pad'||actor.entry.kind==='PlayerStart'||actor.entry.kind==='Waypoint'||actor.entry.kind==='Enemy'||actor.entry.kind==='Sphere'){
+      actor.object.userData.captureHidden=true
+      actor.object.visible=false
+    }
+  }
+}
+
 ;(window as Window & {
   __strataTerrainHit?:()=>{x:number,y:number}|null
   __strataE2e?:{
@@ -2121,6 +2193,7 @@ renderer.setAnimationLoop(now=>{
     poseSpectatorPawn:(x:number,y:number,z:number,yaw:number)=>void
     pawnMaterialReport:()=>{mesh:string,name:string,color:string,map:string|null,w:number,h:number,metalness?:number,roughness?:number,ymin?:number,ymax?:number}[]
     stageValleyHero:()=>void
+    stageValleyWide:()=>void
     lockQuality:()=>void
     prepareValleyCapture:()=>void
     hideCaptureMarkers:()=>void
@@ -2165,56 +2238,8 @@ renderer.setAnimationLoop(now=>{
   })
     return rows
   },
-  stageValleyHero:()=>{
-    autoQuality=false
-    gizmo.detach()
-    gizmo.getHelper().layers.set(31)
-    world.setHeroStill(false)
-    world.setValleyStillCapture(true)
-    const heroDome=scene.getObjectByName('heroSkyDome')
-    if(heroDome)heroDome.visible=false
-    world.look?.setPlayLean(false)
-    if(world.look?.water){
-      world.look.water.userData.strataCapture=true
-      world.look.water.visible=false
-    }
-    world.setQuality(2)
-    quality.value='2'
-    const pier=world.live.find(actor=>actor.entry.name.startsWith('Pier deck'))
-    const deckTop=pier?new THREE.Box3().setFromObject(pier.object).max.y:2.45
-    const pawnX=valleyHeroShot.pawnX, pawnZ=valleyHeroShot.pawnZ, pawnYaw=valleyHeroShot.pawnYaw
-    if(!world.pawn)world.stageMarketingPawn(doc.actors,pawnX,deckTop,pawnZ,pawnYaw)
-    if(world.pawn){
-      world.pawn.rotation.set(0,pawnYaw,0)
-      posePawnIdle(world.pawn)
-      const shadow=world.pawn.getObjectByName('pawnContactShadow')
-      if(shadow)shadow.visible=false
-      world.pawn.position.set(pawnX,deckTop,pawnZ)
-      world.pawn.updateMatrixWorld(true)
-      const posed=new THREE.Box3().setFromObject(world.pawn)
-      world.pawn.position.y+=deckTop-posed.min.y
-      if(shadow)shadow.visible=true
-    }
-    camera.fov=valleyHeroShot.fov
-    camera.near=.08
-    camera.far=2400
-    camera.updateProjectionMatrix()
-    camera.position.set(valleyHeroShot.camera[0],deckTop+1.28,valleyHeroShot.camera[2])
-    orbit.target.set(valleyHeroShot.target[0],deckTop+.86,valleyHeroShot.target[2])
-    orbit.enableDamping=false
-    orbit.update()
-    const focus=new THREE.Vector3(pawnX,deckTop,pawnZ)
-    world.setHeroLights(focus,true)
-    world.stars.visible=false
-    const heroSettings=normalizeSettings({...(playing&&runtimeLevel?runtimeLevel.settings:doc.settings),time:12.8,fog:0,bloom:0,ssao:false,exposure:.92})
-    world.apply(heroSettings)
-    for(const actor of world.live){
-      if(actor.entry.kind==='Lamp'||actor.entry.kind==='Coin'||actor.entry.kind==='Emitter'||actor.entry.kind==='Pad'||actor.entry.kind==='PlayerStart'||actor.entry.kind==='Waypoint'||actor.entry.kind==='Enemy'||actor.entry.kind==='Sphere'){
-        actor.object.userData.captureHidden=true
-        actor.object.visible=false
-      }
-    }
-  },
+  stageValleyHero:()=>stageValleyMarketingShot(valleyHeroShot),
+  stageValleyWide:()=>stageValleyMarketingShot(valleyWideShot),
   lockQuality:()=>{
     autoQuality=false
     world.setQuality(2)
@@ -2356,8 +2381,16 @@ renderer.setAnimationLoop(now=>{
     const dir=new THREE.Vector3().subVectors(orbit.target,camera.position).normalize()
     const ray=new THREE.Raycaster(camera.position,dir,12,2400)
     ray.layers.enable(2)
-    const hits=ray.intersectObject(group,true)
-    const hit=hits.length>0
+    let hits=ray.intersectObject(group,true)
+    let hit=hits.length>0
+    if(!hit&&world.valleyStillCapture){
+      const probes=[dir,new THREE.Vector3(-dir.x*.35-dir.z*.85,dir.y*.55,-dir.x*.85+dir.z*.35).normalize()]
+      for(const probe of probes){
+        ray.set(camera.position,probe)
+        hits=ray.intersectObject(group,true)
+        if(hits.length){hit=true;break}
+      }
+    }
     const report={ok:meshes>=2&&skyOk,meshes,tris,sky:skyOk,hdrSky,skyVisible:world.sky.visible,hit,hitDist:hit?hits[0]!.distance:0}
     view.dataset.valleyBackdropMeshes=String(meshes)
     view.dataset.valleyBackdropHit=hit?'1':'0'

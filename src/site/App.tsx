@@ -62,8 +62,16 @@ function Nav() {
   )
 }
 
+const heroShots = [
+  { id: 'close', file: 'valley.jpg', label: 'Pier close-up', alt: 'Strata Valley at golden hour: sculpted hills, river and bridge, ruin crypt, birch forest, god-ray fog, and a patrolling guard' },
+  { id: 'wide', file: 'valley-wide.jpg', label: 'Valley wide', alt: 'Strata Valley establishing shot: whole island, wooden pier, forests, reflective water, adventurer on the deck, and snow-capped mountain ranges at sunset' },
+] as const
+
 function Hero() {
   const [live, setLive] = useState(false)
+  const [shotId, setShotId] = useState<(typeof heroShots)[number]['id']>('close')
+  const shot = heroShots.find((entry) => entry.id === shotId) ?? heroShots[0]
+  const shotUrl = `${import.meta.env.BASE_URL}shots/${shot.file}`
   return (
     <HeroBackground
       id="top"
@@ -96,7 +104,7 @@ function Hero() {
             <iframe title="Strata Valley, playable flagship demo" src={`${editor}#play&template=valley`} className="absolute inset-0 size-full" allow="fullscreen" />
           ) : (
             <button onClick={() => setLive(true)} className="group absolute inset-0 size-full cursor-pointer">
-              <img src={`${import.meta.env.BASE_URL}shots/valley.jpg`} alt="Strata Valley at golden hour: sculpted hills, river and bridge, ruin crypt, birch forest, god-ray fog, and a patrolling guard" className="size-full object-cover transition duration-700 group-hover:scale-[1.02]" />
+              <img key={shot.file} src={shotUrl} alt={shot.alt} className="size-full object-cover transition duration-700 group-hover:scale-[1.02]" />
               <span className="absolute inset-0 bg-gradient-to-t from-black/60 via-transparent to-transparent" />
               <span className="absolute inset-0 m-auto flex h-14 w-max items-center gap-3 rounded-full bg-primary px-7 font-semibold text-primary-foreground shadow-2xl transition group-hover:scale-105">
                 <Play className="size-5 fill-current" /> Play Strata Valley
@@ -106,6 +114,27 @@ function Hero() {
           )}
         </div>
       </GradientBorder>
+      <div className="mt-4 flex w-full max-w-5xl flex-wrap items-center justify-center gap-3">
+        {heroShots.map((entry) => (
+          <GradientBorder
+            key={entry.id}
+            kind="linear-flow"
+            colors={shotId === entry.id ? ['#67e2bd', '#ffb03a', '#4d7cff'] : ['#2a3238', '#2a3238', '#2a3238']}
+            borderWidth={1}
+            radius={12}
+            className="shrink-0"
+          >
+            <button
+              type="button"
+              onClick={() => setShotId(entry.id)}
+              className="flex items-center gap-3 rounded-[11px] bg-[#0b0d10]/90 px-2 py-2 text-left transition hover:bg-[#12151a]"
+            >
+              <img src={`${import.meta.env.BASE_URL}shots/${entry.file}`} alt="" className="size-14 rounded-md object-cover" />
+              <span className="pr-2 text-xs font-medium text-foreground/80">{entry.label}</span>
+            </button>
+          </GradientBorder>
+        ))}
+      </div>
       <div className="mt-6 flex flex-wrap items-center justify-center gap-x-6 gap-y-3 text-sm text-muted-foreground">
         <span className="flex items-center gap-1.5">{['W', 'A', 'S', 'D'].map((key) => <KbdShortcut key={key} keys={key} size="sm" />)} <span className="ml-1">move</span></span>
         <span className="flex items-center gap-2"><KbdShortcut keys="Space" size="sm" /> jump</span>

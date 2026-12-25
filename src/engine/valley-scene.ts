@@ -230,14 +230,53 @@ function relic(actors:Actor[], x:number,z:number, height:(x:number,z:number)=>nu
 
 const numbered=(actors:Actor[])=>{actors.forEach((entry,index)=>entry.name+=` ${String(index+1).padStart(2,'0')}`);return actors}
 
+export type ValleyShotConfig={
+  fov:number
+  pawnX:number
+  pawnZ:number
+  pawnYaw:number
+  camera:[number,number,number]
+  target:[number,number,number]
+  /** Extra Y added to pier deck height for the camera (wide shots use absolute coords). */
+  cameraDeckY?:number
+  targetDeckY?:number
+  showWater?:boolean
+  time?:number
+  fog?:number
+  exposure?:number
+  /** When set, `camera` and `target` are absolute world coordinates (wide establishing shots). */
+  worldSpaceCamera?:boolean
+}
+
 /** Cinematic 35 mm three-quarter hero framing for the valley still. */
-export const valleyHeroShot={
+export const valleyHeroShot:ValleyShotConfig={
   fov:36,
   pawnX:-2.18,
   pawnZ:.18,
   pawnYaw:1.12,
-  camera:[.08,3.68,4.78] as [number,number,number],
-  target:[-1.28,3.18,-2.35] as [number,number,number],
+  camera:[.08,3.68,4.78],
+  target:[-1.28,3.18,-2.35],
+  cameraDeckY:1.28,
+  targetDeckY:.86,
+  showWater:false,
+  time:12.8,
+  fog:0,
+  exposure:.92,
+}
+
+/** Elevated establishing shot — whole island, pier, forest, water, and layered backdrop ranges. */
+export const valleyWideShot:ValleyShotConfig={
+  fov:54,
+  pawnX:-.92,
+  pawnZ:.06,
+  pawnYaw:.94,
+  camera:[11.4,17.2,34.8],
+  target:[.35,2.1,-7.8],
+  worldSpaceCamera:true,
+  showWater:true,
+  time:17.28,
+  fog:.00088,
+  exposure:.94,
 }
 
 export function buildValleyScene():Scene {

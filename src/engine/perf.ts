@@ -171,15 +171,16 @@ export function updateScenePerf(
   quality: number,
   batches: StaticBatcher | undefined,
   bench = false,
+  marketingCapture = false,
 ): PerfStats {
   const instances = batches?.root.children.reduce((sum, child) => sum + ((child as THREE.InstancedMesh).count ?? 0), 0) ?? 0
-  if (quality === 0 && live.length > 400 && !bench) return { frustumCulled: 0, lodSwapped: 0, instances }
+  if (quality === 0 && live.length > 400 && !bench && !marketingCapture) return { frustumCulled: 0, lodSwapped: 0, instances }
   projScreen.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse)
   frustum.setFromProjectionMatrix(projScreen)
   let frustumCulled = 0
   let lodSwapped = 0
   const near = quality === 0 ? 34 : quality === 1 ? 48 : 68
-  const far = quality === 0 ? 96 : quality === 1 ? 142 : 220
+  const far = marketingCapture ? 2400 : quality === 0 ? 96 : quality === 1 ? 142 : 220
   for (const actor of live) {
     if (actor.destroyed || actor.object.userData.batched) continue
     if (actor.object.userData.captureHidden) {
@@ -197,6 +198,9 @@ export function updateScenePerf(
     if (!lod || !actor.object.visible) continue
     actor.bounds.getCenter(lodPoint)
     const previous = lod.getCurrentLevel()
+    if (marketingCapture) {
+      for (let level = 1; level < lod.levels.length; level++) lod.levels[level]!.distance = 1e7
+    }
     lod.update(camera)
     const next = lod.getCurrentLevel()
     if (previous !== next) lodSwapped++
