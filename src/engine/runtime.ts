@@ -1379,20 +1379,20 @@ export class World {
     if(!settings.dof)dof.focus.value=settings.dofFocus
     dof.aperture.value=settings.dofAperture;dof.maxblur.value=Math.min(.02,.003+settings.dofAperture)
     this.bloom.strength=settings.bloom*(this.quality===2?1:.72)
-    this.bloom.enabled=expensive&&settings.bloom>.001&&!(this.playMode&&this.quality===1)&&!this.heroStill
+    this.bloom.enabled=expensive&&settings.bloom>.001&&!(this.playMode&&this.quality===1)&&!(playHdr&&settings.bloom<.22)&&!this.heroStill
     this.bloom.radius=this.quality===2?.45:.34
     this.bloom.threshold=settings.ibl?0.84:0.9
     this.outline.enabled=expensive&&!this.playMode
-    this.hdrClamp.enabled=!this.heroStill
+    this.hdrClamp.enabled=!this.heroStill&&!(playHdr&&this.playMode&&this.quality===2)
     this.smaa.enabled=expensive&&(!this.playMode||(this.quality===2&&!settings.ibl))&&!this.heroStill
     const grade=this.grade.uniforms
     grade.contrast.value=settings.contrast;grade.saturation.value=settings.saturation;grade.temperature.value=settings.temperature
     grade.vignette.value=settings.vignetteStrength;grade.gradeOn.value=settings.grade?1:0;grade.vignetteOn.value=settings.vignette?1:0
     grade.aoOn.value=settings.ssao&&!this.ssao.enabled?1:0
-    this.grade.enabled=(settings.grade||settings.vignette||(settings.ssao&&!this.ssao.enabled))&&!(this.playMode&&this.quality===1)
+    this.grade.enabled=(settings.grade||settings.vignette||(settings.ssao&&!this.ssao.enabled))&&!(this.playMode&&this.quality===1)&&!(playHdr&&this.playMode&&this.quality===2)
   const hours=this.settings.time, phase=(hours-6)/12*Math.PI, elevation=Math.sin(phase)
   const dayLit=smooth(-.12,.28,elevation)
-  const shaftOn=this.quality===2&&!this.benchOrbit&&this.playMode&&!this.spectatorPlay
+  const shaftOn=this.quality===2&&!this.benchOrbit&&this.playMode&&!this.spectatorPlay&&!playHdr
   this.godRays.enabled=shaftOn&&settings.bloom>.05
   this.godRays.uniforms.sunStrength.value=settings.ibl?(dayLit>.15?.34:.22):(dayLit>.12?.42:.32)
     if(this.benchOrbit){
@@ -1531,7 +1531,7 @@ export class World {
   setQuality(level:number){
     this.quality=THREE.MathUtils.clamp(Math.round(level),0,2)
     const hdrCap=this.playMode&&this.settings.ibl
-    const epicCap=hdrCap?(this.spectatorPlay?1:1.5):1.75
+    const epicCap=hdrCap?(this.spectatorPlay?1:this.playMode?1:1.5):1.75
     const ratio=[.42,this.playMode?.8:1,Math.min(devicePixelRatio,epicCap)][this.quality]
     this.renderer.setPixelRatio(this.benchOrbit?.32:ratio)
     const shadowSize=this.shadowResolution()
@@ -1605,8 +1605,10 @@ export class World {
     }
     this.renderer.info.reset()
     const view=this.renderCamera??this.camera
-    const litePlay=this.playMode&&this.quality===1&&!this.dof.enabled&&!this.ssao.enabled&&!this.bloom.enabled&&!this.grade.enabled
-    if(this.quality===0||litePlay||this.benchOrbit||this.heroStill)this.renderer.render(this.scene,view)
+    const playHdr=this.playMode&&this.settings.ibl
+    const litePlay=this.playMode&&(this.quality===1||playHdr)&&this.quality>0&&!this.dof.enabled&&!this.ssao.enabled&&!this.bloom.enabled&&!this.grade.enabled&&(!this.settings.vignette||this.settings.vignetteStrength<.01)
+    const hdrPlayFast=playHdr&&this.quality===2&&!this.heroStill
+    if(this.quality===0||litePlay||this.benchOrbit||this.heroStill||hdrPlayFast)this.renderer.render(this.scene,view)
     else this.composer.render()
     if(this.settings.ibl?.includes('valley_sky')&&(this.valleyStillCapture||!this.playMode))this.sampleSkyPixel()
   }

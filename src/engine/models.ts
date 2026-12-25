@@ -187,7 +187,7 @@ export function instantiateModel(entry: Actor): THREE.Group {
   const instance = clone(model.scene) as THREE.Group
   if (usesProceduralFoliage(entry.asset ?? '')) {
     const seed = Math.abs(Math.round((entry.position[0] * 73856093) ^ (entry.position[2] * 19349663) ^ (entry.position[1] * 83492791)))
-    tintFoliageInstance(instance, seed || 1)
+    tintFoliageInstance(instance, seed || 1, true)
   }
   const clip = model.clips.get(entry.animation ?? '')
   if (clip) {
@@ -201,7 +201,8 @@ export function instantiateModel(entry: Actor): THREE.Group {
     mixers.set(instance, mixer)
   }
   const asset = entry.asset ?? ''
-  const richArt = /\/trees\/|\/foliage\/|\/cliffs\/|\/ruins\/|\/rocks\/|\/polyhaven\//.test(asset)
+  const richArt = /\/trees\/|\/foliage\/|\/cliffs\/|\/ruins\/|\/polyhaven\//.test(asset)
+    || (/\/rocks\//.test(asset) && !usesProceduralRock(asset))
   installActorLod(instance, { impostor: !richArt })
   return instance
 }

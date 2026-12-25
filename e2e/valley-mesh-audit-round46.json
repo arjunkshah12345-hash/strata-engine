@@ -172,7 +172,7 @@
         {
           "name": "Mesh",
           "material": "MeshStandardMaterial",
-          "visible": false,
+          "visible": true,
           "layer": 1,
           "inFrustum": true,
           "box": {
@@ -191,7 +191,7 @@
         {
           "name": "Mesh",
           "material": "MeshStandardMaterial",
-          "visible": false,
+          "visible": true,
           "layer": 1,
           "inFrustum": true,
           "box": {
@@ -229,7 +229,7 @@
         {
           "name": "Mesh",
           "material": "MeshStandardMaterial",
-          "visible": false,
+          "visible": true,
           "layer": 1,
           "inFrustum": true,
           "box": {
@@ -248,7 +248,7 @@
         {
           "name": "Mesh",
           "material": "MeshStandardMaterial",
-          "visible": false,
+          "visible": true,
           "layer": 1,
           "inFrustum": true,
           "box": {
@@ -286,7 +286,7 @@
         {
           "name": "Mesh",
           "material": "MeshStandardMaterial",
-          "visible": false,
+          "visible": true,
           "layer": 1,
           "inFrustum": true,
           "box": {
@@ -305,7 +305,7 @@
         {
           "name": "Mesh",
           "material": "MeshStandardMaterial",
-          "visible": false,
+          "visible": true,
           "layer": 1,
           "inFrustum": true,
           "box": {
@@ -343,7 +343,7 @@
         {
           "name": "Mesh",
           "material": "MeshStandardMaterial",
-          "visible": false,
+          "visible": true,
           "layer": 1,
           "inFrustum": true,
           "box": {
@@ -362,7 +362,7 @@
         {
           "name": "Mesh",
           "material": "MeshStandardMaterial",
-          "visible": false,
+          "visible": true,
           "layer": 1,
           "inFrustum": true,
           "box": {
@@ -400,7 +400,7 @@
         {
           "name": "Mesh",
           "material": "MeshStandardMaterial",
-          "visible": false,
+          "visible": true,
           "layer": 1,
           "inFrustum": true,
           "box": {
@@ -419,7 +419,7 @@
         {
           "name": "Mesh",
           "material": "MeshStandardMaterial",
-          "visible": false,
+          "visible": true,
           "layer": 1,
           "inFrustum": true,
           "box": {
@@ -457,7 +457,7 @@
         {
           "name": "Mesh",
           "material": "MeshStandardMaterial",
-          "visible": false,
+          "visible": true,
           "layer": 1,
           "inFrustum": true,
           "box": {
@@ -476,7 +476,7 @@
         {
           "name": "Mesh",
           "material": "MeshStandardMaterial",
-          "visible": false,
+          "visible": true,
           "layer": 1,
           "inFrustum": true,
           "box": {
@@ -514,7 +514,7 @@
         {
           "name": "Mesh",
           "material": "MeshStandardMaterial",
-          "visible": false,
+          "visible": true,
           "layer": 1,
           "inFrustum": true,
           "box": {
@@ -533,7 +533,7 @@
         {
           "name": "Mesh",
           "material": "MeshStandardMaterial",
-          "visible": false,
+          "visible": true,
           "layer": 1,
           "inFrustum": true,
           "box": {
@@ -571,7 +571,7 @@
         {
           "name": "Mesh",
           "material": "MeshStandardMaterial",
-          "visible": false,
+          "visible": true,
           "layer": 1,
           "inFrustum": true,
           "box": {
@@ -590,7 +590,7 @@
         {
           "name": "Mesh",
           "material": "MeshStandardMaterial",
-          "visible": false,
+          "visible": true,
           "layer": 1,
           "inFrustum": true,
           "box": {
@@ -628,7 +628,7 @@
         {
           "name": "Mesh",
           "material": "MeshStandardMaterial",
-          "visible": false,
+          "visible": true,
           "layer": 1,
           "inFrustum": true,
           "box": {
@@ -647,7 +647,7 @@
         {
           "name": "Mesh",
           "material": "MeshStandardMaterial",
-          "visible": false,
+          "visible": true,
           "layer": 1,
           "inFrustum": true,
           "box": {
@@ -685,7 +685,7 @@
         {
           "name": "Mesh",
           "material": "MeshStandardMaterial",
-          "visible": false,
+          "visible": true,
           "layer": 1,
           "inFrustum": true,
           "box": {
@@ -704,7 +704,7 @@
         {
           "name": "Mesh",
           "material": "MeshStandardMaterial",
-          "visible": false,
+          "visible": true,
           "layer": 1,
           "inFrustum": true,
           "box": {
@@ -742,7 +742,7 @@
         {
           "name": "Mesh",
           "material": "MeshStandardMaterial",
-          "visible": false,
+          "visible": true,
           "layer": 1,
           "inFrustum": true,
           "box": {
@@ -761,7 +761,7 @@
         {
           "name": "Mesh",
           "material": "MeshStandardMaterial",
-          "visible": false,
+          "visible": true,
           "layer": 1,
           "inFrustum": true,
           "box": {
@@ -799,7 +799,7 @@
         {
           "name": "Mesh",
           "material": "MeshStandardMaterial",
-          "visible": false,
+          "visible": true,
           "layer": 1,
           "inFrustum": true,
           "box": {
@@ -818,7 +818,7 @@
         {
           "name": "Mesh",
           "material": "MeshStandardMaterial",
-          "visible": false,
+          "visible": true,
           "layer": 1,
           "inFrustum": true,
           "box": {
@@ -856,7 +856,7 @@
         {
           "name": "Mesh",
           "material": "MeshStandardMaterial",
-          "visible": false,
+          "visible": true,
           "layer": 1,
           "inFrustum": true,
           "box": {
@@ -875,7 +875,7 @@
         {
           "name": "Mesh",
           "material": "MeshStandardMaterial",
-          "visible": false,
+          "visible": true,
           "layer": 1,
           "inFrustum": true,
           "box": {
@@ -913,7 +913,7 @@
         {
           "name": "Mesh",
           "material": "MeshStandardMaterial",
-          "visible": false,
+          "visible": true,
           "layer": 1,
           "inFrustum": true,
           "box": {
@@ -932,7 +932,7 @@
         {
           "name": "Mesh",
           "material": "MeshStandardMaterial",
-          "visible": false,
+          "visible": true,
           "layer": 1,
           "inFrustum": true,
           "box": {
@@ -970,7 +970,7 @@
         {
           "name": "Mesh",
           "material": "MeshStandardMaterial",
-          "visible": false,
+          "visible": true,
           "layer": 1,
           "inFrustum": true,
           "box": {
@@ -989,7 +989,7 @@
         {
           "name": "Mesh",
           "material": "MeshStandardMaterial",
-          "visible": false,
+          "visible": true,
           "layer": 1,
           "inFrustum": true,
           "box": {
@@ -1027,7 +1027,7 @@
         {
           "name": "Mesh",
           "material": "MeshStandardMaterial",
-          "visible": false,
+          "visible": true,
           "layer": 1,
           "inFrustum": true,
           "box": {
@@ -1046,7 +1046,7 @@
         {
           "name": "Mesh",
           "material": "MeshStandardMaterial",
-          "visible": false,
+          "visible": true,
           "layer": 1,
           "inFrustum": true,
           "box": {
@@ -1084,7 +1084,7 @@
         {
           "name": "Mesh",
           "material": "MeshStandardMaterial",
-          "visible": false,
+          "visible": true,
           "layer": 1,
           "inFrustum": true,
           "box": {
@@ -1103,7 +1103,7 @@
         {
           "name": "Mesh",
           "material": "MeshStandardMaterial",
-          "visible": false,
+          "visible": true,
           "layer": 1,
           "inFrustum": true,
           "box": {
@@ -1141,7 +1141,7 @@
         {
           "name": "Mesh",
           "material": "MeshStandardMaterial",
-          "visible": false,
+          "visible": true,
           "layer": 1,
           "inFrustum": true,
           "box": {
@@ -1160,7 +1160,7 @@
         {
           "name": "Mesh",
           "material": "MeshStandardMaterial",
-          "visible": false,
+          "visible": true,
           "layer": 1,
           "inFrustum": true,
           "box": {
@@ -1198,7 +1198,7 @@
         {
           "name": "Mesh",
           "material": "MeshStandardMaterial",
-          "visible": false,
+          "visible": true,
           "layer": 1,
           "inFrustum": true,
           "box": {
@@ -1217,7 +1217,7 @@
         {
           "name": "Mesh",
           "material": "MeshStandardMaterial",
-          "visible": false,
+          "visible": true,
           "layer": 1,
           "inFrustum": true,
           "box": {
@@ -1255,7 +1255,7 @@
         {
           "name": "Mesh",
           "material": "MeshStandardMaterial",
-          "visible": false,
+          "visible": true,
           "layer": 1,
           "inFrustum": true,
           "box": {
@@ -1274,7 +1274,7 @@
         {
           "name": "Mesh",
           "material": "MeshStandardMaterial",
-          "visible": false,
+          "visible": true,
           "layer": 1,
           "inFrustum": true,
           "box": {
@@ -1312,7 +1312,7 @@
         {
           "name": "Mesh",
           "material": "MeshStandardMaterial",
-          "visible": false,
+          "visible": true,
           "layer": 1,
           "inFrustum": true,
           "box": {
@@ -1331,7 +1331,7 @@
         {
           "name": "Mesh",
           "material": "MeshStandardMaterial",
-          "visible": false,
+          "visible": true,
           "layer": 1,
           "inFrustum": true,
           "box": {
@@ -1369,7 +1369,7 @@
         {
           "name": "Mesh",
           "material": "MeshStandardMaterial",
-          "visible": false,
+          "visible": true,
           "layer": 1,
           "inFrustum": true,
           "box": {
@@ -1388,7 +1388,7 @@
         {
           "name": "Mesh",
           "material": "MeshStandardMaterial",
-          "visible": false,
+          "visible": true,
           "layer": 1,
           "inFrustum": true,
           "box": {
@@ -1426,7 +1426,7 @@
         {
           "name": "Mesh",
           "material": "MeshStandardMaterial",
-          "visible": false,
+          "visible": true,
           "layer": 1,
           "inFrustum": true,
           "box": {
@@ -1445,7 +1445,7 @@
         {
           "name": "Mesh",
           "material": "MeshStandardMaterial",
-          "visible": false,
+          "visible": true,
           "layer": 1,
           "inFrustum": true,
           "box": {
@@ -1483,7 +1483,7 @@
         {
           "name": "Mesh",
           "material": "MeshStandardMaterial",
-          "visible": false,
+          "visible": true,
           "layer": 1,
           "inFrustum": true,
           "box": {
@@ -1502,7 +1502,7 @@
         {
           "name": "Mesh",
           "material": "MeshStandardMaterial",
-          "visible": false,
+          "visible": true,
           "layer": 1,
           "inFrustum": true,
           "box": {
@@ -1540,7 +1540,7 @@
         {
           "name": "Mesh",
           "material": "MeshStandardMaterial",
-          "visible": false,
+          "visible": true,
           "layer": 1,
           "inFrustum": true,
           "box": {
@@ -1559,7 +1559,7 @@
         {
           "name": "Mesh",
           "material": "MeshStandardMaterial",
-          "visible": false,
+          "visible": true,
           "layer": 1,
           "inFrustum": true,
           "box": {
@@ -1654,7 +1654,7 @@
         {
           "name": "Mesh",
           "material": "MeshStandardMaterial",
-          "visible": false,
+          "visible": true,
           "layer": 1,
           "inFrustum": true,
           "box": {
@@ -1673,7 +1673,7 @@
         {
           "name": "Mesh",
           "material": "MeshStandardMaterial",
-          "visible": false,
+          "visible": true,
           "layer": 1,
           "inFrustum": true,
           "box": {
@@ -1768,7 +1768,7 @@
         {
           "name": "Mesh",
           "material": "MeshStandardMaterial",
-          "visible": false,
+          "visible": true,
           "layer": 1,
           "inFrustum": true,
           "box": {
@@ -1787,7 +1787,7 @@
         {
           "name": "Mesh",
           "material": "MeshStandardMaterial",
-          "visible": false,
+          "visible": true,
           "layer": 1,
           "inFrustum": true,
           "box": {
@@ -1825,7 +1825,7 @@
         {
           "name": "Mesh",
           "material": "MeshStandardMaterial",
-          "visible": false,
+          "visible": true,
           "layer": 1,
           "inFrustum": true,
           "box": {
@@ -1844,7 +1844,7 @@
         {
           "name": "Mesh",
           "material": "MeshStandardMaterial",
-          "visible": false,
+          "visible": true,
           "layer": 1,
           "inFrustum": true,
           "box": {
@@ -1882,7 +1882,7 @@
         {
           "name": "Mesh",
           "material": "MeshStandardMaterial",
-          "visible": false,
+          "visible": true,
           "layer": 1,
           "inFrustum": true,
           "box": {
@@ -1901,7 +1901,7 @@
         {
           "name": "Mesh",
           "material": "MeshStandardMaterial",
-          "visible": false,
+          "visible": true,
           "layer": 1,
           "inFrustum": true,
           "box": {
@@ -1939,7 +1939,7 @@
         {
           "name": "Mesh",
           "material": "MeshStandardMaterial",
-          "visible": false,
+          "visible": true,
           "layer": 1,
           "inFrustum": true,
           "box": {
@@ -1958,7 +1958,7 @@
         {
           "name": "Mesh",
           "material": "MeshStandardMaterial",
-          "visible": false,
+          "visible": true,
           "layer": 1,
           "inFrustum": true,
           "box": {
@@ -1996,7 +1996,7 @@
         {
           "name": "Mesh",
           "material": "MeshStandardMaterial",
-          "visible": false,
+          "visible": true,
           "layer": 1,
           "inFrustum": true,
           "box": {
@@ -2015,7 +2015,7 @@
         {
           "name": "Mesh",
           "material": "MeshStandardMaterial",
-          "visible": false,
+          "visible": true,
           "layer": 1,
           "inFrustum": true,
           "box": {
@@ -2053,7 +2053,7 @@
         {
           "name": "Mesh",
           "material": "MeshStandardMaterial",
-          "visible": false,
+          "visible": true,
           "layer": 1,
           "inFrustum": true,
           "box": {
@@ -2072,7 +2072,7 @@
         {
           "name": "Mesh",
           "material": "MeshStandardMaterial",
-          "visible": false,
+          "visible": true,
           "layer": 1,
           "inFrustum": true,
           "box": {
@@ -2110,7 +2110,7 @@
         {
           "name": "Mesh",
           "material": "MeshStandardMaterial",
-          "visible": false,
+          "visible": true,
           "layer": 1,
           "inFrustum": true,
           "box": {
@@ -2129,7 +2129,7 @@
         {
           "name": "Mesh",
           "material": "MeshStandardMaterial",
-          "visible": false,
+          "visible": true,
           "layer": 1,
           "inFrustum": true,
           "box": {
@@ -2167,7 +2167,7 @@
         {
           "name": "Mesh",
           "material": "MeshStandardMaterial",
-          "visible": false,
+          "visible": true,
           "layer": 1,
           "inFrustum": true,
           "box": {
@@ -2186,7 +2186,7 @@
         {
           "name": "Mesh",
           "material": "MeshStandardMaterial",
-          "visible": false,
+          "visible": true,
           "layer": 1,
           "inFrustum": true,
           "box": {
@@ -2224,7 +2224,7 @@
         {
           "name": "Mesh",
           "material": "MeshStandardMaterial",
-          "visible": false,
+          "visible": true,
           "layer": 1,
           "inFrustum": true,
           "box": {
@@ -2243,7 +2243,7 @@
         {
           "name": "Mesh",
           "material": "MeshStandardMaterial",
-          "visible": false,
+          "visible": true,
           "layer": 1,
           "inFrustum": true,
           "box": {
@@ -2281,7 +2281,7 @@
         {
           "name": "Mesh",
           "material": "MeshStandardMaterial",
-          "visible": false,
+          "visible": true,
           "layer": 1,
           "inFrustum": true,
           "box": {
@@ -2300,7 +2300,7 @@
         {
           "name": "Mesh",
           "material": "MeshStandardMaterial",
-          "visible": false,
+          "visible": true,
           "layer": 1,
           "inFrustum": true,
           "box": {
@@ -2338,7 +2338,7 @@
         {
           "name": "Mesh",
           "material": "MeshStandardMaterial",
-          "visible": false,
+          "visible": true,
           "layer": 1,
           "inFrustum": true,
           "box": {
@@ -2357,7 +2357,7 @@
         {
           "name": "Mesh",
           "material": "MeshStandardMaterial",
-          "visible": false,
+          "visible": true,
           "layer": 1,
           "inFrustum": true,
           "box": {
@@ -2395,7 +2395,7 @@
         {
           "name": "Mesh",
           "material": "MeshStandardMaterial",
-          "visible": false,
+          "visible": true,
           "layer": 1,
           "inFrustum": true,
           "box": {
@@ -2414,7 +2414,7 @@
         {
           "name": "Mesh",
           "material": "MeshStandardMaterial",
-          "visible": false,
+          "visible": true,
           "layer": 1,
           "inFrustum": true,
           "box": {
@@ -2452,7 +2452,7 @@
         {
           "name": "Mesh",
           "material": "MeshStandardMaterial",
-          "visible": false,
+          "visible": true,
           "layer": 1,
           "inFrustum": true,
           "box": {
@@ -2471,7 +2471,7 @@
         {
           "name": "Mesh",
           "material": "MeshStandardMaterial",
-          "visible": false,
+          "visible": true,
           "layer": 1,
           "inFrustum": true,
           "box": {
@@ -2509,7 +2509,7 @@
         {
           "name": "Mesh",
           "material": "MeshStandardMaterial",
-          "visible": false,
+          "visible": true,
           "layer": 1,
           "inFrustum": true,
           "box": {
@@ -2528,7 +2528,7 @@
         {
           "name": "Mesh",
           "material": "MeshStandardMaterial",
-          "visible": false,
+          "visible": true,
           "layer": 1,
           "inFrustum": true,
           "box": {
@@ -2566,7 +2566,7 @@
         {
           "name": "Mesh",
           "material": "MeshStandardMaterial",
-          "visible": false,
+          "visible": true,
           "layer": 1,
           "inFrustum": true,
           "box": {
@@ -2585,7 +2585,7 @@
         {
           "name": "Mesh",
           "material": "MeshStandardMaterial",
-          "visible": false,
+          "visible": true,
           "layer": 1,
           "inFrustum": true,
           "box": {
@@ -2623,7 +2623,7 @@
         {
           "name": "Mesh",
           "material": "MeshStandardMaterial",
-          "visible": false,
+          "visible": true,
           "layer": 1,
           "inFrustum": true,
           "box": {
@@ -2642,7 +2642,7 @@
         {
           "name": "Mesh",
           "material": "MeshStandardMaterial",
-          "visible": false,
+          "visible": true,
           "layer": 1,
           "inFrustum": true,
           "box": {
@@ -2680,7 +2680,7 @@
         {
           "name": "Mesh",
           "material": "MeshStandardMaterial",
-          "visible": false,
+          "visible": true,
           "layer": 1,
           "inFrustum": true,
           "box": {
@@ -2699,7 +2699,7 @@
         {
           "name": "Mesh",
           "material": "MeshStandardMaterial",
-          "visible": false,
+          "visible": true,
           "layer": 1,
           "inFrustum": true,
           "box": {
@@ -2737,7 +2737,7 @@
         {
           "name": "Mesh",
           "material": "MeshStandardMaterial",
-          "visible": false,
+          "visible": true,
           "layer": 1,
           "inFrustum": true,
           "box": {
@@ -2756,7 +2756,7 @@
         {
           "name": "Mesh",
           "material": "MeshStandardMaterial",
-          "visible": false,
+          "visible": true,
           "layer": 1,
           "inFrustum": true,
           "box": {
@@ -2794,7 +2794,7 @@
         {
           "name": "Mesh",
           "material": "MeshStandardMaterial",
-          "visible": false,
+          "visible": true,
           "layer": 1,
           "inFrustum": true,
           "box": {
@@ -2813,7 +2813,7 @@
         {
           "name": "Mesh",
           "material": "MeshStandardMaterial",
-          "visible": false,
+          "visible": true,
           "layer": 1,
           "inFrustum": true,
           "box": {
@@ -2851,7 +2851,7 @@
         {
           "name": "Mesh",
           "material": "MeshStandardMaterial",
-          "visible": false,
+          "visible": true,
           "layer": 1,
           "inFrustum": true,
           "box": {
@@ -2870,7 +2870,7 @@
         {
           "name": "Mesh",
           "material": "MeshStandardMaterial",
-          "visible": false,
+          "visible": true,
           "layer": 1,
           "inFrustum": true,
           "box": {
@@ -3046,14 +3046,14 @@
           "inFrustum": true,
           "box": {
             "min": [
-              1.6729847091525771,
-              0.7484364990299011,
-              2.1729168022432748
+              1.5071240675641313,
+              0.6163856068380433,
+              2.2100823261336657
             ],
             "max": [
-              1.843224189674138,
-              1.588436499029901,
-              3.0176772865009247
+              2.0090848312625837,
+              1.4563856068380432,
+              2.9805117626105337
             ]
           }
         },
@@ -3065,14 +3065,14 @@
           "inFrustum": true,
           "box": {
             "min": [
-              1.6734169333903481,
-              0.908436499029901,
-              2.330737260686133
+              1.5749944315601019,
+              0.7763856068380433,
+              2.3405953804446
             ],
             "max": [
-              1.842791965436367,
-              1.428436499029901,
-              2.8598568280580663
+              1.9412144672666132,
+              1.2963856068380433,
+              2.8499987082995997
             ]
           }
         },
@@ -3084,14 +3084,14 @@
           "inFrustum": true,
           "box": {
             "min": [
-              3.37361535973922,
-              0.49705229825834646,
-              0.4624124578711754
+              3.2077547181507744,
+              0.5857054712109337,
+              0.4995779817615664
             ],
             "max": [
-              3.543854840260781,
-              1.3370522982583464,
-              1.307172942128825
+              3.709715481849227,
+              1.4257054712109336,
+              1.270007418238434
             ]
           }
         },
@@ -3103,14 +3103,14 @@
           "inFrustum": true,
           "box": {
             "min": [
-              3.3740475839769912,
-              0.6570522982583464,
-              0.6202329163140339
+              3.275625082146745,
+              0.7457054712109337,
+              0.6300910360725005
             ],
             "max": [
-              3.54342261602301,
-              1.1770522982583465,
-              1.1493524836859665
+              3.641845117853256,
+              1.2657054712109337,
+              1.1394943639275
             ]
           }
         },
@@ -3122,14 +3122,14 @@
           "inFrustum": true,
           "box": {
             "min": [
-              -3.3401197402607807,
-              0.6797825438772904,
-              -3.026380242128825
+              -3.5059803818492266,
+              0.7095941579132119,
+              -2.9892147182384337
             ],
             "max": [
-              -3.16988025973922,
-              1.5197825438772903,
-              -2.181619757871175
+              -3.004019618150774,
+              1.5495941579132118,
+              -2.2187852817615665
             ]
           }
         },
@@ -3141,14 +3141,14 @@
           "inFrustum": true,
           "box": {
             "min": [
-              -3.3396875160230097,
-              0.8397825438772903,
-              -2.868559783685966
+              -3.4381100178532558,
+              0.8695941579132118,
+              -2.8587016639274996
             ],
             "max": [
-              -3.170312483976991,
-              1.3597825438772904,
-              -2.339440216314034
+              -3.071889982146745,
+              1.3895941579132118,
+              -2.3492983360725006
             ]
           }
         },
@@ -3160,14 +3160,14 @@
           "inFrustum": true,
           "box": {
             "min": [
-              -3.311668454789403,
-              0.8603552227738354,
-              -2.816271223875867
+              -3.477529096377849,
+              0.8943507788809044,
+              -2.779105699985476
             ],
             "max": [
-              -3.1414289742678423,
-              1.7003552227738352,
-              -1.9715107396182174
+              -2.9755683326793965,
+              1.7343507788809043,
+              -2.008676263508608
             ]
           }
         },
@@ -3179,14 +3179,14 @@
           "inFrustum": true,
           "box": {
             "min": [
-              -3.311236230551632,
-              1.0203552227738353,
-              -2.6584507654330087
+              -3.409658732381878,
+              1.0543507788809043,
+              -2.648592645674542
             ],
             "max": [
-              -3.1418611985056133,
-              1.5403552227738353,
-              -2.1293311980610756
+              -3.0434386966753673,
+              1.5743507788809044,
+              -2.1391893178195422
             ]
           }
         },
@@ -3198,14 +3198,14 @@
           "inFrustum": true,
           "box": {
             "min": [
-              -3.94623422694956,
+              -4.112094868538006,
               1.172963578303779,
-              -0.7581293279278489
+              -0.720963804037458
             ],
             "max": [
-              -3.7759947464279993,
+              -3.6101341048395534,
               2.012963578303779,
-              0.08663115632980062
+              0.0494656324394096
             ]
           }
         },
@@ -3217,14 +3217,14 @@
           "inFrustum": true,
           "box": {
             "min": [
-              -3.945802002711789,
+              -4.0442245045420355,
               1.332963578303779,
-              -0.6003088694849905
+              -0.5904507497265239
             ],
             "max": [
-              -3.7764269706657703,
+              -3.678004468835524,
               1.852963578303779,
-              -0.07118930211305785
+              -0.08104742187152447
             ]
           }
         },
@@ -3236,14 +3236,14 @@
           "inFrustum": true,
           "box": {
             "min": [
-              -1.8243406635107808,
-              0.9870526562089761,
-              2.499510908931176
+              -1.9902013050992267,
+              1.135969109340138,
+              2.536676432821567
             ],
             "max": [
-              -1.65410118298922,
-              1.827052656208976,
-              3.344271393188826
+              -1.4882405414007742,
+              1.975969109340138,
+              3.307105869298435
             ]
           }
         },
@@ -3255,14 +3255,14 @@
           "inFrustum": true,
           "box": {
             "min": [
-              -1.8239084392730098,
-              1.147052656208976,
-              2.6573313673740344
+              -1.922330941103256,
+              1.295969109340138,
+              2.667189487132501
             ],
             "max": [
-              -1.654533407226991,
-              1.667052656208976,
-              3.1864509347459675
+              -1.5561109053967448,
+              1.815969109340138,
+              3.176592814987501
             ]
           }
         },
@@ -3274,14 +3274,14 @@
           "inFrustum": true,
           "box": {
             "min": [
-              3.1640649610200984,
-              0.6568552731004647,
-              -4.15292563989576
+              2.9982043194316526,
+              0.7182746127181372,
+              -4.11576011600537
             ],
             "max": [
-              3.334304441541659,
-              1.4968552731004645,
-              -3.3081651556381106
+              3.500165083130105,
+              1.558274612718137,
+              -3.3453306795285016
             ]
           }
         },
@@ -3293,14 +3293,14 @@
           "inFrustum": true,
           "box": {
             "min": [
-              3.1644971852578694,
-              0.8168552731004646,
-              -3.995105181452902
+              3.0660746834276233,
+              0.8782746127181371,
+              -3.9852470616944355
             ],
             "max": [
-              3.333872217303888,
-              1.3368552731004646,
-              -3.465985614080969
+              3.432294719134134,
+              1.3982746127181371,
+              -3.4758437338394357
             ]
           }
         },
@@ -3312,14 +3312,14 @@
           "inFrustum": true,
           "box": {
             "min": [
-              1.3148802597392195,
-              3.186497370730905,
-              -0.5723802421288248
+              1.1490196181507737,
+              3.0375299753837433,
+              -0.5352147182384338
             ],
             "max": [
-              1.4851197402607803,
-              4.0264973707309055,
-              0.27238024212882483
+              1.6509803818492261,
+              3.877529975383743,
+              0.2352147182384338
             ]
           }
         },
@@ -3331,14 +3331,14 @@
           "inFrustum": true,
           "box": {
             "min": [
-              1.3153124839769905,
-              3.346497370730905,
-              -0.41455978368596635
+              1.2168899821467443,
+              3.197529975383743,
+              -0.40470166392749973
             ],
             "max": [
-              1.4846875160230093,
-              3.8664973707309054,
-              0.11455978368596634
+              1.5831100178532556,
+              3.7175299753837434,
+              0.10470166392749972
             ]
           }
         },
@@ -7682,14 +7682,14 @@
           "inFrustum": true,
           "box": {
             "min": [
-              -3.9347767903982187,
-              1.4316862308198994,
-              -2.5817079746281513
+              -4.08231293165409,
+              1.4424746611794403,
+              -2.7292441158840224
             ],
             "max": [
-              -2.830567288452119,
-              2.431686230819899,
-              -1.4774984726820515
+              -2.683031147196248,
+              2.4424746611794403,
+              -1.3299623314261804
             ]
           }
         },
@@ -7709,6 +7709,101 @@
               1.8533254472017289,
               1.3897782465362525,
               2.787632426381111
+            ]
+          }
+        },
+        {
+          "name": "Mesh",
+          "material": "MeshStandardMaterial",
+          "visible": true,
+          "layer": 1,
+          "inFrustum": true,
+          "box": {
+            "min": [
+              -6.6399997770786285,
+              -1.3000000081956387,
+              -1.090800017118454
+            ],
+            "max": [
+              6.6399997770786285,
+              2.430401176214218,
+              0.790800005197525
+            ]
+          }
+        },
+        {
+          "name": "Mesh",
+          "material": "MeshStandardMaterial",
+          "visible": true,
+          "layer": 1,
+          "inFrustum": true,
+          "box": {
+            "min": [
+              -6.914999946951866,
+              -5.514431953430176,
+              -1.090800017118454
+            ],
+            "max": [
+              6.914999946951866,
+              3.130401134490967,
+              0.790800005197525
+            ]
+          }
+        },
+        {
+          "name": "Mesh",
+          "material": "MeshStandardMaterial",
+          "visible": true,
+          "layer": 1,
+          "inFrustum": true,
+          "box": {
+            "min": [
+              -3.0715999603271484,
+              2.2504011690616608,
+              -1.090800017118454
+            ],
+            "max": [
+              3.0715999603271484,
+              2.430401176214218,
+              0.790800005197525
+            ]
+          }
+        },
+        {
+          "name": "Mesh",
+          "material": "MeshStandardMaterial",
+          "visible": true,
+          "layer": 1,
+          "inFrustum": true,
+          "box": {
+            "min": [
+              -2.5116000175476074,
+              2.2504011690616608,
+              -1.090800017118454
+            ],
+            "max": [
+              3.6315999031066895,
+              2.430401176214218,
+              0.790800005197525
+            ]
+          }
+        },
+        {
+          "name": "Mesh",
+          "material": "MeshStandardMaterial",
+          "visible": true,
+          "layer": 1,
+          "inFrustum": true,
+          "box": {
+            "min": [
+              -1.9515999555587769,
+              2.2504011690616608,
+              -1.090800017118454
+            ],
+            "max": [
+              4.19160008430481,
+              2.430401176214218,
+              0.790800005197525
             ]
           }
         },

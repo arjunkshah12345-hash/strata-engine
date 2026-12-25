@@ -420,8 +420,8 @@ export function buildFoliageAsset(asset: string) {
   return grow({ seed: 771, birch: false, bush: false, flowers: false })
 }
 
-export function tintFoliageInstance(root: THREE.Object3D, seed: number) {
-  const random = rng(seed)
+export function foliageTintColors(seed: number) {
+  const random = rng(seed >>> 0 || 1)
   const leaf = new THREE.Color().setRGB(
     .86 + random() * .16,
     .88 + random() * .12,
@@ -429,6 +429,14 @@ export function tintFoliageInstance(root: THREE.Object3D, seed: number) {
   )
   leaf.offsetHSL((random() - .5) * .06, (random() - .5) * .08, (random() - .5) * .1)
   const bark = new THREE.Color().setHSL(.08 + random() * .04, .22 + random() * .1, .46 + random() * .1)
+  return { leaf, bark }
+}
+
+/** Per-instance tints are applied via instancing; singletons get material colors here. */
+export function tintFoliageInstance(root: THREE.Object3D, seed: number, sharedMaterials = false) {
+  const { leaf, bark } = foliageTintColors(seed)
+  root.userData.strataFoliageSeed = seed
+  if (sharedMaterials) return
   root.traverse(object => {
     if (!(object instanceof THREE.Mesh)) return
     const source = object.material

@@ -888,7 +888,7 @@ function rebuild(){
   selection=selection.filter(index=>!!doc.actors[index])
   if(!selection.includes(selected))selected=selection.at(-1)??-1
   world.setTerrain(doc.terrain)
-  gizmo.detach();world.load(doc.actors);world.apply({...doc.settings,time:displayTime});showSelection()
+  gizmo.detach();world.load(doc.actors,playing,spectator);world.apply({...doc.settings,time:displayTime});showSelection()
   get('dirty').textContent=JSON.stringify(doc)===saved?'':' •'
   get<HTMLButtonElement>('undo').disabled=!past.length
   get<HTMLButtonElement>('redo').disabled=!future.length
@@ -2104,6 +2104,10 @@ renderer.setAnimationLoop(now=>{
     view.dataset.perfCull=String(world.perf.frustumCulled)
     view.dataset.perfDraws=String(renderer.info.render.calls)
     view.dataset.perfTris=String(renderer.info.render.triangles)
+    view.dataset.perfTex=String(renderer.info.memory.textures)
+    view.dataset.perfGeom=String(renderer.info.memory.geometries)
+    view.dataset.perfPrograms=String((renderer.info as {programs?:{length:number}}).programs?.length ?? 0)
+    view.dataset.perfMs=String(lastFrameMs.toFixed(1))
     view.dataset.perfQuality=String(world.quality)
     view.dataset.perfAt=String(Math.round(now))
     slow=rate<28?slow+1:0

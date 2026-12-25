@@ -3,6 +3,7 @@ import type { Actor, Live } from './runtime'
 import { actorUsesArt } from './builtin-assets'
 import { defaultBody } from './body'
 import { hasBlueprint } from './blueprint/graph'
+import { foliageTintColors, tintFoliageInstance, usesProceduralFoliage } from './trees'
 
 const batchKinds = new Set<Actor['kind']>(['Pine', 'Boulder', 'Column', 'Crate', 'Sphere', 'Coin', 'Pad', 'Platform'])
 
@@ -12,7 +13,6 @@ function quantScale(scale: number[]) {
 
 export function canBatch(live: Live, playing: boolean) {
   if (!live.entry.visible || live.destroyed) return false
-  if (live.entry.name?.startsWith('Pier')) return false
   if (!actorUsesArt(live.entry) && !batchKinds.has(live.entry.kind)) return false
   const tags = live.entry.behaviors ?? []
   if (tags.some(tag => tag === 'Spin' || tag === 'Bob')) return false
@@ -26,16 +26,35 @@ export function canBatch(live: Live, playing: boolean) {
 
 function batchKey(live: Live, coarse = false) {
   const entry = live.entry
+  if (entry.name?.startsWith('Pier') && entry.map) {
+    return `pier|${entry.color}|${entry.roughness ?? ''}|${entry.map}`
+  }
   const id = entry.asset && actorUsesArt(entry) ? entry.asset : entry.kind
-  const foliage = /\/trees\/|bush_detailed/.test(entry.asset ?? '')
+  const foliage = /\/trees\/|bush_detailed|\/foliage\//.test(entry.asset ?? '')
   const scale = (coarse || foliage) && entry.asset ? '' : `|${quantScale(entry.scale)}`
   return `${id}|${entry.color}${scale}`
+}
+
+function foliageSeed(entry: Actor) {
+  return Math.abs(Math.round((entry.position[0] * 73856093) ^ (entry.position[2] * 19349663) ^ (entry.position[1] * 83492791))) || 1
+}
+
+function applyInstanceFoliageTint(instanced: THREE.InstancedMesh, material: THREE.Material, actors: Live[]) {
+  if (!(material instanceof THREE.MeshStandardMaterial)) return
+  if (material.userData.strataLeaf || material.userData.strataBark) {
+    instanced.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(actors.length * 3), 3)
+  }
+  actors.forEach((actor, slot) => {
+    const { leaf, bark } = foliageTintColors(foliageSeed(actor.entry))
+    if (material.userData.strataLeaf) instanced.setColorAt(slot, leaf)
+    else if (material.userData.strataBark) instanced.setColorAt(slot, bark)
+  })
+  if (instanced.instanceColor) instanced.instanceColor.needsUpdate = true
 }
 
 export class StaticBatcher {
   readonly root = new THREE.Group()
   private slots: THREE.InstancedMesh[] = []
-
   dispose() {
     for (const mesh of this.slots) this.root.remove(mesh)
     this.slots = []
@@ -60,6 +79,10 @@ export class StaticBatcher {
     for (const actors of groups.values()) {
       if (actors.length < 2) {
         delete actors[0].object.userData.batched
+        const solo = actors[0]!
+        if (solo.entry.asset && usesProceduralFoliage(solo.entry.asset)) {
+          tintFoliageInstance(solo.object, foliageSeed(solo.entry), false)
+        }
         continue
       }
       const template = actors[0].object
@@ -75,7 +98,7 @@ export class StaticBatcher {
       const meshCount = subMeshes.length
       for (let index = 0; index < meshCount; index++) {
         const source = subMeshes[index]
-        const material = source.material
+        const material = Array.isArray(source.material) ? source.material[0]! : source.material
         const matrices: THREE.Matrix4[] = []
         for (const actor of actors) {
           actor.object.updateWorldMatrix(true, true)
@@ -93,16 +116,7 @@ export class StaticBatcher {
         const instanced = new THREE.InstancedMesh(source.geometry, material, matrices.length)
         matrices.forEach((value, slot) => instanced.setMatrixAt(slot, value))
         instanced.instanceMatrix.needsUpdate = true
-        if (material instanceof THREE.MeshStandardMaterial && material.userData.strataLeaf) {
-          const tint = new THREE.Color()
-          actors.forEach((actor, slot) => {
-            const seed = Math.abs(Math.round((actor.entry.position[0] * 73856093) ^ (actor.entry.position[2] * 19349663)))
-            const hue = .24 + ((seed % 1000) / 1000) * .1
-            tint.setHSL(hue, .46, .5)
-            instanced.setColorAt(slot, tint)
-          })
-          if (instanced.instanceColor) instanced.instanceColor.needsUpdate = true
-        }
+        applyInstanceFoliageTint(instanced, material, actors)
         instanced.castShadow = source.castShadow
         instanced.receiveShadow = source.receiveShadow
         instanced.frustumCulled = true
@@ -174,7 +188,9 @@ export function updateScenePerf(
   marketingCapture = false,
 ): PerfStats {
   const instances = batches?.root.children.reduce((sum, child) => sum + ((child as THREE.InstancedMesh).count ?? 0), 0) ?? 0
-  if (quality === 0 && live.length > 400 && !bench && !marketingCapture) return { frustumCulled: 0, lodSwapped: 0, instances }
+  if (quality === 0 && live.length > 400 && !bench && !marketingCapture) {
+    return { frustumCulled: 0, lodSwapped: 0, instances }
+  }
   projScreen.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse)
   frustum.setFromProjectionMatrix(projScreen)
   let frustumCulled = 0

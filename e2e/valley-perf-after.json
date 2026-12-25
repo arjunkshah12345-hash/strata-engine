@@ -1,0 +1,70 @@
+{
+  "viewport": "1920x1080",
+  "when": "2026-12-25T05:11:16.007Z",
+  "presets": [
+    {
+      "label": "Low",
+      "renderQ": 0,
+      "shadowQ": 0,
+      "fpsMedian": 181,
+      "fpsMin": 136,
+      "fpsMax": 201,
+      "fps": 187,
+      "draws": 66,
+      "tris": 292774,
+      "inst": 250,
+      "ms": 4,
+      "tex": 66,
+      "programs": 148,
+      "geometries": 62
+    },
+    {
+      "label": "Medium",
+      "renderQ": 1,
+      "shadowQ": 2,
+      "fpsMedian": 83,
+      "fpsMin": 48,
+      "fpsMax": 103,
+      "fps": 83,
+      "draws": 75,
+      "tris": 315758,
+      "inst": 250,
+      "ms": 32.8,
+      "tex": 73,
+      "programs": 146,
+      "geometries": 61
+    },
+    {
+      "label": "High",
+      "renderQ": 1,
+      "shadowQ": 3,
+      "fpsMedian": 84,
+      "fpsMin": 71,
+      "fpsMax": 105,
+      "fps": 73,
+      "draws": 141,
+      "tris": 608532,
+      "inst": 250,
+      "ms": 16,
+      "tex": 75,
+      "programs": 142,
+      "geometries": 61
+    },
+    {
+      "label": "Epic",
+      "renderQ": 2,
+      "shadowQ": 3,
+      "fpsMedian": 74,
+      "fpsMin": 35,
+      "fpsMax": 76,
+      "fps": 74,
+      "draws": 141,
+      "tris": 616082,
+      "inst": 250,
+      "ms": 24.7,
+      "tex": 75,
+      "programs": 158,
+      "geometries": 61
+    }
+  ]
+}
