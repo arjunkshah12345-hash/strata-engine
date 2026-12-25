@@ -54,17 +54,18 @@ export type ValleyMassSpec = {
 }
 
 function peakHeight(worldX: number, worldZ: number, maxPeak: number, seed: number) {
-  const macro = fbm(worldX * 0.0048 + seed, worldZ * 0.0048 - seed, 4, seed)
+  const macro = fbm(worldX * 0.0048 + seed, worldZ * 0.0048 - seed, 5, seed)
   const ridges = ridgedMultifractal(worldX, worldZ, seed)
-  const crests = Math.pow(ridges, 1.22) * (0.55 + macro * 0.9)
-  const foothill = 0.28 + macro * 0.38
+  const crests = Math.pow(ridges, 1.02) * (0.68 + macro * 0.95)
+  const foothill = 0.24 + macro * 0.36
   const detail =
-    0.14 * Math.sin(worldX * 0.11 + worldZ * 0.08 + seed * 2.1) +
-    0.09 * Math.sin(worldX * 0.19 - worldZ * 0.14) +
-    0.06 * fbm(worldX * 0.038 + seed, worldZ * 0.038, 3, seed + 4)
-  const land = foothill + crests * (0.72 + macro * 0.28) + detail
-  const crest = THREE.MathUtils.clamp(land * 0.38, 0, 1) * maxPeak
-  return THREE.MathUtils.lerp(-4.5, crest, THREE.MathUtils.smoothstep(land, 0.1, 0.62))
+    0.18 * Math.sin(worldX * 0.11 + worldZ * 0.08 + seed * 2.1) +
+    0.12 * Math.sin(worldX * 0.19 - worldZ * 0.14) +
+    0.08 * fbm(worldX * 0.038 + seed, worldZ * 0.038, 4, seed + 4) +
+    0.05 * Math.sin(worldX * 0.31 + worldZ * 0.27)
+  const land = foothill + crests * (0.82 + macro * 0.32) + detail
+  const crest = THREE.MathUtils.clamp(land * 0.42, 0, 1) * maxPeak
+  return THREE.MathUtils.lerp(-4.5, crest, THREE.MathUtils.smoothstep(land, 0.08, 0.58))
 }
 
 export function buildValleyMountainMass(material: THREE.Material, spec: ValleyMassSpec) {
@@ -85,6 +86,8 @@ export function buildValleyMountainMass(material: THREE.Material, spec: ValleyMa
       const belt = edgeU * edgeV
       let y = peakHeight(x, z, maxPeak, seed) * belt
       if(floorY!==undefined)y=Math.max(y,floorY)
+      const micro=(hash(x*.17+seed,z*.23)-.5)*2.8*belt
+      y+=micro
       positions.push(x, y, z)
     }
   }

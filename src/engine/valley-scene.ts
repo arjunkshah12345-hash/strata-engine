@@ -8,8 +8,8 @@ import type { HudWidget } from './hud'
 const {clamp, smoothstep} = THREE.MathUtils
 
 const woodMap='/assets/pbr/wood/color.jpg'
-const woodTint='#e4ded4'
-const woodDark='#9a9288'
+const woodTint='#e8e2d8'
+const woodDark='#b8aea2'
 
 type WoodProps={color:string,map:string,roughness:number}
 
@@ -87,15 +87,15 @@ function appendValleyPier(actors:Actor[],ground:(x:number,z:number)=>number,brid
     const x=-spanX*.5+plankW*(plank+.5)
     const tonePalette=[
       light,
-      dark,
+      {color:'#d8d0c6',map:woodMap,roughness:.74},
       {color:'#ccc4ba',map:woodMap,roughness:.76},
-      {color:'#b0a89e',map:woodMap,roughness:.82},
+      {color:'#c4bcb2',map:woodMap,roughness:.78},
       {color:'#ded6cc',map:woodMap,roughness:.7},
     ] as const
     const tone=tonePalette[plank%tonePalette.length]!
     woodPlatform(actors,x,bridgeZ,deckY,[plankW*.97,deckThick,walkW*.98],tone,plank===0?'Pier deck':`Pier plank ${plank}`)
   }
-  woodPlatform(actors,0,bridgeZ,deckY-.08,[spanX*.98,.08,walkW*.22],dark,'Pier keel')
+  woodPlatform(actors,0,bridgeZ,deckY-.08,[spanX*.98,.08,walkW*.22],light,'Pier keel')
   const pileXs=[-3.15,-1.05,1.05,3.15]
   for(const x of pileXs){
     for(const zOff of [-walkW*.36,walkW*.36] as const){
@@ -105,9 +105,9 @@ function appendValleyPier(actors:Actor[],ground:(x:number,z:number)=>number,brid
     }
   }
   for(const zRail of [bridgeZ-walkW*.47,bridgeZ+walkW*.47] as const){
-    woodPlatform(actors,0,zRail,deckTop+.42,[spanX*.96,.11,.11],dark,'Pier rail')
+    woodPlatform(actors,0,zRail,deckTop+.42,[spanX*.96,.11,.11],{color:'#cfc6bc',map:woodMap,roughness:.78},'Pier rail')
     for(const x of [-spanX*.38,0,spanX*.38] as const){
-      woodPlatform(actors,x,zRail,deckTop,[.12,.4,.12],dark,'Pier rail post')
+      woodPlatform(actors,x,zRail,deckTop,[.12,.4,.12],{color:'#b8aea2',map:woodMap,roughness:.82},'Pier rail post')
     }
   }
   const addStairs=(bankX:number,dir:number,bankY:number)=>{
@@ -137,7 +137,6 @@ function appendSkiff(actors:Actor[], bridgeZ:number, deckY:number, props:WoodPro
   woodPlatform(actors,bowX,moorZ-.78,waterY+.22,[.08,.08,.62],props,'Skiff bow')
   woodPlatform(actors,bowX,moorZ+waterY*.04,waterY+.42,[.08,1.05,.08],dark,'Skiff mast')
   woodPlatform(actors,bowX,moorZ,deckY+.04,[.16,.08,.16],dark,'Mooring post')
-  woodPlatform(actors,bowX-.02,moorZ+.08,deckY,[.55,.04,.04],props,'Mooring line')
 }
 
 function appendLakesideCabin(actors:Actor[],ground:(x:number,z:number)=>number){

@@ -69,7 +69,7 @@ export async function prepareValleyPbr(){
   ])
   const stone=valleyStoneMaterial()
   const tri=valleyTriplanarStoneMaterial()
-  const maps=[stone.map,stone.normalMap,stone.roughnessMap,tri.map,tri.normalMap,tri.roughnessMap,valleyBackdropMountainMaterial(0).map,valleyBackdropMountainMaterial(1).map,valleySculptedRockMaterial().map,kenneyColormapTexture(),foliageAlphaTexture(),valleyWaterNormalTexture()].filter((tex):tex is THREE.Texture=>!!tex)
+  const maps=[stone.map,stone.normalMap,stone.roughnessMap,tri.map,tri.normalMap,tri.roughnessMap,valleyBackdropMountainMaterial(0).map,valleyBackdropMountainMaterial(1).map,valleySculptedRockMaterial().map,valleyLakeIslandMaterial().map,valleyLakeIslandMaterial().normalMap,kenneyColormapTexture(),foliageAlphaTexture(),valleyWaterNormalTexture()].filter((tex):tex is THREE.Texture=>!!tex)
   await Promise.all(maps.map(wait))
   const { prepareTreeAssets } = await import('./trees')
   await prepareTreeAssets()
@@ -152,14 +152,15 @@ float strataElev = vStrataTriWorld.y + strataMacroN * 7.5;
 vec3 strataRock = mix( vec3( 0.30, 0.31, 0.32 ), vec3( 0.44, 0.45, 0.46 ), clamp( strataLuma * 0.85 + strataSlope * 0.18, 0.0, 1.0 ) );
 strataRock = mix( strataRock, vec3( 0.24, 0.25, 0.26 ), strataSlope * 0.42 );
 strataRock *= 0.88 + 0.12 * strataLuma;
-float strataGrassW = ( 1.0 - smoothstep( 0.18, 0.52, strataSlope ) ) * smoothstep( -2.2, 1.8, strataElev ) * ( 1.0 - smoothstep( 5.5, 11.0, strataElev ) );
-strataGrassW *= 0.55 + 0.45 * strataMacroN;
-float strataSnowW = smoothstep( 50.0, 58.0, strataElev ) * ( 1.0 - smoothstep( 0.44, 0.86, strataSlope ) );
-strataSnowW = max( strataSnowW, smoothstep( 58.0, 68.0, strataElev ) * 0.22 );
-strataSnowW *= ( 0.48 + 0.28 * strataLuma ) * ( 1.0 - strataSlope * 0.55 );
+float strataGrassW = ( 1.0 - smoothstep( 0.22, 0.58, strataSlope ) ) * smoothstep( -2.2, 1.2, strataElev ) * ( 1.0 - smoothstep( 3.5, 8.5, strataElev ) );
+strataGrassW *= ( 0.42 + 0.58 * strataMacroN ) * ( 1.0 - smoothstep( 0.32, 0.72, strataSlope ) );
+float strataSnowW = smoothstep( 38.0, 48.0, strataElev ) * ( 1.0 - smoothstep( 0.38, 0.78, strataSlope ) );
+strataSnowW = max( strataSnowW, smoothstep( 44.0, 58.0, strataElev ) * 0.62 );
+strataSnowW *= ( 0.55 + 0.32 * strataLuma ) * ( 1.0 - strataSlope * 0.42 );
 strataGrassW = clamp( strataGrassW * ( 1.0 - strataSnowW ), 0.0, 1.0 );
+strataRock = mix( strataRock, vec3( 0.34, 0.35, 0.36 ), strataSlope * 0.35 );
 vec3 strataGrass = vec3( 0.16, 0.32, 0.13 );
-vec3 strataSnow = vec3( 0.82, 0.86, 0.90 );
+vec3 strataSnow = vec3( 0.9, 0.92, 0.95 );
 diffuseColor.rgb = strataRock;
 diffuseColor.rgb = mix( diffuseColor.rgb, strataGrass, clamp( strataGrassW, 0.0, 1.0 ) * 0.82 );
 diffuseColor.rgb = mix( diffuseColor.rgb, strataSnow, clamp( strataSnowW, 0.0, 1.0 ) );
@@ -216,7 +217,7 @@ strataLit += strataSunColor * strataRim * ( 1.0 - strataAerial * 0.85 ) * 0.05;
 gl_FragColor = vec4( strataLit, diffuseColor.a );`,
     )
   }
-  material.customProgramCacheKey=()=>`strata-backdrop-v50-${highlight}-${shadow}-${scale}`
+  material.customProgramCacheKey=()=>`strata-backdrop-v52-${highlight}-${shadow}-${scale}`
 }
 
 function valleyBackdropRockSource(){
@@ -237,13 +238,13 @@ function valleyBackdropRockSource(){
 /** Distant lit mountains: triplanar rock, forested foothills, snow line, aerial blue-grey. */
 export function valleyBackdropMountainMaterial(variant:0|1=0){
   const cached=backdropMaterials[variant]
-  if(cached&&cached.userData.strataBackdrop==='v50')return cached
+  if(cached&&cached.userData.strataBackdrop==='v52')return cached
   const base=valleyBackdropRockSource()
   const tints=variant===0
     ? ['vec3(0.64, 0.56, 0.48)', 'vec3(0.36, 0.36, 0.38)'] as const
     : ['vec3(0.58, 0.54, 0.52)', 'vec3(0.32, 0.34, 0.38)'] as const
   installBackdropAerial(base,.24,tints[0],tints[1])
-  base.userData.strataBackdrop='v50'
+  base.userData.strataBackdrop='v52'
   backdropMaterials[variant]=base
   return base
 }
@@ -304,6 +305,64 @@ diffuseColor.rgb *= mix( strataGrey, strataTex, 0.34 ) * vec3( 0.94, 0.95, 0.96 
   base.customProgramCacheKey=()=>'strata-sculpted-rock-v38'
   sculptedRockMaterial=base
   return sculptedRockMaterial
+}
+
+let lakeIslandMaterial:THREE.MeshStandardMaterial|undefined
+/** Lake islet topsoil: grass, shore sand, rocky slopes (triplanar). */
+export function valleyLakeIslandMaterial(){
+  if(lakeIslandMaterial)return lakeIslandMaterial
+  const grass= pbrTerrainBase('grass'), dirt= pbrTerrainBase('dirt'), rock= pbrTerrainBase('rock')
+  const material=new THREE.MeshStandardMaterial({
+    color:'#ffffff',
+    map:wireTexture(loader.load(`${grass}/color.jpg`),true),
+    normalMap:wireTexture(loader.load(`${grass}/normal.jpg`),false),
+    roughnessMap:wireTexture(loader.load(`${grass}/roughness.jpg`),false),
+    metalness:0,
+    roughness:1,
+    envMapIntensity:.88,
+  })
+  material.normalScale=new THREE.Vector2(1.35,1.35)
+  installTriplanar(material,1.65)
+  const dirtMaps={
+    color:wireTexture(loader.load(`${dirt}/color.jpg`),true),
+    normal:wireTexture(loader.load(`${dirt}/normal.jpg`),false),
+    roughness:wireTexture(loader.load(`${dirt}/roughness.jpg`),false),
+  }
+  const rockMaps={
+    color:wireTexture(loader.load(`${rock}/color.jpg`),true),
+    normal:wireTexture(loader.load(`${rock}/normal.jpg`),false),
+    roughness:wireTexture(loader.load(`${rock}/roughness.jpg`),false),
+  }
+  const tri=material.onBeforeCompile?.bind(material)
+  material.onBeforeCompile=(shader,renderer)=>{
+    tri?.(shader,renderer)
+    shader.uniforms.strataDirtMap={value:dirtMaps.color}
+    shader.uniforms.strataRockMap={value:rockMaps.color}
+    shader.fragmentShader=`uniform sampler2D strataDirtMap;
+uniform sampler2D strataRockMap;
+`+shader.fragmentShader
+    const triplanarBlock=`#ifdef USE_MAP
+  diffuseColor.rgb *= strataTriSample( map, vStrataTriWorld, vStrataTriNormal, strataTriScale );
+#endif`
+    const islandDiffuse=`#ifdef USE_MAP
+vec3 grassTex = strataTriSample( map, vStrataTriWorld, vStrataTriNormal, strataTriScale );
+vec3 dirtTex = strataTriSample( strataDirtMap, vStrataTriWorld, vStrataTriNormal, strataTriScale * 1.2 );
+vec3 rockTex = strataTriSample( strataRockMap, vStrataTriWorld, vStrataTriNormal, strataTriScale * 0.82 );
+float slope = 1.0 - clamp( normalize( vStrataTriNormal ).y, 0.0, 1.0 );
+float shore = ( 1.0 - smoothstep( -1.42, -0.95, vStrataTriWorld.y ) ) * smoothstep( -1.55, -1.28, vStrataTriWorld.y );
+float rockW = smoothstep( 0.22, 0.58, slope );
+rockW = max( rockW, smoothstep( 8.0, 18.0, vStrataTriWorld.y ) * 0.72 );
+float dirtW = max( shore, ( 1.0 - rockW ) * smoothstep( -0.55, 0.35, vStrataTriWorld.y ) * 0.55 );
+float grassW = clamp( 1.0 - rockW - dirtW, 0.0, 1.0 );
+vec3 sum = grassTex * grassW + dirtTex * dirtW + rockTex * rockW;
+float macro = 0.92 + 0.08 * sin( vStrataTriWorld.x * 0.82 + vStrataTriWorld.z * 0.71 );
+diffuseColor.rgb = sum * macro;
+#endif`
+    shader.fragmentShader=shader.fragmentShader.replace(triplanarBlock,islandDiffuse)
+  }
+  material.customProgramCacheKey=()=>'strata-lake-island-v53'
+  lakeIslandMaterial=material
+  return lakeIslandMaterial
 }
 
 let kenneyColormap:THREE.Texture|undefined

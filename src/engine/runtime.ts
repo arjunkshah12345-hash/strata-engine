@@ -542,7 +542,7 @@ export function model(entry:Actor){
         mesh(root,rail,color,0,radius,0,1,1,1)
         break
       }
-      if(wood&&(label.startsWith('Pier rail post')||label==='Pier pile')){
+      if(wood&&(label.startsWith('Pier rail post')||label==='Pier pile'||label.startsWith('Pier bench leg'))){
         const height=entry.scale[1]*.4
         const radius=Math.max(entry.scale[0],entry.scale[2])*4*.44
         mesh(root,new THREE.CylinderGeometry(radius*.9,radius*1.05,height,12,1),color,0,height*.5,0,1,1,1)

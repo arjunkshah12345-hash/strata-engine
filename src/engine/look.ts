@@ -261,7 +261,7 @@ vec3 strataRockTex = texture2D( strataRock, strataUv * 0.72 ).rgb * strataBlendW
   + texture2D( strataRock, strataUvX * 0.72 ).rgb * strataBlendW.x
   + texture2D( strataRock, strataUvZ * 0.72 ).rgb * strataBlendW.z;
 float strataSlope = 1.0 - clamp( strataN.y, 0.0, 1.0 );
-float strataRockW = smoothstep( 0.24, 0.58, strataSlope );
+float strataRockW = smoothstep( 0.18, 0.52, strataSlope );
 float strataShore = ( 1.0 - smoothstep( -1.28, -0.72, vTerrainWorld.y ) ) * smoothstep( -1.95, -1.38, vTerrainWorld.y );
 float strataLow = 1.0 - smoothstep( -0.85, -0.12, vTerrainWorld.y );
 float strataDirtW = ( 1.0 - strataRockW ) * max( max( smoothstep( 0.18, 0.72, vCoast ), strataShore ), strataLow * 0.72 );
@@ -868,9 +868,9 @@ export function createLook(options:{
       strataSunDirection.copy(direction)
       strataSunColor.copy(color)
       const g=THREE.MathUtils.clamp(goldenHour,0,1)
-      waterColorUniform.value.setRGB(.03+g*.1,.12+g*.2,.26-g*.1)
-      waterSkyTintUniform.value.setRGB(.42+g*.28,.48+g*.16,.58-g*.12)
-      waterClearRefract.setRGB(.03+g*.08,.14+g*.14,.24-g*.08)
+      waterColorUniform.value.setRGB(.045+g*.07,.09+g*.1,.3-g*.04)
+      waterSkyTintUniform.value.setRGB(.38+g*.22,.44+g*.12,.54-g*.08)
+      waterClearRefract.setRGB(.04+g*.06,.1+g*.08,.28-g*.05)
       waterClearReflect.copy(waterSkyTintUniform.value).lerp(new THREE.Color('#ffc898'),g*.48)
       sunGlintUniform.value=.22+g*.38
     },
