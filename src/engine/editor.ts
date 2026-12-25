@@ -1711,6 +1711,15 @@ function setPlaying(next:boolean,simulate=false){
     void resetSimulation(true)
     syncTouchUi()
   }else{
+    world.setHeroStill(false)
+    world.setValleyStillCapture(false)
+    const heroDome=scene.getObjectByName('heroSkyDome')
+    if(heroDome)heroDome.visible=false
+    if(world.look?.water){
+      delete world.look.water.userData.strataCapture
+      world.look.water.visible=true
+    }
+    gizmo.getHelper().layers.set(0)
     playBook=[]
     runtimeLevel=null
     delete get('view').dataset.play
@@ -2080,6 +2089,11 @@ renderer.setAnimationLoop(now=>{
   chrome?.beforeRender()
   world.render(now/1000)
   if(world.envKeyPublic)get('view').dataset.env=world.envKeyPublic
+  if(doc.settings.ibl?.includes('valley_sky')){
+    get('view').dataset.valleySkyR=String(world.skySample.r)
+    get('view').dataset.valleySkyG=String(world.skySample.g)
+    get('view').dataset.valleySkyB=String(world.skySample.b)
+  }
   chrome?.updateStats({ms:lastFrameMs||16,draws:renderer.info.render.calls,tris:renderer.info.render.triangles})
   if(now-sample>700){
     const rate=frames*1000/(now-sample)
@@ -2112,6 +2126,11 @@ renderer.setAnimationLoop(now=>{
     hideCaptureMarkers:()=>void
     heroDebug:()=>{camera:[number,number,number],target:[number,number,number],fov:number,pawn:[number,number,number]|null,deck:number,pawnSize:[number,number,number]|null}
     valleyBackdropReport:()=>{ok:boolean,meshes:number,tris:number,sky:boolean,hit:boolean,hitDist:number}
+    valleySceneDiag:()=>Record<string,unknown>
+    valleyMeshAudit:()=>Record<string,unknown>
+    valleySkySample:()=>{r:number,g:number,b:number}
+    valleyMountainFrustum:()=>{rings:number,islands:number,inFrustum:number}
+    valleyTopRay:()=>{name:string,dist:number,material:string}|null
   }
 }).__strataE2e={
   playReady:()=>playing&&!booting&&!!world.simulation,
@@ -2148,7 +2167,17 @@ renderer.setAnimationLoop(now=>{
   },
   stageValleyHero:()=>{
     autoQuality=false
+    gizmo.detach()
+    gizmo.getHelper().layers.set(31)
+    world.setHeroStill(false)
+    world.setValleyStillCapture(true)
+    const heroDome=scene.getObjectByName('heroSkyDome')
+    if(heroDome)heroDome.visible=false
     world.look?.setPlayLean(false)
+    if(world.look?.water){
+      world.look.water.userData.strataCapture=true
+      world.look.water.visible=false
+    }
     world.setQuality(2)
     quality.value='2'
     const pier=world.live.find(actor=>actor.entry.name.startsWith('Pier deck'))
@@ -2176,6 +2205,9 @@ renderer.setAnimationLoop(now=>{
     orbit.update()
     const focus=new THREE.Vector3(pawnX,deckTop,pawnZ)
     world.setHeroLights(focus,true)
+    world.stars.visible=false
+    const heroSettings=normalizeSettings({...(playing&&runtimeLevel?runtimeLevel.settings:doc.settings),time:12.8,fog:0,bloom:0,ssao:false,exposure:.92})
+    world.apply(heroSettings)
     for(const actor of world.live){
       if(actor.entry.kind==='Lamp'||actor.entry.kind==='Coin'||actor.entry.kind==='Emitter'||actor.entry.kind==='Pad'||actor.entry.kind==='PlayerStart'||actor.entry.kind==='Waypoint'||actor.entry.kind==='Enemy'||actor.entry.kind==='Sphere'){
         actor.object.userData.captureHidden=true
@@ -2203,11 +2235,115 @@ renderer.setAnimationLoop(now=>{
     }
     if(world.pawn)world.pawn.visible=true
   },
+  valleySkySample:()=>({...world.skySample}),
+  valleyTopRay:()=>{
+    const ndc=new THREE.Vector2(0,0.92)
+    const ray=new THREE.Raycaster()
+    ray.setFromCamera(ndc,camera)
+    ray.layers.enable(1)
+    ray.layers.enable(2)
+    const hits=ray.intersectObjects(scene.children,true).filter(hit=>hit.object!==world.sky&&hit.object!==world.stars)
+    const hit=hits[0]
+    if(!hit)return null
+    const mesh=hit.object as THREE.Mesh
+    const raw=mesh.material
+    const mat=Array.isArray(raw)?raw[0]:raw
+    return {name:hit.object.name||hit.object.type,dist:hit.distance,material:mat?.type??'unknown'}
+  },
+  valleyMountainFrustum:()=>{
+    const group=scene.getObjectByName('valleyBackdrop')
+    if(!group)return {rings:0,islands:0,inFrustum:0}
+    const frustum=new THREE.Frustum()
+    const proj=new THREE.Matrix4().multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse)
+    frustum.setFromProjectionMatrix(proj)
+    const box=new THREE.Box3(), world=new THREE.Box3()
+    let rings=0,islands=0,inFrustum=0
+    group.traverse(node=>{
+      if(!(node instanceof THREE.Mesh))return
+      world.setFromObject(node)
+      const far=world.max.distanceTo(camera.position)
+      if(far<70)islands++
+      else rings++
+      if(frustum.intersectsBox(world))inFrustum++
+    })
+    return {rings,islands,inFrustum}
+  },
+  valleyMeshAudit:()=>{
+    const frustum=new THREE.Frustum()
+    const proj=new THREE.Matrix4().multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse)
+    frustum.setFromProjectionMatrix(proj)
+    const rows:Record<string,unknown>[]=[]
+    scene.traverse(node=>{
+      if(!(node instanceof THREE.Mesh))return
+      const worldBox=new THREE.Box3().setFromObject(node)
+      const mat=Array.isArray(node.material)?node.material[0]:node.material
+      rows.push({
+        name:node.name||node.parent?.name||node.type,
+        material:mat?.type??'unknown',
+        visible:node.visible,
+        layer:node.layers.mask,
+        inFrustum:frustum.intersectsBox(worldBox),
+        box:{min:worldBox.min.toArray(),max:worldBox.max.toArray()},
+      })
+    })
+    const fog=scene.fog
+    return {
+      meshes:rows,
+      scene:{
+        background:scene.background?((scene.background as THREE.Texture).isTexture?'texture':'color'):null,
+        backgroundIntensity:scene.backgroundIntensity,
+        environment:!!scene.environment,
+      },
+      sky:{visible:world.sky.visible,heroStill:world.heroStill},
+      fog:fog instanceof THREE.FogExp2?{type:'exp2',color:'#'+fog.color.getHexString(),density:fog.density}:null,
+      camera:{near:camera.near,far:camera.far,exposure:renderer.toneMappingExposure},
+    }
+  },
+  valleySceneDiag:()=>{
+    const frustum=new THREE.Frustum()
+    const proj=new THREE.Matrix4().multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse)
+    frustum.setFromProjectionMatrix(proj)
+    const meshes:Record<string,unknown>[]=[]
+    scene.traverse(node=>{
+      if(!(node instanceof THREE.Mesh))return
+      const world=new THREE.Box3().setFromObject(node)
+      const mat=Array.isArray(node.material)?node.material[0]:node.material
+      const type=mat?.type??'unknown'
+      meshes.push({
+        name:node.name||node.parent?.name||node.type,
+        material:type,
+        visible:node.visible,
+        layer:node.layers.mask,
+        inFrustum:frustum.intersectsBox(world),
+        box:{min:world.min.toArray(),max:world.max.toArray()},
+        parent:node.parent?.name,
+      })
+    })
+    const fog=scene.fog
+    const bg=scene.background
+    return {
+      meshCount:meshes.length,
+      meshes:meshes.filter(m=>{
+        const box=m.box as {min:number[],max:number[]}
+        const cy=(box.min[1]+box.max[1])/2
+        return cy<8&&cy>-3
+      }).slice(0,40),
+      scene:{
+        background:bg?((bg as THREE.Texture).isTexture?'texture':'color'):null,
+        backgroundIntensity:scene.backgroundIntensity,
+        environment:!!scene.environment,
+        envKey:world.envKeyPublic,
+      },
+      sky:{visible:world.sky.visible,hdr:doc.settings.ibl},
+      fog:fog instanceof THREE.FogExp2?{type:'exp2',color:'#'+fog.color.getHexString(),density:fog.density}:fog,
+      camera:{near:camera.near,far:camera.far,pos:camera.position.toArray(),target:orbit.target.toArray(),exposure:renderer.toneMappingExposure},
+    }
+  },
   valleyBackdropReport:()=>{
     const group=scene.getObjectByName('valleyBackdrop')
     const settings=playing&&runtimeLevel?runtimeLevel.settings:doc.settings
-    const hdrSky=!!(settings.ibl?.includes('valley_sky')&&scene.background)
-    const skyOk=world.sky.visible||hdrSky
+    const hdrSky=!!(settings.ibl?.includes('valley_sky')&&(scene.background||world.sky.visible))
+    const skyOk=world.sky.visible||hdrSky||world.heroStill||world.valleyStillCapture
     if(!group)return {ok:false,meshes:0,tris:0,sky:skyOk,hdrSky,skyVisible:world.sky.visible,hit:false,hitDist:0}
     let meshes=0,tris=0
     group.traverse(node=>{
@@ -2222,7 +2358,7 @@ renderer.setAnimationLoop(now=>{
     ray.layers.enable(2)
     const hits=ray.intersectObject(group,true)
     const hit=hits.length>0
-    const report={ok:meshes>=9&&skyOk,meshes,tris,sky:skyOk,hdrSky,skyVisible:world.sky.visible,hit,hitDist:hit?hits[0]!.distance:0}
+    const report={ok:meshes>=2&&skyOk,meshes,tris,sky:skyOk,hdrSky,skyVisible:world.sky.visible,hit,hitDist:hit?hits[0]!.distance:0}
     view.dataset.valleyBackdropMeshes=String(meshes)
     view.dataset.valleyBackdropHit=hit?'1':'0'
     view.dataset.valleyBackdropSky=skyOk?'1':'0'

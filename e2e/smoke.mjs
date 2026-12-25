@@ -3,8 +3,10 @@
  * playwright-core is not an npm dependency (disk is tight). The runner loads an
  * existing copy from node_modules or PLAYWRIGHT_CORE, then drives system Chrome.
  */
-import { execSync, spawn } from 'node:child_process'
-import { existsSync, readFileSync } from 'node:fs'
+import { execSync, spawn, spawnSync } from 'node:child_process'
+import { existsSync, readFileSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join as joinPath } from 'node:path'
 import { createRequire } from 'node:module'
 import { dirname, join } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
@@ -17,6 +19,28 @@ const root = dirname(dirname(fileURLToPath(import.meta.url)))
 const chrome = '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome'
 const port = 41783
 const origin = `http://127.0.0.1:${port}`
+
+function valleySkyBlueScore(imagePath) {
+  const py = spawnSync(
+    'python3',
+    [
+      '-c',
+      `from PIL import Image
+import json
+im=Image.open(${JSON.stringify(imagePath)})
+w,h=im.size
+best=(-999,0,0,0)
+for y in range(0,int(h*.2)):
+  for x in range(int(w*.15),int(w*.85),max(8,int(w*.04))):
+    r,g,b=im.getpixel((x,y))[:3]
+    s=b-r
+    if s>best[0]:best=(s,r,g,b)
+print(json.dumps({'score':best[0],'rgb':best[1:]}))`,
+    ],
+    { encoding: 'utf8' },
+  )
+  return JSON.parse(py.stdout?.trim() || '{"score":0}')
+}
 
 function killStaleE2eProcesses() {
   try {
@@ -824,13 +848,51 @@ async function testValleyGltf(browser) {
     }, null, { timeout: 45000 })
     await page.waitForFunction(() => {
       const backdrop = window.__strataE2e?.valleyBackdropReport?.()
-      return backdrop?.ok && backdrop.meshes >= 9 && backdrop.sky
+      return backdrop?.ok && backdrop.meshes >= 2 && backdrop.sky
     }, null, { timeout: 45000 })
     const backdrop = await page.evaluate(() => window.__strataE2e?.valleyBackdropReport?.())
-    if (!backdrop?.ok || backdrop.meshes < 9 || !backdrop.sky) {
+    if (!backdrop?.ok || backdrop.meshes < 2 || !backdrop.sky) {
       throw new Error(`valley backdrop meshes: ${JSON.stringify(backdrop)}`)
     }
     assertClean(errors, 'valley glTF')
+  } finally {
+    await context.close()
+  }
+}
+
+async function testValleyHeroSky(browser) {
+  const { context, page, errors } = await fresh(browser)
+  try {
+    await openEditor(page, 'template=valley')
+    await page.evaluate(() => window.__strataE2e?.lockQuality?.())
+    await setRenderQuality(page, '2')
+    await page.waitForTimeout(2000)
+    await page.click('#simulate', { force: true })
+    await page.waitForFunction(() => (document.querySelector('#status')?.textContent ?? '').startsWith('Simulating'), null, { timeout: 180000 })
+    await page.waitForFunction(() => {
+      const raw = document.querySelector('#view')?.dataset.gltfReady ?? ''
+      const [ready, need] = raw.split('/').map(Number)
+      return need >= 8 && ready === need
+    }, null, { timeout: 60000 })
+    await page.waitForTimeout(3500)
+    await page.waitForFunction(() => (document.querySelector('#view')?.dataset.env ?? '').includes('valley_sky'), null, { timeout: 60000 })
+    await page.evaluate(() => {
+      window.__strataE2e?.stageValleyHero?.()
+      window.__strataE2e?.hideCaptureMarkers?.()
+    })
+    await page.waitForTimeout(4200)
+    const mtn = await page.evaluate(() => window.__strataE2e?.valleyMountainFrustum?.())
+    if (!mtn || mtn.rings < 2 || mtn.inFrustum < 2 || mtn.islands !== 0) {
+      throw new Error(`valley backdrop mountains frustum: ${JSON.stringify(mtn)}`)
+    }
+    const shot = joinPath(tmpdir(), `strata-valley-sky-${Date.now()}.png`)
+    await page.locator('#canvas canvas').screenshot({ path: shot })
+    const sky = valleySkyBlueScore(shot)
+    if (!sky.score || sky.score < 26) {
+      const diag = await page.evaluate(() => window.__strataE2e?.valleySceneDiag?.())
+      throw new Error(`valley sky not blue (b-r=${sky.score ?? 0}, need ≥26): ${JSON.stringify({ sky, diag })}`)
+    }
+    assertClean(errors, 'valley hero sky')
   } finally {
     await context.close()
   }
@@ -902,6 +964,7 @@ const tests = [
   ['templates enter Play', testTemplates],
   ['stress scene perf (presets monotonic, Low ≥30, High ~60)', testStressPerf],
   ['Strata Valley perf (Play Low ≥30 FPS)', testValleyPerf],
+  ['Strata Valley hero sky + mountains', testValleyHeroSky],
   ['Strata Valley glTF assets', testValleyGltf],
   ['blueprint Print', testPrint],
   ['share link round-trip', testShare],

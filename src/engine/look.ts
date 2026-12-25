@@ -751,7 +751,7 @@ export function createLook(options:{
 
   let waterFrame=0
   const sampleWater=()=>{
-    if(busy||level===0||scene.overrideMaterial)return
+    if(water.userData.strataCapture||busy||level===0||scene.overrideMaterial)return
     if(playLean&&((waterFrame++)&1))return
     if(renderedAt===clock.value)return
     const reflectPass=level>1&&!playLean

@@ -66,68 +66,6 @@ function rangeHeight(
   return THREE.MathUtils.lerp(-5.6, land, Math.pow(belt, 0.76))
 }
 
-function islandHeight(
-  worldX: number,
-  worldZ: number,
-  centerX: number,
-  centerZ: number,
-  radius: number,
-  peak: number,
-  seed: number,
-) {
-  const dx = worldX - centerX
-  const dz = worldZ - centerZ
-  const radial = Math.hypot(dx, dz)
-  const edge = 1 - THREE.MathUtils.smoothstep(radius * 0.72, radius, radial)
-  if (edge <= 0) return -5.8
-  const macro = fbm(worldX * 0.028 + seed, worldZ * 0.028 - seed, 4)
-  const ridges = ridgedMultifractal(worldX + seed * 12, worldZ - seed * 8, seed)
-  const crest = Math.pow(ridges, 1.12) * (0.5 + macro * 0.95)
-  const shore = THREE.MathUtils.smoothstep(-1.45, 0.35, -1.35 + edge * (peak + 1.2))
-  const lift = edge * shore * (3.4 + crest * peak * 1.08 + macro * 3.1)
-  return THREE.MathUtils.lerp(-5.4, lift - 0.85, Math.pow(edge, 0.74))
-}
-
-function buildMidIsland(
-  material: THREE.Material,
-  centerX: number,
-  centerZ: number,
-  radius: number,
-  peak: number,
-  seed: number,
-) {
-  const grid = 34
-  const positions: number[] = []
-  const indices: number[] = []
-  for (let row = 0; row <= grid; row++) {
-    const tz = row / grid
-    const z = centerZ + (tz - 0.5) * radius * 2.05
-    for (let col = 0; col <= grid; col++) {
-      const tx = col / grid
-      const x = centerX + (tx - 0.5) * radius * 2.05
-      positions.push(x, islandHeight(x, z, centerX, centerZ, radius, peak, seed), z)
-    }
-  }
-  const stride = grid + 1
-  for (let row = 0; row < grid; row++) {
-    for (let col = 0; col < grid; col++) {
-      const a = row * stride + col
-      const b = a + stride
-      indices.push(a, a + 1, b, a + 1, b + 1, b)
-    }
-  }
-  const geometry = new THREE.BufferGeometry()
-  geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3))
-  geometry.setIndex(indices)
-  geometry.computeVertexNormals()
-  const mesh = new THREE.Mesh(geometry, material)
-  mesh.castShadow = false
-  mesh.receiveShadow = false
-  mesh.layers.set(2)
-  mesh.frustumCulled = false
-  return mesh
-}
-
 function buildRangeRing(
   material: THREE.Material,
   inner: number,
@@ -179,21 +117,9 @@ export function buildValleyBackdropMountains(
   group.name = 'valleyBackdrop'
   group.layers.set(2)
   group.frustumCulled = false
-  group.scale.set(1, 1.42, 1)
-  const hills: Array<[number, number, number, number, number]> = [
-    [-1.5, -10.5, 14, 18, 0.45],
-    [2.5, -14.8, 15, 19, 0.95],
-    [-5.2, -17.5, 12, 15, 1.45],
-    [4.8, -21.5, 13, 17, 1.95],
-    [-0.5, -26.5, 16, 20, 0.65],
-    [-8.2, -25.5, 11, 14, 2.15],
-  ]
-  for (const [cx, cz, rad, peak, seed] of hills) {
-    group.add(buildMidIsland(materialNear, cx, cz, rad, peak, seed))
-  }
-  group.add(buildRangeRing(materialNear, 74, 98, 126, 0.55, 30))
-  group.add(buildRangeRing(materialNear, 98, 122, 152, 1.05, 34))
-  group.add(buildRangeRing(materialFar, 120, 144, 184, 2.8, 32))
+  group.scale.set(1, 1.28, 1)
+  group.add(buildRangeRing(materialNear, 80, 104, 132, 0.4, 22))
+  group.add(buildRangeRing(materialFar, 124, 148, 176, 2.8, 18))
   scene.add(group)
   return group
 }
