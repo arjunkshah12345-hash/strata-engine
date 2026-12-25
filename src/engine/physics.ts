@@ -68,6 +68,7 @@ export class Simulation {
   player?:Rapier.Collider
   bodies=new Map<Live,Rapier.RigidBody>()
   pads=new Set<number>()
+  colliderNames=new Map<number,string>()
   grounded=false
   pad=false
   velocity=0
@@ -115,6 +116,20 @@ export class Simulation {
     this.player.parent()!.setNextKinematicTranslation({x:eye.x,y:eye.y-.8,z:eye.z})
     return launch
   }
+  contactReport(){
+    const hits:{name:string,nx:number,ny:number,nz:number}[]=[]
+    const controller=this.controller
+    for(let index=0;index<controller.numComputedCollisions();index++){
+      const hit=controller.computedCollision(index)
+      if(!hit)continue
+      const handle=hit.collider?.handle
+      hits.push({
+        name:handle===undefined?'unknown':(this.colliderNames.get(handle)??'terrain'),
+        nx:+hit.normal1.x.toFixed(3),ny:+hit.normal1.y.toFixed(3),nz:+hit.normal1.z.toFixed(3),
+      })
+    }
+    return {grounded:this.grounded,hits}
+  }
   advance(){
     for(const [{object},body] of this.bodies)if(body.isKinematic()){
       const pose=worldPose(object)
@@ -148,6 +163,7 @@ export class Simulation {
     const body=this.world.createRigidBody(descriptor.setTranslation(pose.position.x,pose.position.y,pose.position.z).setRotation(pose.quaternion))
     const collider=this.world.createCollider(shape.setMass(settings.mass).setFriction(settings.friction).setRestitution(settings.bounce),body)
     if(entry.behaviors?.includes('JumpPad'))this.pads.add(collider.handle)
+    this.colliderNames.set(collider.handle,entry.name||entry.kind)
     this.bodies.set(actor,body)
     this.world.updateSceneQueries()
   }
@@ -157,7 +173,7 @@ export class Simulation {
     const handles:number[]=[]
     for(let index=0;index<body.numColliders();index++)handles.push(body.collider(index).handle)
     this.world.removeRigidBody(body)
-    for(const handle of handles)this.pads.delete(handle)
+    for(const handle of handles){this.pads.delete(handle);this.colliderNames.delete(handle)}
     this.bodies.delete(actor)
     this.world.updateSceneQueries()
   }

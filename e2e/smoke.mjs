@@ -996,9 +996,12 @@ async function testValleyPawnWalk(browser) {
     await waitPlayReady(page)
   const start = await readPlay(page)
     if (!start) throw new Error('valley play pose missing')
-    await page.evaluate(() => {
+    // Hero spawn looks out across the railing; walk along the pier instead.
+    const pierYaw = Number(process.env.PIER_YAW_OFFSET ?? Math.PI / 2)
+    await page.evaluate((yaw) => {
+      window.__strataE2e?.setPlayLook?.(yaw, 0)
       window.__strataE2e?.setPlayKeys?.(['w'])
-    })
+    }, start.yaw + pierYaw)
     let seenWalk = false
     for (let step = 0; step < 360; step++) {
       await page.evaluate(() => {
@@ -1029,7 +1032,7 @@ async function testValleyPawnWalk(browser) {
     if (!end) throw new Error('valley play end pose missing')
     const travel = Math.hypot(end.x - start.x, end.z - start.z)
     if (!seenWalk) throw new Error('pawn never entered walk blend')
-    if (travel < 0.18) throw new Error(`valley pier walk ${travel.toFixed(2)} m (start ${JSON.stringify(start)} end ${JSON.stringify(end)})`)
+    if (travel < 2) throw new Error(`valley pier walk ${travel.toFixed(2)} m (start ${JSON.stringify(start)} end ${JSON.stringify(end)})`)
     if (!seenRun) throw new Error('pawn never entered run blend')
     if (jumped !== 'jump' && jumped !== 'idle' && jumped !== 'walk') {
       throw new Error(`unexpected pawn anim after jump ${jumped}`)

@@ -2235,6 +2235,7 @@ function stageValleyMarketingShot(shot:ValleyShotConfig){
     setPlayKeys:(keys:string[])=>void
     setPlayLook:(nextYaw:number|null,nextPitch:number)=>void
     playTicks:()=>number
+    playDebug:()=>{eye:[number,number,number],pawn:[number,number,number]|null,pawnYaw:number|null,yaw:number,pitch:number,contacts:unknown}
     poseSpectatorPawn:(x:number,y:number,z:number,yaw:number)=>void
     pawnMaterialReport:()=>{mesh:string,name:string,color:string,map:string|null,w:number,h:number,metalness?:number,roughness?:number,ymin?:number,ymax?:number}[]
     stageValleyHero:()=>void
@@ -2272,6 +2273,16 @@ function stageValleyMarketingShot(shot:ValleyShotConfig){
     publishPlayProbes()
   },
   playTicks:()=>Math.floor(elapsed*60),
+  playDebug:()=>{
+    const sim=world.simulation as {contactReport?:()=>unknown}|undefined
+    return {
+      eye:[world.eye.x,world.eye.y,world.eye.z],
+      pawn:world.pawn?[world.pawn.position.x,world.pawn.position.y,world.pawn.position.z]:null,
+      pawnYaw:world.pawn?world.pawn.rotation.y:null,
+      yaw,pitch,
+      contacts:sim?.contactReport?.()??null,
+    }
+  },
   poseSpectatorPawn:(x,y,z,yaw)=>{
     if(!world.pawn)return
     world.pawn.position.set(x,y,z)
