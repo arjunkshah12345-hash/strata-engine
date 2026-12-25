@@ -2123,7 +2123,7 @@ function stageValleyMarketingShot(shot:ValleyShotConfig){
   gizmo.detach()
   gizmo.getHelper().layers.set(31)
   world.setHeroStill(false)
-  world.setValleyStillCapture(true)
+  world.setValleyStillCapture(false)
   const heroDome=scene.getObjectByName('heroSkyDome')
   if(heroDome)heroDome.visible=false
   world.look?.setPlayLean(false)
@@ -2169,18 +2169,25 @@ function stageValleyMarketingShot(shot:ValleyShotConfig){
   orbit.enableDamping=false
   orbit.update()
   const focus=new THREE.Vector3(pawnX,deckTop,pawnZ)
-  world.setHeroLights(focus,true,shot.showWater?{rim:.88,fill:.22}:undefined)
+  world.setHeroLights(focus,true,shot.showWater?{rim:.72,fill:.2}:{rim:.28,fill:.1})
   world.stars.visible=false
   const base=playing&&runtimeLevel?runtimeLevel.settings:doc.settings
   const heroSettings=normalizeSettings({
     ...base,
-    time:shot.time??12.8,
-    fog:shot.fog??0,
-    bloom:0,
+    time:shot.time??17.34,
+    fog:shot.fog??base.fog,
+    bloom:shot.bloom??.12,
     ssao:false,
-    exposure:shot.exposure??.92,
+    exposure:shot.exposure??.95,
+    shadows:shot.shadows??3,
+    grade:shot.grade??true,
+    temperature:shot.temperature??base.temperature,
+    saturation:shot.saturation??base.saturation,
+    contrast:shot.contrast??base.contrast,
+    vignette:true,
   })
   world.apply(heroSettings)
+  world.setValleyStillCapture(true)
   for(const actor of world.live){
     if(actor.entry.kind==='Lamp'||actor.entry.kind==='Coin'||actor.entry.kind==='Emitter'||actor.entry.kind==='Pad'||actor.entry.kind==='PlayerStart'||actor.entry.kind==='Waypoint'||actor.entry.kind==='Enemy'||actor.entry.kind==='Sphere'){
       actor.object.userData.captureHidden=true
@@ -2364,6 +2371,7 @@ function stageValleyMarketingShot(shot:ValleyShotConfig){
         backgroundIntensity:scene.backgroundIntensity,
         environment:!!scene.environment,
         envKey:world.envKeyPublic,
+        capture:world.captureBackdropDiag(),
       },
       sky:{visible:world.sky.visible,hdr:doc.settings.ibl},
       fog:fog instanceof THREE.FogExp2?{type:'exp2',color:'#'+fog.color.getHexString(),density:fog.density}:fog,

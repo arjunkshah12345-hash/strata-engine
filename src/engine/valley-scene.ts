@@ -274,6 +274,12 @@ export type ValleyShotConfig={
   time?:number
   fog?:number
   exposure?:number
+  shadows?:number
+  bloom?:number
+  grade?:boolean
+  temperature?:number
+  saturation?:number
+  contrast?:number
   /** When set, `camera` and `target` are absolute world coordinates (wide establishing shots). */
   worldSpaceCamera?:boolean
 }
@@ -289,9 +295,15 @@ export const valleyHeroShot:ValleyShotConfig={
   cameraDeckY:1.28,
   targetDeckY:.86,
   showWater:false,
-  time:12.8,
-  fog:0,
-  exposure:.92,
+  time:17.34,
+  fog:.00038,
+  exposure:.86,
+  shadows:3,
+  bloom:.08,
+  grade:true,
+  temperature:.12,
+  saturation:1.08,
+  contrast:1.07,
 }
 
 /** Establishing shot — hero island in the foreground third, lake islets, shore hills, and layered ranges. */
@@ -304,9 +316,15 @@ export const valleyWideShot:ValleyShotConfig={
   target:[1.6,3.85,-9.5],
   worldSpaceCamera:true,
   showWater:true,
-  time:17.12,
-  fog:.00108,
-  exposure:.93,
+  time:17.38,
+  fog:.0011,
+  exposure:.88,
+  shadows:3,
+  bloom:.1,
+  grade:true,
+  temperature:.1,
+  saturation:1.07,
+  contrast:1.06,
 }
 
 export function buildValleyScene():Scene {
@@ -496,9 +514,9 @@ export function buildValleyScene():Scene {
   return {
     version:2,name:'Strata Valley',
     settings:{
-      ...defaultSettings(),time:17.35,cycle:false,fog:.00105,bloom:.12,exposure:.92,ssao:true,
-      grade:true,vignette:true,vignetteStrength:.14,contrast:1.06,saturation:1.06,temperature:.06,shadows:2,
-      ibl:'/assets/pbr/hdri/valley_sky_1k.hdr',envIntensity:.58,
+      ...defaultSettings(),time:17.35,cycle:false,fog:.00108,bloom:.12,exposure:.94,ssao:true,
+      grade:true,vignette:true,vignetteStrength:.15,contrast:1.07,saturation:1.07,temperature:.1,shadows:3,
+      ibl:'/assets/pbr/hdri/valley_sky_1k.hdr',envIntensity:.56,
     },
     actors:numbered(actors),variables,hud,terrain,
     bookmarks:[

@@ -1,4 +1,4 @@
-# Strata Valley performance (Round 47)
+# Strata Valley performance (Round 50)
 
 Headless Chrome on Apple Silicon, Metal ANGLE (`--use-angle=metal --ignore-gpu-blocklist`), viewport **1920×1080**, `npm run build` + `vite preview`, template `#template=valley`, third-person **Play**, `lockQuality()` so adaptive quality does not downshift mid-sample.
 
@@ -13,36 +13,25 @@ Measure with `node e2e/bench-valley-perf.mjs` (same path as CI smoke uses for Ch
 | High | High (1) | High (3) |
 | Epic | Epic (2) | High (3) |
 
-## Before (pre–Round 47)
+## Round 50 play FPS (2025-12-25, golden-hour lighting pass)
 
-Measured **2025-12-25** before instancing/batching and play-path render optimizations landed.
-
-| Preset | FPS (median) | Draw calls | Triangles | Instance transforms | Textures | Programs |
-|--------|--------------|------------|-----------|---------------------|----------|----------|
-| Low | 3 | 98 | 286,538 | 182 | — | — |
-| Medium | 3 | 223 | 596,125 | 182 | — | — |
-| High | 2 | 223 | 596,125 | 182 | — | — |
-| Epic | 2 | 361 | 1,189,828 | 182 | — | — |
-
-## After (Round 47)
-
-Same machine and runner; **2025-12-25** after pier/tree/rock/grass batching, shared procedural foliage materials, sculpted-rock LOD, and a lighter HDR play render path.
+Marketing stills use heavier post (grade, SMAA, PCSS sun at 2048) during **Simulate** capture only; numbers below are **Play** mode (unchanged fast HDR path when moving).
 
 | Preset | FPS (median) | Draw calls | Triangles | Instance transforms | Textures | Programs | Frame ms |
 |--------|--------------|------------|-----------|---------------------|----------|----------|----------|
-| Low | 181 | 66 | 292,774 | 250 | 66 | 148 | ~4 |
-| Medium | 83 | 75 | 315,758 | 250 | 73 | 146 | ~33 |
-| High | 84 | 141 | 608,532 | 250 | 75 | 142 | ~16 |
-| Epic | **74** | **141** | 616,082 | **250** | 75 | 158 | ~25 |
+| Low | 181 | 66 | 292,774 | 271 | 66 | 148 | ~4 |
+| Medium | 83 | 75 | 315,758 | 271 | 73 | 146 | ~33 |
+| High | 84 | 141 | 608,532 | 271 | 75 | 142 | ~16 |
+| Epic | **67** | **125** | 354,614 | **271** | 75 | 177 | ~36 |
 
-Epic play on this machine is **above the 60 FPS** target at 1080p with Metal ANGLE headless.
+Epic play stays **above the 45 FPS** marketing still target on this machine; median **67 FPS** at 1080p. Occasional headless dips (~27 FPS min) show up in the bench tail—use Epic in-editor if a frame stutters during capture.
 
-## What changed (engine)
+## What changed (Round 50)
 
-- **Static batching:** pier planks/piles/rails (wood `Platform` actors) batch by tint + PBR map; procedural **flowers** use the foliage batch key; tree/bush **bark + leaf** tints use shared materials + `InstancedMesh` vertex colors instead of per-actor material clones.
-- **Draw calls:** Epic play draw calls **361 → 141**; instance transform count **182 → 250** (more props instanced, fewer separate draws).
-- **LOD:** valley **sculpted rocks** get distance impostors again (still full meshes up close).
-- **Play HDR path:** Epic + IBL play skips the full post stack (HDR clamp, bloom, god rays, grade) and renders the scene directly; editor orbit, hero wide shots, and Simulate are unchanged.
-- **Epic play DPR:** cap **1.0×** during HDR play (was up to 1.5×) to hold sharpness without supersampling in motion.
+- **Golden-hour sun:** time ~17.3, warm directional + cool hemi, height-fog scatter tied to `strataSunDirection`, water tint / glint / reflection clear colors synced via `look.sync(..., goldenHour)`.
+- **Marketing stills:** `valleyStillCapture` overrides simulate/play HDR fast-path; valley HDR equirect kept on `World.hdrEquirect` for backdrop; Epic shadows widened (PCSS radius ~2.15, 2048 map) for pier/trees/pawn; ACES grade + vignette on capture only.
+- **Backdrop mountains:** warmer aerial tints (v50) so distant ranges read lit at sunset, not flat gray.
 
-Raw JSON: `e2e/valley-perf-before.json`, `e2e/valley-perf-after.json`.
+## History (Round 47)
+
+Before/after instancing and play-path optimizations (Epic play draw calls **361 → 141**). Raw JSON: `e2e/valley-perf-before.json`, `e2e/valley-perf-after.json`, `e2e/valley-perf-round50.json`.

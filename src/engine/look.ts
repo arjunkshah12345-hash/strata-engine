@@ -82,7 +82,7 @@ function installLook(){
 	fogFactor *= 1.0 - strataBackdrop * 0.82;
 	fogFactor = min( fogFactor, 0.82 );
 	float strataRange = clamp( strataCamDist / 260.0, 0.0, 1.0 );
-	vec3 strataAir = mix( vec3( 0.34, 0.50, 0.62 ), fogColor, 0.1 + strataRange * 0.2 );
+	vec3 strataAir = mix( vec3( 0.38, 0.52, 0.66 ), fogColor, 0.12 + strataRange * 0.22 );
 	vec3 strataView = normalize( cameraPosition - vStrataWorld );
 	float strataScatter = pow( max( dot( strataView, normalize( strataSunDirection ) ), 0.0 ), 14.0 );
 	vec3 strataFogColor = strataAir + strataSunColor * strataScatter * ( 0.05 + strataHorizon * 0.03 );
@@ -529,8 +529,10 @@ uniform float strataPlanes;
 uniform vec2 resolution;
 uniform vec2 reflectionResolution;
 uniform vec3 waterColor;
+uniform vec3 waterSkyTint;
 uniform vec3 sunDirection;
 uniform vec3 sunColor;
+uniform float sunGlint;
 uniform float cameraNear;
 uniform float cameraFar;
 varying vec3 vWorld;
@@ -603,7 +605,7 @@ void main() {
     float shore = 1.0 - smoothstep( 0.0, 0.035, separation );
     float throughLuma = dot( through, vec3( 0.299, 0.587, 0.114 ) );
     shore *= 1.0 - smoothstep( 0.7, 0.95, throughLuma );
-    vec3 skyReflect = vec3( 0.48, 0.64, 0.78 );
+    vec3 skyReflect = waterSkyTint;
     reflected = mix( mirror, skyReflect, 0.018 + ( 1.0 - fresnel ) * 0.012 );
     vec3 shallowTint = mix( vec3( 0.12, 0.52, 0.58 ), vec3( 0.06, 0.32, 0.44 ), optical * 0.65 );
     vec3 shallow = mix( through * shallowTint + deep * 0.12, deep, optical * 0.42 );
@@ -615,9 +617,9 @@ void main() {
   }
   vec3 color = mix( refracted, reflected, clamp( fresnel * 1.08, 0.0, 1.0 ) );
   vec3 halfDir = normalize( viewDir + normalize( sunDirection ) );
-  color += sunColor * pow( max( dot( normal, halfDir ), 0.0 ), 72.0 ) * 0.22;
+  color += sunColor * pow( max( dot( normal, halfDir ), 0.0 ), 64.0 ) * sunGlint;
   float strataHaze = smoothstep( 32.0, 150.0, distance( cameraPosition, vWorld ) );
-  color = mix( color, vec3( 0.42, 0.55, 0.66 ), strataHaze * 0.22 );
+  color = mix( color, waterSkyTint, strataHaze * 0.24 );
   gl_FragColor = vec4( color, 1.0 );
   #include <tonemapping_fragment>
   #include <colorspace_fragment>
@@ -628,7 +630,7 @@ export type Look = {
   grass:THREE.InstancedMesh
   cover:THREE.InstancedMesh
   water:THREE.Mesh
-  sync(direction:THREE.Vector3,color:THREE.Color):void
+  sync(direction:THREE.Vector3,color:THREE.Color,goldenHour?:number):void
   setQuality(level:number):void
   setPlayLean(lean:boolean):void
   setBenchMode(bench:boolean):void
@@ -659,6 +661,10 @@ export function createLook(options:{
   const textureMatrix=new THREE.Matrix4()
   const textureMatrixUniform={value:textureMatrix}
   const waterColorUniform={value:new THREE.Color('#0a4554')}
+  const waterSkyTintUniform={value:new THREE.Color('#7ab0d0')}
+  const sunGlintUniform={value:.22}
+  const waterClearRefract=new THREE.Color('#0a4554')
+  const waterClearReflect=new THREE.Color('#8eb6d4')
   const waterNormalUniform={value:valleyWaterNormalTexture()}
   const depth=new THREE.DepthTexture(4,4)
   const refraction=new THREE.WebGLRenderTarget(4,4,{type:THREE.HalfFloatType,samples:0,depthBuffer:true,depthTexture:depth})
@@ -682,9 +688,11 @@ export function createLook(options:{
       resolution:resolutionUniform,
       reflectionResolution:reflectionResolutionUniform,
       waterColor:waterColorUniform,
+      waterSkyTint:waterSkyTintUniform,
       waterNormalMap:waterNormalUniform,
       sunDirection:strataSunDirectionUniform,
       sunColor:strataSunColorUniform,
+      sunGlint:sunGlintUniform,
       cameraNear:nearUniform,
       cameraFar:farUniform,
     }]),
@@ -705,6 +713,8 @@ export function createLook(options:{
     shader.uniforms.resolution=resolutionUniform
     shader.uniforms.reflectionResolution=reflectionResolutionUniform
     shader.uniforms.waterColor=waterColorUniform
+    shader.uniforms.waterSkyTint=waterSkyTintUniform
+    shader.uniforms.sunGlint=sunGlintUniform
     shader.uniforms.waterNormalMap=waterNormalUniform
     shader.uniforms.cameraNear=nearUniform
     shader.uniforms.cameraFar=farUniform
@@ -775,7 +785,7 @@ export function createLook(options:{
       renderer.xr.enabled=false
       renderer.shadowMap.autoUpdate=false
       renderer.autoClear=true
-      renderer.setClearColor('#0a4554',1)
+      renderer.setClearColor(waterClearRefract,1)
       renderer.setRenderTarget(refraction)
       renderer.clear(true,true,true)
       renderer.render(scene,camera)
@@ -815,7 +825,7 @@ export function createLook(options:{
         projection.elements[6]=clipPlane.y
         projection.elements[10]=clipPlane.z+1-0.003
         projection.elements[14]=clipPlane.w
-        renderer.setClearColor('#8eb6d4',1)
+        renderer.setClearColor(waterClearReflect,1)
         renderer.setRenderTarget(reflection)
         renderer.clear(true,true,true)
         renderer.render(scene,mirrorCamera)
@@ -854,7 +864,16 @@ export function createLook(options:{
 
   return {
     terrain,grass,cover,water,
-    sync(direction,color){strataSunDirection.copy(direction);strataSunColor.copy(color)},
+    sync(direction,color,goldenHour=0){
+      strataSunDirection.copy(direction)
+      strataSunColor.copy(color)
+      const g=THREE.MathUtils.clamp(goldenHour,0,1)
+      waterColorUniform.value.setRGB(.04+g*.14,.14+g*.26,.3-g*.08)
+      waterSkyTintUniform.value.setRGB(.38+g*.22,.52+g*.14,.68-g*.06)
+      waterClearRefract.setRGB(.04+g*.1,.16+g*.18,.28-g*.06)
+      waterClearReflect.copy(waterSkyTintUniform.value).lerp(new THREE.Color('#ffd8a8'),g*.35)
+      sunGlintUniform.value=.18+g*.28
+    },
     setPlayLean(lean){playLean=lean;grass.count=grassForLevel();cover.count=coverForLevel();grass.computeBoundingSphere();cover.computeBoundingSphere();resize(width,height)},
     setBenchMode(bench){benchMode=bench;if(bench){water.visible=false;grass.visible=false;cover.visible=false}},
     replantGrass(){const blockers=blockerList();plantGrass(grass,surface,blockers);plantCover(cover,surface,blockers);grass.count=grassForLevel();cover.count=coverForLevel();grass.computeBoundingSphere();cover.computeBoundingSphere()},

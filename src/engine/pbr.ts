@@ -216,7 +216,7 @@ strataLit += strataSunColor * strataRim * ( 1.0 - strataAerial * 0.85 ) * 0.05;
 gl_FragColor = vec4( strataLit, diffuseColor.a );`,
     )
   }
-  material.customProgramCacheKey=()=>`strata-backdrop-v48d-${highlight}-${shadow}-${scale}`
+  material.customProgramCacheKey=()=>`strata-backdrop-v50-${highlight}-${shadow}-${scale}`
 }
 
 function valleyBackdropRockSource(){
@@ -237,13 +237,13 @@ function valleyBackdropRockSource(){
 /** Distant lit mountains: triplanar rock, forested foothills, snow line, aerial blue-grey. */
 export function valleyBackdropMountainMaterial(variant:0|1=0){
   const cached=backdropMaterials[variant]
-  if(cached&&cached.userData.strataBackdrop==='v48d')return cached
+  if(cached&&cached.userData.strataBackdrop==='v50')return cached
   const base=valleyBackdropRockSource()
   const tints=variant===0
-    ? ['vec3(0.58, 0.60, 0.62)', 'vec3(0.34, 0.38, 0.40)'] as const
-    : ['vec3(0.52, 0.56, 0.60)', 'vec3(0.30, 0.35, 0.40)'] as const
+    ? ['vec3(0.64, 0.56, 0.48)', 'vec3(0.36, 0.36, 0.38)'] as const
+    : ['vec3(0.58, 0.54, 0.52)', 'vec3(0.32, 0.34, 0.38)'] as const
   installBackdropAerial(base,.24,tints[0],tints[1])
-  base.userData.strataBackdrop='v48d'
+  base.userData.strataBackdrop='v50'
   backdropMaterials[variant]=base
   return base
 }
@@ -582,7 +582,9 @@ export function applyQuaterniusTree(root:THREE.Object3D){
 
 const hdrCache=new Map<string,THREE.Texture>()
 
-export async function loadHdriEnvironment(url:string,pmrem:THREE.PMREMGenerator){
+export type HdriEnvironment={target:THREE.WebGLRenderTarget,texture:THREE.Texture,equirect:THREE.Texture}
+
+export async function loadHdriEnvironment(url:string,pmrem:THREE.PMREMGenerator):Promise<HdriEnvironment>{
   let hdr=hdrCache.get(url)
   if(!hdr){
     const {RGBELoader}=await import('three/examples/jsm/loaders/RGBELoader.js')
@@ -591,8 +593,8 @@ export async function loadHdriEnvironment(url:string,pmrem:THREE.PMREMGenerator)
     hdrCache.set(url,raw)
     hdr=raw
   }
-  const env=pmrem.fromEquirectangular(hdr)
-  return env
+  const target=pmrem.fromEquirectangular(hdr)
+  return {target,texture:target.texture,equirect:hdr}
 }
 
 export function cachedHdriTexture(url:string){
