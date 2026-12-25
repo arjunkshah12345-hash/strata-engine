@@ -129,6 +129,36 @@ function appendValleyPier(actors:Actor[],ground:(x:number,z:number)=>number,brid
   addStairs(spanX*.5+.04,1,Math.max(ground(spanX*.5+.85,bridgeZ),-1.18))
 }
 
+function appendSkiff(actors:Actor[], bridgeZ:number, deckY:number, props:WoodProps, dark:WoodProps){
+  const bowX=3.35, moorZ=bridgeZ+1.65, waterY=-1.31
+  woodPlatform(actors,bowX,moorZ,waterY+.1,[1.05,.12,1.55],dark,'Skiff hull')
+  woodPlatform(actors,bowX-.34,moorZ,waterY+.16,[.14,.08,1.45],props,'Skiff rail port')
+  woodPlatform(actors,bowX+.34,moorZ,waterY+.16,[.14,.08,1.45],props,'Skiff rail starboard')
+  woodPlatform(actors,bowX,moorZ-.78,waterY+.22,[.08,.08,.62],props,'Skiff bow')
+  woodPlatform(actors,bowX,moorZ+waterY*.04,waterY+.42,[.08,1.05,.08],dark,'Skiff mast')
+  woodPlatform(actors,bowX,moorZ,deckY+.04,[.16,.08,.16],dark,'Mooring post')
+  woodPlatform(actors,bowX-.02,moorZ+.08,deckY,[.55,.04,.04],props,'Mooring line')
+}
+
+function appendLakesideCabin(actors:Actor[],ground:(x:number,z:number)=>number){
+  const light:WoodProps={color:woodTint,map:woodMap,roughness:.74}
+  const dark:WoodProps={color:woodDark,map:woodMap,roughness:.82}
+  const [cx,cz]=inland(-5.35,7.95,ground,.1)
+  const floor=ground(cx,cz)
+  woodPlatform(actors,cx,cz,floor,[1.35,.12,1.18],dark,'Cabin floor')
+  const wallH=1.22
+  for(const [wx,wz,label] of [[cx-.62,cz,'Cabin wall west'],[cx+.62,cz,'Cabin wall east'],[cx,cz-.58,'Cabin wall north'],[cx,cz+.58,'Cabin wall south']] as const){
+    woodPlatform(actors,wx,wz,floor+wallH*.5,[.12,wallH,.92],light,label)
+  }
+  woodPlatform(actors,cx,cz,floor+wallH+.18,[1.5,.14,1.32],dark,'Cabin roof')
+  woodPlatform(actors,cx+.62,cz,floor+wallH*.42,[.08,.62,.08],dark,'Cabin door frame')
+  woodPlatform(actors,cx+.38,cz,floor+.72,[.14,.18,.05],{color:'#ffc878',map:woodMap,roughness:.42},'Cabin window glow')
+  actors.push({
+    ...actor('Lamp',cx+.38,cz,floor+.62),
+    color:'#ffb86a',intensity:4.2,name:'Cabin hearth',
+  })
+}
+
 function spinGraph():Blueprint {
   return {
     nodes:[
@@ -264,19 +294,19 @@ export const valleyHeroShot:ValleyShotConfig={
   exposure:.92,
 }
 
-/** Elevated establishing shot — whole island, pier, forest, water, and layered backdrop ranges. */
+/** Establishing shot — hero island in the foreground third, lake islets, shore hills, and layered ranges. */
 export const valleyWideShot:ValleyShotConfig={
-  fov:54,
-  pawnX:-.92,
-  pawnZ:.06,
-  pawnYaw:.94,
-  camera:[11.4,17.2,34.8],
-  target:[.35,2.1,-7.8],
+  fov:48,
+  pawnX:-1.12,
+  pawnZ:.28,
+  pawnYaw:.82,
+  camera:[26.5,9.8,34.2],
+  target:[1.6,3.85,-9.5],
   worldSpaceCamera:true,
   showWater:true,
-  time:17.28,
-  fog:.00088,
-  exposure:.94,
+  time:17.12,
+  fog:.00108,
+  exposure:.93,
 }
 
 export function buildValleyScene():Scene {
@@ -301,7 +331,11 @@ export function buildValleyScene():Scene {
   let pierPeak=-10
   for(let x=-4.1;x<=4.1;x+=.35)pierPeak=Math.max(pierPeak,ground(x,bridgeZ))
   const deckY=pierPeak+.16
+  const pierWood:WoodProps={color:woodTint,map:woodMap,roughness:.72}
+  const pierDark:WoodProps={color:woodDark,map:woodMap,roughness:.84}
   appendValleyPier(actors,ground,bridgeZ,deckY)
+  appendSkiff(actors,bridgeZ,deckY,pierWood,pierDark)
+  appendLakesideCabin(actors,ground)
 
   const pathSteps=[[4.6,6.4],[4.4,4.6],[4.4,2.2],[3.9,-.5],[2.6,-3.2],[1,-5.6],[-1.8,-7.2],[-3.6,-6.6]] as const
   pathSteps.forEach(([x,z],index)=>{
@@ -392,6 +426,19 @@ export function buildValleyScene():Scene {
     const [tx,tz]=inland(7.1,4.6,ground,.16)
     tree(actors,tx,tz,'/assets/trees/oak.glb',1.28,ground)
     actors[actors.length-1]!.scale=[1.18,1.48,1.18]
+  }
+  for(const [tx,tz] of [[-7.4,7.35],[-6.8,6.85],[-5.9,7.55],[7.6,6.95],[6.9,7.4],[-7.8,-5.9],[7.3,-7.2]] as const){
+    const [bx,bz]=inland(tx,tz,ground,.06)
+    tree(actors,bx,bz,'/assets/trees/birch.glb',.88,ground)
+    actors[actors.length-1]!.scale=[.82,1.02,.82]
+  }
+  {
+    const [wx,wz]=inland(6.85,-7.35,ground,.14)
+    actors.push({
+      ...actor('Tower',wx,wz,ground(wx,wz)),
+      scale:[.42,.42,.42],color:'#9a9088',name:'Ruined watchtower',
+    })
+    actors.push({...actor('Lamp',wx,wz,ground(wx,wz)+3.35),color:'#ffd090',intensity:3.4,name:'Watchtower beacon'})
   }
   for(const [x,z,s] of [[-3.6,2.9,.76],[-5.2,.6,.72],[-6.4,4.5,.82],[5.4,-2.5,.7],[3.6,-7.9,.66],[-2.5,-5.8,.76],[7.4,3.8,.8],[-8.4,1.4,.7],[-6.2,6.0,.62],[7.0,5.8,.7],[6.0,-5.0,.66]] as const){
     const [bx,bz]=inland(x,z,ground,.08)

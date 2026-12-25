@@ -13,6 +13,7 @@ import { SMAAPass } from 'three/examples/jsm/postprocessing/SMAAPass.js'
 import { TerrainSurface, type Terrain } from './terrain'
 import { createLook, type Look } from './look'
 import { buildValleyBackdropMountains } from './backdrop-mountains'
+import { buildValleyWorldComposition, tickValleyBirds } from './valley-world'
 import { cachedHdriTexture, hdriExposureScale, loadHdriEnvironment, valleyBackdropMountainMaterial } from './pbr'
 import { defaultBody, type BodySettings } from './body'
 import type { Simulation, WorkerSimulation } from './physics'
@@ -1301,6 +1302,12 @@ export class World {
   spectatorPlay=false
   heroStill=false
   valleyStillCapture=false
+  private valleyWorld?:THREE.Group
+  ensureValleyWorld(){
+    if(this.valleyWorld)return
+    const shore=valleyBackdropMountainMaterial(0)
+    this.valleyWorld=buildValleyWorldComposition(this.scene,shore)
+  }
   setValleyStillCapture(on:boolean){
     this.valleyStillCapture=on
     const ibl=this.settings.ibl
@@ -1575,7 +1582,10 @@ export class World {
   render(time:number){
     const dt=this.shown?Math.min(.05,Math.max(0,time-this.shown)):0
     this.shown=time
-    if(!this.benchOrbit)tickEmitters(this.objects,dt,this.quality)
+    if(!this.benchOrbit){
+      tickEmitters(this.objects,dt,this.quality)
+      if(this.valleyWorld)tickValleyBirds(this.valleyWorld,time)
+    }
     this.clock.value=time
     strataWindTime.value=time
     if(this.envDirty)this.refreshEnvironment()

@@ -39,7 +39,7 @@ function ridgedMultifractal(x: number, z: number, seed = 0) {
   return sum
 }
 
-type MassSpec = {
+export type ValleyMassSpec = {
   bearing: number
   centerDistance: number
   arcWidth: number
@@ -48,6 +48,9 @@ type MassSpec = {
   seed: number
   segU: number
   segV: number
+  /** Optional Y floor (lake shoreline masses). */
+  floorY?: number
+  meshPrefix?: string
 }
 
 function peakHeight(worldX: number, worldZ: number, maxPeak: number, seed: number) {
@@ -64,8 +67,8 @@ function peakHeight(worldX: number, worldZ: number, maxPeak: number, seed: numbe
   return THREE.MathUtils.lerp(-4.5, crest, THREE.MathUtils.smoothstep(land, 0.1, 0.62))
 }
 
-function buildMountainMass(material: THREE.Material, spec: MassSpec) {
-  const { bearing, centerDistance, arcWidth, radialDepth, maxPeak, seed, segU, segV } = spec
+export function buildValleyMountainMass(material: THREE.Material, spec: ValleyMassSpec) {
+  const { bearing, centerDistance, arcWidth, radialDepth, maxPeak, seed, segU, segV, floorY } = spec
   const positions: number[] = []
   const indices: number[] = []
   const stride = segU + 1
@@ -80,7 +83,8 @@ function buildMountainMass(material: THREE.Material, spec: MassSpec) {
       const edgeU = Math.pow(Math.sin(Math.PI * u), 0.72)
       const edgeV = Math.pow(Math.sin(Math.PI * v), 0.85)
       const belt = edgeU * edgeV
-      const y = peakHeight(x, z, maxPeak, seed) * belt
+      let y = peakHeight(x, z, maxPeak, seed) * belt
+      if(floorY!==undefined)y=Math.max(y,floorY)
       positions.push(x, y, z)
     }
   }
@@ -96,7 +100,7 @@ function buildMountainMass(material: THREE.Material, spec: MassSpec) {
   geometry.setIndex(indices)
   geometry.computeVertexNormals()
   const mesh = new THREE.Mesh(geometry, material)
-  mesh.name = `valleyMountain_${spec.seed.toFixed(2)}`
+  mesh.name = `${spec.meshPrefix??'valleyMountain'}_${spec.seed.toFixed(2)}`
   mesh.castShadow = true
   mesh.receiveShadow = true
   mesh.layers.set(2)
@@ -115,7 +119,7 @@ export function buildValleyBackdropMountains(
   group.layers.set(2)
   group.frustumCulled = false
 
-  const masses: MassSpec[] = [
+  const masses: ValleyMassSpec[] = [
     { bearing: Math.PI + 0.18, centerDistance: 430, arcWidth: 0.42, radialDepth: 195, maxPeak: 46, seed: 0.35, segU: 108, segV: 50 },
     { bearing: Math.PI - 0.22, centerDistance: 505, arcWidth: 0.38, radialDepth: 225, maxPeak: 50, seed: 1.15, segU: 104, segV: 46 },
     { bearing: Math.PI + 0.52, centerDistance: 575, arcWidth: 0.34, radialDepth: 190, maxPeak: 44, seed: 2.05, segU: 92, segV: 42 },
@@ -129,7 +133,7 @@ export function buildValleyBackdropMountains(
   const farMaterials = new Set([4, 5, 6, 7])
   masses.forEach((spec, index) => {
     const mat = farMaterials.has(index) ? materialFar : materialNear
-    group.add(buildMountainMass(mat, spec))
+    group.add(buildValleyMountainMass(mat, spec))
   })
 
   scene.add(group)

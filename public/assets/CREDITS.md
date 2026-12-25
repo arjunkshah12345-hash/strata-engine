@@ -1,4 +1,6 @@
-# Bundled CC0 art (Round 20)
+# Bundled CC0 art (Round 20 / Round 49)
+
+Round 49 Strata Valley shoreline hills, lake islets, skiff, lakeside cabin, and bird flocks are procedural/editor-placed geometry using the existing PBR and Kenney assets below (no new downloads).
 
 All files below are stored under `public/assets/` and ship with the editor. Total download size is under 25 MiB (PBR valley pack under `pbr/` is ~12 MiB).
 

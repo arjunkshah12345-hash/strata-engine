@@ -888,7 +888,9 @@ function rebuild(){
   selection=selection.filter(index=>!!doc.actors[index])
   if(!selection.includes(selected))selected=selection.at(-1)??-1
   world.setTerrain(doc.terrain)
-  gizmo.detach();world.load(doc.actors,playing,spectator);world.apply({...doc.settings,time:displayTime});showSelection()
+  gizmo.detach()
+  if(doc.settings.ibl?.includes('valley_sky'))world.ensureValleyWorld()
+  world.load(doc.actors,playing,spectator);world.apply({...doc.settings,time:displayTime});showSelection()
   get('dirty').textContent=JSON.stringify(doc)===saved?'':' •'
   get<HTMLButtonElement>('undo').disabled=!past.length
   get<HTMLButtonElement>('redo').disabled=!future.length
