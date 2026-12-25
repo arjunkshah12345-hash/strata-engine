@@ -20,7 +20,7 @@ import type { Simulation, WorkerSimulation } from './physics'
 import { instantiateModel, tickModel } from './models'
 import { beginActorAudio, bindListener, playActorSound, retainAudio, stopActorAudio } from './audio'
 import { actorUsesArt } from './builtin-assets'
-import { disposeCharacter, makeCharacter, posePawnIdle, tickPawn } from './pawn'
+import { applyPawnSecondary, disposeCharacter, makeCharacter, pawnLocomotionState, posePawnIdle, tickPawn } from './pawn'
 import { createEmitter, tickEmitters } from './particles'
 import { bindScripts, type ScriptSession } from './scripting'
 import { strataWindTime } from './sun-sync'
@@ -1209,6 +1209,15 @@ export class World {
     if(this.pawnKind!=='third')return
     tickPawn(this.pawn,seconds,horizontalSpeed,running,this.pawnAirborne())
   }
+  syncPawnSecondary(seconds:number,lookAt:THREE.Vector3){
+    if(this.pawnKind!=='third'||!this.pawn)return
+    applyPawnSecondary(this.pawn,seconds,{
+      lookAt,
+      airborne:this.pawnAirborne(),
+      sampleGround:(x,z)=>this.terrain.height(x,z),
+    })
+  }
+  pawnAnimState(){return pawnLocomotionState(this.pawn)}
   animate(time:number,seconds:number){
     for(const actor of this.live){
       if(actor.destroyed||actor.collected)continue
@@ -1291,6 +1300,7 @@ export class World {
     const span=hit?Math.max(.9,hit.distance-.4):distance
     this.camera.position.copy(this.aimAt).addScaledVector(this.aimDir,span).addScaledVector(this.camRight,-.28)
     this.camera.lookAt(this.aimAt)
+    this.syncPawnSecondary(1/60,this.camera.position)
   }
   step(delta:THREE.Vector3,jump:boolean,spectator=false){
     const point=this.eye

@@ -3,12 +3,31 @@ import { clone } from 'three/examples/jsm/utils/SkeletonUtils.js'
 import { PAWN_ASSET } from './builtin-assets'
 import { getPreparedModel, tickModel } from './models'
 
+export type PawnLocomotion = 'idle' | 'walk' | 'run' | 'jump'
+
 export type PawnRig = THREE.Group & {
   userData: {
     pawnMixer: THREE.AnimationMixer
-    pawnActions: { idle: THREE.AnimationAction, walk: THREE.AnimationAction, run: THREE.AnimationAction, jump: THREE.AnimationAction }
-    pawnState: 'idle' | 'walk' | 'run' | 'jump'
+    pawnActions: Record<PawnLocomotion, THREE.AnimationAction>
+    pawnState: PawnLocomotion
+    pawnBones?: PawnBoneRefs
+    pawnBoneBase?: { hipsY: number, neck: THREE.Euler, head: THREE.Euler }
+    pawnLook?: { yaw: number, pitch: number }
+    pawnLookApplied?: { yaw: number, pitch: number, headYaw: number }
+    pawnTilt?: { pitch: number, roll: number }
+    pawnTiltApplied?: { pitch: number, roll: number }
+    pawnGround?: { lift: number }
+    pawnGroundApplied?: number
+    footLift: number
   }
+}
+
+type PawnBoneRefs = {
+  hips?: THREE.Bone
+  neck?: THREE.Bone
+  head?: THREE.Bone
+  footL?: THREE.Bone
+  footR?: THREE.Bone
 }
 
 const clipMatchers = {
@@ -18,7 +37,15 @@ const clipMatchers = {
   jump: /jump/i,
 }
 
+/** Relaxed idle frame on the pier hero (main Idle clip, weight shifted, gaze toward the lake). */
+export const PAWN_MARKETING_IDLE_TIME = 1.14
+
 const legacyMeshName = /collider|collision|hitbox|proxy|physics|capsule/i
+
+const tmpForward = new THREE.Vector3()
+const tmpWorld = new THREE.Vector3()
+const tmpFootL = new THREE.Vector3()
+const tmpFootR = new THREE.Vector3()
 
 function stripLegacyPawnMeshes(root: THREE.Object3D) {
   root.traverse(object => {
@@ -76,16 +103,48 @@ function addContactShadow(root: THREE.Object3D) {
   root.add(shadow)
 }
 
+function bindPawnBones(root: THREE.Object3D) {
+  const refs: PawnBoneRefs = {}
+  root.traverse(node => {
+    if (!(node instanceof THREE.Bone)) return
+    if (node.name === 'Hips') refs.hips = node
+    else if (node.name === 'Neck') refs.neck = node
+    else if (node.name === 'Head') refs.head = node
+    else if (node.name === 'Foot.L') refs.footL = node
+    else if (node.name === 'Foot.R') refs.footR = node
+  })
+  return refs
+}
+
 function pickClip(clips: Map<string, THREE.AnimationClip>, key: keyof typeof clipMatchers) {
+  if (key === 'idle') {
+    for (const [name, clip] of clips) {
+      if ((name.endsWith('|Idle') || name === 'Idle') && !/neutral|gun|sword|shoot/i.test(name)) return clip
+    }
+    for (const [name, clip] of clips) {
+      if (/Idle_Neutral$/i.test(name) || name.endsWith('|Idle_Neutral')) return clip
+    }
+  }
   const token = key.charAt(0).toUpperCase() + key.slice(1)
   const exact = new RegExp(`(^|\\|)${token}$`, 'i')
   let loose: THREE.AnimationClip | undefined
   for (const [name, clip] of clips) {
     if (!clipMatchers[key].test(name)) continue
+    if (/gun|sword|shoot/i.test(name)) continue
     if (exact.test(name) || name === token) return clip
     loose ??= clip
   }
   return loose ?? clips.values().next().value
+}
+
+function crossfadeDuration(from: PawnLocomotion, to: PawnLocomotion) {
+  if (to === 'jump' || from === 'jump') return from === 'jump' ? .22 : .11
+  if (from === 'idle' && to === 'run') return .24
+  if (from === 'run' && to === 'idle') return .26
+  if (from === 'walk' && to === 'run') return .15
+  if (from === 'run' && to === 'walk') return .17
+  if (from === 'idle' || to === 'idle') return .24
+  return .2
 }
 
 export function makeCharacter(_color: string) {
@@ -112,12 +171,29 @@ export function makeCharacter(_color: string) {
     action.setLoop(THREE.LoopRepeat, Infinity)
     action.enabled = true
   }
-  jump.setLoop(THREE.LoopOnce, 1)
-  jump.clampWhenFinished = true
+  if (jumpClip) {
+    jump.setLoop(THREE.LoopOnce, 1)
+    jump.clampWhenFinished = true
+  } else {
+    jump.setLoop(THREE.LoopRepeat, Infinity)
+    jump.timeScale = 1.18
+  }
   idle.play()
+  const bones = bindPawnBones(root)
   root.userData.pawnMixer = mixer
   root.userData.pawnActions = { idle, walk, run, jump }
   root.userData.pawnState = 'idle'
+  root.userData.pawnBones = bones
+  root.userData.pawnLook = { yaw: 0, pitch: 0 }
+  root.userData.pawnTilt = { pitch: 0, roll: 0 }
+  root.userData.pawnGround = { lift: 0 }
+  if (bones.hips && bones.neck && bones.head) {
+    root.userData.pawnBoneBase = {
+      hipsY: bones.hips.position.y,
+      neck: bones.neck.rotation.clone(),
+      head: bones.head.rotation.clone(),
+    }
+  }
   stripLegacyPawnMeshes(root)
   root.updateMatrixWorld(true)
   const bounds = new THREE.Box3().setFromObject(root)
@@ -127,26 +203,166 @@ export function makeCharacter(_color: string) {
   return root
 }
 
-function crossfade(rig: PawnRig, next: 'idle' | 'walk' | 'run' | 'jump', duration = .2) {
+function crossfade(rig: PawnRig, next: PawnLocomotion, duration?: number) {
   if (rig.userData.pawnState === next) return
   const actions = rig.userData.pawnActions
   const from = actions[rig.userData.pawnState]
   const to = actions[next]
+  const span = duration ?? crossfadeDuration(rig.userData.pawnState, next)
+  to.paused = false
   to.reset().play()
-  from.crossFadeTo(to, duration, false)
+  from.crossFadeTo(to, span, false)
   rig.userData.pawnState = next
 }
 
-export function posePawnIdle(rig: THREE.Group | undefined, time = .42) {
+export type PawnSecondaryOpts = {
+  lookAt?: THREE.Vector3
+  sampleGround?: (x: number, z: number) => number
+  airborne?: boolean
+  snap?: boolean
+}
+
+function damp(current: number, target: number, dt: number, speed: number) {
+  const t = 1 - Math.exp(-speed * dt)
+  return current + (target - current) * t
+}
+
+function clearPawnSecondaryOffsets(pawn: PawnRig) {
+  const bones = pawn.userData.pawnBones
+  if (!bones?.hips || !bones.neck || !bones.head) return
+  const lookPrev = pawn.userData.pawnLookApplied
+  if (lookPrev) {
+    bones.neck.rotation.y -= lookPrev.yaw
+    bones.head.rotation.x -= lookPrev.pitch
+    bones.head.rotation.y -= lookPrev.headYaw
+  }
+  const tiltPrev = pawn.userData.pawnTiltApplied
+  if (tiltPrev) {
+    bones.hips.rotation.x -= tiltPrev.pitch
+    bones.hips.rotation.z -= tiltPrev.roll
+  }
+  const liftPrev = pawn.userData.pawnGroundApplied ?? 0
+  if (liftPrev) bones.hips.position.y -= liftPrev
+}
+
+export function applyPawnSecondary(rig: THREE.Group | undefined, dt: number, opts: PawnSecondaryOpts) {
+  if (!rig) return
+  const pawn = rig as PawnRig
+  const bones = pawn.userData.pawnBones
+  if (!bones?.hips || !bones.neck || !bones.head) return
+  clearPawnSecondaryOffsets(pawn)
+  const state = pawn.userData.pawnState
+  const look = pawn.userData.pawnLook ?? { yaw: 0, pitch: 0 }
+  const tilt = pawn.userData.pawnTilt ?? { pitch: 0, roll: 0 }
+  const ground = pawn.userData.pawnGround ?? { lift: 0 }
+  pawn.userData.pawnLook = look
+  pawn.userData.pawnTilt = tilt
+  pawn.userData.pawnGround = ground
+
+  const lookWeight = opts.airborne ? .12 : state === 'run' ? .28 : state === 'walk' ? .42 : .58
+  let targetYaw = 0
+  let targetPitch = 0
+  if (opts.lookAt) {
+    bones.neck.getWorldPosition(tmpWorld)
+    tmpForward.copy(opts.lookAt).sub(tmpWorld)
+    const localYaw = Math.atan2(tmpForward.x, tmpForward.z) - pawn.rotation.y
+    const horiz = Math.hypot(tmpForward.x, tmpForward.z)
+    targetYaw = THREE.MathUtils.clamp(localYaw, -.62, .62)
+    targetPitch = THREE.MathUtils.clamp(Math.atan2(-tmpForward.y, Math.max(horiz, .2)), -.32, .38)
+    targetYaw *= lookWeight
+    targetPitch *= lookWeight
+  }
+  if (opts.snap) {
+    look.yaw = targetYaw
+    look.pitch = targetPitch
+  } else {
+    look.yaw = damp(look.yaw, targetYaw, dt, 10)
+    look.pitch = damp(look.pitch, targetPitch, dt, 10)
+  }
+  const neckYaw = look.yaw * .55
+  const headPitch = look.pitch
+  const headYaw = look.yaw * .35
+  bones.neck.rotation.y += neckYaw
+  bones.head.rotation.x += headPitch
+  bones.head.rotation.y += headYaw
+  pawn.userData.pawnLookApplied = { yaw: neckYaw, pitch: headPitch, headYaw }
+
+  let targetLift = 0
+  let targetPitchTilt = 0
+  let targetRoll = 0
+  if (opts.sampleGround && bones.footL && bones.footR && !opts.airborne) {
+    pawn.updateMatrixWorld(true)
+    bones.footL.getWorldPosition(tmpFootL)
+    bones.footR.getWorldPosition(tmpFootR)
+    const gL = opts.sampleGround(tmpFootL.x, tmpFootL.z)
+    const gR = opts.sampleGround(tmpFootR.x, tmpFootR.z)
+    const errL = gL - tmpFootL.y
+    const errR = gR - tmpFootR.y
+    targetLift = THREE.MathUtils.clamp((errL + errR) * .42, -.14, .14)
+    const span = Math.max(.22, tmpFootR.distanceTo(tmpFootL))
+    targetRoll = THREE.MathUtils.clamp((errR - errL) / span, -.22, .22)
+    const fwd = tmpForward.set(0, 0, 1).applyAxisAngle(new THREE.Vector3(0, 1, 0), pawn.rotation.y)
+    const cx = (tmpFootL.x + tmpFootR.x) * .5
+    const cz = (tmpFootL.z + tmpFootR.z) * .5
+    const ahead = opts.sampleGround(cx + fwd.x * .38, cz + fwd.z * .38)
+    const behind = opts.sampleGround(cx - fwd.x * .38, cz - fwd.z * .38)
+    targetPitchTilt = THREE.MathUtils.clamp(Math.atan2(ahead - behind, .76), -.18, .18)
+    const moveWeight = state === 'idle' ? .85 : state === 'walk' ? .65 : .45
+    targetLift *= moveWeight
+    targetRoll *= moveWeight
+    targetPitchTilt *= moveWeight
+  }
+  if (opts.snap) {
+    ground.lift = targetLift
+    tilt.pitch = targetPitchTilt
+    tilt.roll = targetRoll
+  } else {
+    ground.lift = damp(ground.lift, targetLift, dt, 12)
+    tilt.pitch = damp(tilt.pitch, targetPitchTilt, dt, 9)
+    tilt.roll = damp(tilt.roll, targetRoll, dt, 9)
+  }
+  bones.hips.position.y += ground.lift
+  bones.hips.rotation.x += tilt.pitch
+  bones.hips.rotation.z += tilt.roll
+  pawn.userData.pawnGroundApplied = ground.lift
+  pawn.userData.pawnTiltApplied = { pitch: tilt.pitch, roll: tilt.roll }
+}
+
+/** Frozen walk phase + gaze target for pier stills (more natural than a bind-style idle). */
+export function posePawnMarketing(rig: THREE.Group | undefined, lookAt: THREE.Vector3, time = .26) {
   if (!rig) return
   const pawn = rig as PawnRig
   const mixer = pawn.userData.pawnMixer
   const actions = pawn.userData.pawnActions
   if (!mixer || !actions) return
+  clearPawnSecondaryOffsets(pawn)
+  pawn.userData.pawnLookApplied = undefined
+  pawn.userData.pawnTiltApplied = undefined
+  pawn.userData.pawnGroundApplied = 0
+  for (const action of Object.values(actions)) action.stop()
+  actions.walk.reset().play()
+  actions.walk.time = time
+  actions.walk.paused = true
+  pawn.userData.pawnState = 'walk'
+  mixer.update(0)
+  applyPawnSecondary(pawn, 0, { lookAt, snap: true })
+}
+
+export function posePawnIdle(rig: THREE.Group | undefined, time = PAWN_MARKETING_IDLE_TIME, lookAt?: THREE.Vector3) {
+  if (!rig) return
+  const pawn = rig as PawnRig
+  const mixer = pawn.userData.pawnMixer
+  const actions = pawn.userData.pawnActions
+  if (!mixer || !actions) return
+  clearPawnSecondaryOffsets(pawn)
+  pawn.userData.pawnLookApplied = undefined
+  pawn.userData.pawnTiltApplied = undefined
+  pawn.userData.pawnGroundApplied = 0
   for (const action of Object.values(actions)) action.stop()
   actions.idle.reset().play()
   pawn.userData.pawnState = 'idle'
   mixer.update(time)
+  applyPawnSecondary(pawn, 0, { lookAt, snap: true })
 }
 
 export function tickPawn(rig: THREE.Group | undefined, dt: number, horizontalSpeed: number, running: boolean, airborne: boolean) {
@@ -155,10 +371,15 @@ export function tickPawn(rig: THREE.Group | undefined, dt: number, horizontalSpe
   if (!pawn.userData.pawnMixer) return
   tickModel(pawn, dt)
   const move = horizontalSpeed > .35
-  if (airborne) crossfade(pawn, 'jump', .12)
+  if (airborne) crossfade(pawn, 'jump')
   else if (!move) crossfade(pawn, 'idle')
   else if (running && horizontalSpeed > 4.5) crossfade(pawn, 'run')
   else crossfade(pawn, 'walk')
+}
+
+export function pawnLocomotionState(rig: THREE.Group | undefined): PawnLocomotion | '' {
+  if (!rig) return ''
+  return (rig as PawnRig).userData.pawnState ?? ''
 }
 
 export function disposeCharacter(root: THREE.Object3D) {

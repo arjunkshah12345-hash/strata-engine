@@ -7,7 +7,7 @@ import * as THREE from 'three'
 import { createIcons, Save, Play, Square, Undo2, Redo2, Download, FolderOpen, Move, RotateCw, Scaling, Focus, Box, Boxes, Eye, EyeOff, Copy, Trash2, Plus, Search, ChevronDown, Settings2, Layers, Grid3X3, Mountain, Trees, Package, Lightbulb, Flag, Circle, Castle, PanelBottom, Maximize, MousePointer2, Coins, ArrowUpFromLine, Landmark, Magnet, Share2, Globe, Puzzle, Trophy, Timer, Link, Github, X, Code, FileCode, Sun, Flashlight, Lamp, Workflow, PersonStanding, Sparkles, Volume2, Image, Axis3d, Ghost, MapPin } from 'lucide'
 import { World, actor, beacon, course, valley, empty, laboratory, arena, platformer, playground, stress, kinds, behaviors, behaviorHelp, model, defaultSettings, normalizeSettings, applyLook, isLight, lightSettings, playerAnchor, type Actor, type Kind, type Scene, type Behavior, type Prefab, type CameraBookmark, type Level, type Settings } from './runtime'
 import { valleyHeroShot, valleyWideShot, type ValleyShotConfig } from './valley-scene'
-import { posePawnIdle } from './pawn'
+import { posePawnIdle, posePawnMarketing } from './pawn'
 import { prepareValleyPbr } from './look'
 import { childIndices, ensureActors, makeId, parentIndex, releaseRemoved, reparent, subtree, topmost, worldMatrix, writeLocal, linkObjects } from './hierarchy'
 
@@ -1703,7 +1703,7 @@ function setPlaying(next:boolean,simulate=false){
   if(playing){
     get('crosshair').classList.remove('on','hit')
     primeAudio()
-    releasePivot();orbit.saveState();gizmo.detach();world.outline.selectedObjects=[];oldGrid=grid.visible;grid.visible=false
+    releasePivot();orbit.saveState();gizmo.detach();gizmo.getHelper().visible=false;world.outline.selectedObjects=[];oldGrid=grid.visible;grid.visible=false
     if(spectator)get('hint').textContent='Simulation · Orbit to inspect · R restart · Esc discard'
     else{camera.fov=70;camera.updateProjectionMatrix()}
     playBook=projectLevels(doc)
@@ -1721,6 +1721,7 @@ function setPlaying(next:boolean,simulate=false){
       delete world.look.water.userData.strataCapture
       world.look.water.visible=true
     }
+    gizmo.getHelper().visible=true
     gizmo.getHelper().layers.set(0)
     playBook=[]
     runtimeLevel=null
@@ -2024,6 +2025,9 @@ function publishPlayProbes(){
     enemy.object.getWorldPosition(touchProbe)
     view.dataset.enemy=`${touchProbe.x.toFixed(3)},${touchProbe.y.toFixed(3)},${touchProbe.z.toFixed(3)}`
   }else delete view.dataset.enemy
+  const pawnState=world.pawnAnimState()
+  if(pawnState)view.dataset.pawnAnim=pawnState
+  else delete view.dataset.pawnAnim
 }
 /** Deterministic play steps for e2e (fixed 1/60 s per call). */
 function advancePlayFrames(count:number){
@@ -2146,7 +2150,8 @@ function stageValleyMarketingShot(shot:ValleyShotConfig){
   if(world.pawn){
     world.pawn.visible=true
     world.pawn.rotation.set(0,pawnYaw,0)
-    posePawnIdle(world.pawn)
+    const gaze=new THREE.Vector3(shot.target[0],deckTop+(shot.targetDeckY??.86),shot.target[2])
+    posePawnMarketing(world.pawn,gaze)
     const shadow=world.pawn.getObjectByName('pawnContactShadow')
     if(shadow)shadow.visible=false
     world.pawn.position.set(pawnX,deckTop,pawnZ)
@@ -2204,6 +2209,8 @@ function stageValleyMarketingShot(shot:ValleyShotConfig){
     playReady:()=>boolean
     restartPlay:()=>Promise<boolean>
     advancePlay:(frames:number)=>number
+    setPlayKeys:(keys:string[])=>void
+    setPlayLook:(nextYaw:number|null,nextPitch:number)=>void
     playTicks:()=>number
     poseSpectatorPawn:(x:number,y:number,z:number,yaw:number)=>void
     pawnMaterialReport:()=>{mesh:string,name:string,color:string,map:string|null,w:number,h:number,metalness?:number,roughness?:number,ymin?:number,ymax?:number}[]
@@ -2212,6 +2219,7 @@ function stageValleyMarketingShot(shot:ValleyShotConfig){
     lockQuality:()=>void
     prepareValleyCapture:()=>void
     hideCaptureMarkers:()=>void
+    hidePlayChrome:()=>void
     heroDebug:()=>{camera:[number,number,number],target:[number,number,number],fov:number,pawn:[number,number,number]|null,deck:number,pawnSize:[number,number,number]|null}
     valleyBackdropReport:()=>{ok:boolean,meshes:number,tris:number,sky:boolean,hit:boolean,hitDist:number}
     valleySceneDiag:()=>Record<string,unknown>
@@ -2229,6 +2237,16 @@ function stageValleyMarketingShot(shot:ValleyShotConfig){
     return playing&&!booting&&!!world.simulation
   },
   advancePlay:advancePlayFrames,
+  setPlayKeys:list=>{
+    keys.clear()
+    for(const key of list)keys.add(key)
+  },
+  setPlayLook:(nextYaw,nextPitch)=>{
+    if(nextYaw!==null)yaw=nextYaw
+    pitch=nextPitch
+    world.present(yaw,pitch)
+    publishPlayProbes()
+  },
   playTicks:()=>Math.floor(elapsed*60),
   poseSpectatorPawn:(x,y,z,yaw)=>{
     if(!world.pawn)return
@@ -2265,6 +2283,15 @@ function stageValleyMarketingShot(shot:ValleyShotConfig){
     world.look?.setPlayLean(true)
     world.setQuality(2)
     quality.value='2'
+  },
+  hidePlayChrome:()=>{
+    gizmo.detach()
+    gizmo.getHelper().visible=false
+    document.querySelector('#hint')?.setAttribute('hidden','')
+    document.querySelector('#fps')?.setAttribute('hidden','')
+    document.querySelector('#hud')?.setAttribute('hidden','')
+    const hud=document.querySelector('#gameHud') as HTMLElement|null
+    if(hud)hud.style.visibility='hidden'
   },
   hideCaptureMarkers:()=>{
     for(const actor of world.live){

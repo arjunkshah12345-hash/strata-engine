@@ -4,7 +4,7 @@
  * existing copy from node_modules or PLAYWRIGHT_CORE, then drives system Chrome.
  */
 import { execSync, spawn, spawnSync } from 'node:child_process'
-import { existsSync, readFileSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join as joinPath } from 'node:path'
 import { createRequire } from 'node:module'
@@ -929,6 +929,95 @@ async function testValleyHeroSky(browser) {
   }
 }
 
+async function testValleyPawnWalk(browser) {
+  const { context, page, errors } = await fresh(browser)
+  const shotPath = joinPath(root, 'docs/shots/play-walk.jpg')
+  try {
+    await openEditor(page, 'template=valley')
+    await enterPlay(page)
+    await page.waitForFunction(() => {
+      const raw = document.querySelector('#view')?.dataset.gltfReady ?? ''
+      const [ready, need] = raw.split('/').map(Number)
+      return need >= 8 && ready === need
+    }, null, { timeout: 45000 })
+    await waitPlayReady(page)
+  const start = await readPlay(page)
+    if (!start) throw new Error('valley play pose missing')
+    await page.evaluate(() => {
+      window.__strataE2e?.setPlayKeys?.(['w'])
+    })
+    let seenWalk = false
+    for (let step = 0; step < 360; step++) {
+      await page.evaluate(() => {
+        window.__strataE2e?.advancePlay?.(1)
+      })
+      const anim = await page.locator('#view').getAttribute('data-pawn-anim')
+      if (anim === 'walk' || anim === 'run') seenWalk = true
+    }
+    await page.evaluate(() => {
+      window.__strataE2e?.setPlayKeys?.(['w', 'shift'])
+    })
+    for (let step = 0; step < 80; step++) {
+      await page.evaluate(() => window.__strataE2e?.advancePlay?.(1))
+    }
+    let seenRun = false
+    for (let step = 0; step < 40; step++) {
+      await page.evaluate(() => window.__strataE2e?.advancePlay?.(1))
+      const anim = await page.locator('#view').getAttribute('data-pawn-anim')
+      if (anim === 'run') seenRun = true
+    }
+    await page.evaluate(() => window.__strataE2e?.setPlayKeys?.(['w', ' ']))
+    for (let step = 0; step < 36; step++) {
+      await page.evaluate(() => window.__strataE2e?.advancePlay?.(1))
+    }
+    const jumped = await page.locator('#view').getAttribute('data-pawn-anim')
+    const end = await readPlay(page)
+    if (!end) throw new Error('valley play end pose missing')
+    const travel = Math.hypot(end.x - start.x, end.z - start.z)
+    if (!seenWalk) throw new Error('pawn never entered walk blend')
+    if (travel < 0.18) throw new Error(`valley pier walk ${travel.toFixed(2)} m (start ${JSON.stringify(start)} end ${JSON.stringify(end)})`)
+    if (!seenRun) throw new Error('pawn never entered run blend')
+    if (jumped !== 'jump' && jumped !== 'idle' && jumped !== 'walk') {
+      throw new Error(`unexpected pawn anim after jump ${jumped}`)
+    }
+    await page.evaluate(() => {
+      window.__strataE2e?.setPlayKeys?.(['w'])
+      window.__strataE2e?.lockQuality?.()
+    })
+    await page.locator('#quality').selectOption('2')
+    const pose = await readPlay(page)
+    if (pose) {
+      await page.evaluate(p => {
+        window.__strataE2e?.setPlayLook?.(p.yaw, -0.2)
+      }, pose)
+    }
+    for (let step = 0; step < 48; step++) {
+      await page.evaluate(() => window.__strataE2e?.advancePlay?.(1))
+    }
+    await page.waitForTimeout(600)
+    await page.evaluate(async () => {
+      for (let frame = 0; frame < 12; frame++) {
+        await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))
+      }
+    })
+    mkdirSync(joinPath(root, 'docs/shots'), { recursive: true })
+    await page.evaluate(() => {
+      document.querySelector('#hint')?.setAttribute('hidden', '')
+      document.querySelector('#fps')?.setAttribute('hidden', '')
+      document.querySelector('#hud')?.setAttribute('hidden', '')
+      const hud = document.querySelector('#gameHud')
+      if (hud) hud.style.visibility = 'hidden'
+    })
+    await page.evaluate(() => {
+      window.__strataE2e?.hidePlayChrome?.()
+    })
+    await page.locator('#canvas canvas').screenshot({ path: shotPath, type: 'jpeg', quality: 86 })
+    assertClean(errors, 'valley pawn walk')
+  } finally {
+    await context.close()
+  }
+}
+
 async function testValleyPerf(browser) {
   const { context, page, errors } = await fresh(browser)
   try {
@@ -997,6 +1086,7 @@ const tests = [
   ['Strata Valley perf (Play Low ≥30 FPS)', testValleyPerf],
   ['Strata Valley hero sky + mountains', testValleyHeroSky],
   ['Strata Valley glTF assets', testValleyGltf],
+  ['Strata Valley pawn walk + play shot', testValleyPawnWalk],
   ['blueprint Print', testPrint],
   ['share link round-trip', testShare],
   ['HTML export boots', testExport],
