@@ -42,6 +42,30 @@ print(json.dumps({'score':best[0],'rgb':best[1:]}))`,
   return JSON.parse(py.stdout?.trim() || '{"score":0}')
 }
 
+function valleyMountainBandBrightness(imagePath) {
+  const py = spawnSync(
+    'python3',
+    [
+      '-c',
+      `from PIL import Image
+import json
+im=Image.open(${JSON.stringify(imagePath)})
+w,h=im.size
+ys,ye=int(h*.24),int(h*.56)
+lums=[]
+for y in range(ys,ye,max(3,int(h*.012))):
+  for x in range(int(w*.1),int(w*.9),max(5,int(w*.022))):
+    r,g,b=im.getpixel((x,y))[:3]
+    lums.append(0.299*r+0.587*g+0.114*b)
+mean=sum(lums)/max(1,len(lums))
+white=255.0
+print(json.dumps({'mean':mean,'white':white,'samples':len(lums)}))`,
+    ],
+    { encoding: 'utf8' },
+  )
+  return JSON.parse(py.stdout?.trim() || '{"mean":255,"white":255}')
+}
+
 function killStaleE2eProcesses() {
   try {
     execSync(`lsof -ti tcp:${port} 2>/dev/null | xargs kill -9 2>/dev/null`, { stdio: 'ignore', shell: '/bin/bash' })
@@ -891,6 +915,10 @@ async function testValleyHeroSky(browser) {
     if (!sky.score || sky.score < 26) {
       const diag = await page.evaluate(() => window.__strataE2e?.valleySceneDiag?.())
       throw new Error(`valley sky not blue (b-r=${sky.score ?? 0}, need ≥26): ${JSON.stringify({ sky, diag })}`)
+    }
+    const band = valleyMountainBandBrightness(shot)
+    if (!band.mean || band.mean >= band.white - 4) {
+      throw new Error(`valley mountains look flat white (band mean ${band.mean?.toFixed?.(1)} vs white ${band.white}): ${JSON.stringify(band)}`)
     }
     assertClean(errors, 'valley hero sky')
   } finally {

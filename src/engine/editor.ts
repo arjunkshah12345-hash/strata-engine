@@ -2387,10 +2387,29 @@ function stageValleyMarketingShot(shot:ValleyShotConfig){
     ray.layers.enable(2)
     let hits=ray.intersectObject(group,true)
     let hit=hits.length>0
+    if(!hit){
+      const ndcProbes=[
+        new THREE.Vector2(0,.12),
+        new THREE.Vector2(-.22,.08),
+        new THREE.Vector2(.24,.08),
+        new THREE.Vector2(0,.22),
+        new THREE.Vector2(-.38,.04),
+        new THREE.Vector2(.38,.04),
+      ]
+      for(const ndc of ndcProbes){
+        ray.setFromCamera(ndc,camera)
+        ray.far=2400
+        ray.near=12
+        hits=ray.intersectObject(group,true)
+        if(hits.length){hit=true;break}
+      }
+    }
     if(!hit&&world.valleyStillCapture){
       const probes=[dir,new THREE.Vector3(-dir.x*.35-dir.z*.85,dir.y*.55,-dir.x*.85+dir.z*.35).normalize()]
       for(const probe of probes){
         ray.set(camera.position,probe)
+        ray.near=12
+        ray.far=2400
         hits=ray.intersectObject(group,true)
         if(hits.length){hit=true;break}
       }

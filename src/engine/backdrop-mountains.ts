@@ -13,10 +13,10 @@ function valueNoise(x: number, y: number) {
   return a + (b - a) * sx + (c - a) * sy + (a - b - c + d) * sx * sy
 }
 
-function fbm(x: number, y: number, octaves = 5) {
+function fbm(x: number, y: number, octaves = 5, seed = 0) {
   let sum = 0, amp = 0.5, freq = 1
   for (let octave = 0; octave < octaves; octave++) {
-    sum += amp * valueNoise(x * freq, y * freq)
+    sum += amp * valueNoise(x * freq + seed * 17.3, y * freq - seed * 9.1)
     freq *= 2.02
     amp *= 0.5
   }
@@ -25,7 +25,7 @@ function fbm(x: number, y: number, octaves = 5) {
 
 /** Ridged multifractal — sharp erosion-like crests for distant ranges. */
 function ridgedMultifractal(x: number, z: number, seed = 0) {
-  let sum = 0, amp = 0.62, freq = 0.013, weight = 1
+  let sum = 0, amp = 0.62, freq = 0.011, weight = 1
   for (let layer = 0; layer < 6; layer++) {
     let n = valueNoise(x * freq + 41.2 + seed, z * freq - 17.8 - seed * 0.37)
     n = 1 - Math.abs(n * 2 - 1)
@@ -39,58 +39,54 @@ function ridgedMultifractal(x: number, z: number, seed = 0) {
   return sum
 }
 
-function rangeHeight(
-  worldX: number,
-  worldZ: number,
-  inner: number,
-  crest: number,
-  outer: number,
-  seed: number,
-  peakScale: number,
-) {
-  const radius = Math.hypot(worldX, worldZ)
-  const rise = THREE.MathUtils.smoothstep(radius, inner, inner + 9.5)
-  const fall = 1 - THREE.MathUtils.smoothstep(radius, outer - 12, outer)
-  const belt = rise * fall
-  const crestBand = THREE.MathUtils.smoothstep(radius, inner + 6, crest - 4)
-    * (1 - THREE.MathUtils.smoothstep(radius, crest + 10, outer - 8))
-  const macro = fbm(worldX * 0.0052 + seed, worldZ * 0.0052 - seed, 4)
-  const ridges = ridgedMultifractal(worldX, worldZ, seed)
-  const peaks = Math.pow(ridges, 1.18) * (0.62 + macro * 0.85)
-  const viewTowardBay = THREE.MathUtils.clamp(-worldZ / Math.max(radius, 1), 0, 1)
-  const foothill = 1.55 + macro * 1.85 + viewTowardBay * 2.4
-  const detail =
-    0.22 * Math.sin(worldX * 0.085 + worldZ * 0.06 + seed) +
-    0.14 * Math.sin(worldX * 0.15 - worldZ * 0.11)
-  const land = foothill + peaks * peakScale * crestBand * (1 + viewTowardBay * 0.28) + detail * (0.6 + crestBand)
-  return THREE.MathUtils.lerp(-5.6, land, Math.pow(belt, 0.76))
+type MassSpec = {
+  bearing: number
+  centerDistance: number
+  arcWidth: number
+  radialDepth: number
+  maxPeak: number
+  seed: number
+  segU: number
+  segV: number
 }
 
-function buildRangeRing(
-  material: THREE.Material,
-  inner: number,
-  crest: number,
-  outer: number,
-  seed: number,
-  peakScale: number,
-) {
-  const radial = 72, angular = 220
+function peakHeight(worldX: number, worldZ: number, maxPeak: number, seed: number) {
+  const macro = fbm(worldX * 0.0048 + seed, worldZ * 0.0048 - seed, 4, seed)
+  const ridges = ridgedMultifractal(worldX, worldZ, seed)
+  const crests = Math.pow(ridges, 1.22) * (0.55 + macro * 0.9)
+  const foothill = 0.28 + macro * 0.38
+  const detail =
+    0.14 * Math.sin(worldX * 0.11 + worldZ * 0.08 + seed * 2.1) +
+    0.09 * Math.sin(worldX * 0.19 - worldZ * 0.14) +
+    0.06 * fbm(worldX * 0.038 + seed, worldZ * 0.038, 3, seed + 4)
+  const land = foothill + crests * (0.72 + macro * 0.28) + detail
+  const crest = THREE.MathUtils.clamp(land * 0.38, 0, 1) * maxPeak
+  return THREE.MathUtils.lerp(-4.5, crest, THREE.MathUtils.smoothstep(land, 0.1, 0.62))
+}
+
+function buildMountainMass(material: THREE.Material, spec: MassSpec) {
+  const { bearing, centerDistance, arcWidth, radialDepth, maxPeak, seed, segU, segV } = spec
   const positions: number[] = []
   const indices: number[] = []
-  for (let ring = 0; ring <= radial; ring++) {
-    const t = ring / radial
-    const radius = THREE.MathUtils.lerp(inner, outer, t)
-    for (let step = 0; step <= angular; step++) {
-      const angle = (step / angular) * Math.PI * 2
+  const stride = segU + 1
+  for (let iv = 0; iv <= segV; iv++) {
+    const v = iv / segV
+    const radius = centerDistance - v * radialDepth
+    for (let iu = 0; iu <= segU; iu++) {
+      const u = iu / segU
+      const angle = bearing - arcWidth * 0.5 + u * arcWidth
       const x = Math.sin(angle) * radius
       const z = Math.cos(angle) * radius
-      positions.push(x, rangeHeight(x, z, inner, crest, outer, seed, peakScale), z)
+      const edgeU = Math.pow(Math.sin(Math.PI * u), 0.72)
+      const edgeV = Math.pow(Math.sin(Math.PI * v), 0.85)
+      const belt = edgeU * edgeV
+      const y = peakHeight(x, z, maxPeak, seed) * belt
+      positions.push(x, y, z)
     }
   }
-  const stride = angular + 1
-  for (let ring = 0; ring < radial; ring++) {
-    for (let step = 0; step < angular; step++) {
-      const a = ring * stride + step
+  for (let iv = 0; iv < segV; iv++) {
+    for (let iu = 0; iu < segU; iu++) {
+      const a = iv * stride + iu
       const b = a + stride
       indices.push(a, a + 1, b, a + 1, b + 1, b)
     }
@@ -100,14 +96,15 @@ function buildRangeRing(
   geometry.setIndex(indices)
   geometry.computeVertexNormals()
   const mesh = new THREE.Mesh(geometry, material)
-  mesh.castShadow = false
-  mesh.receiveShadow = false
+  mesh.name = `valleyMountain_${spec.seed.toFixed(2)}`
+  mesh.castShadow = true
+  mesh.receiveShadow = true
   mesh.layers.set(2)
-  mesh.frustumCulled = false
+  mesh.frustumCulled = true
   return mesh
 }
 
-/** Continuous sky-ring ranges that rise from the water and sink again — no plane-edge plateau. */
+/** Separate lit mountain masses at 400–1500 m — not a close sky ring. */
 export function buildValleyBackdropMountains(
   scene: THREE.Scene,
   materialNear: THREE.Material,
@@ -117,9 +114,24 @@ export function buildValleyBackdropMountains(
   group.name = 'valleyBackdrop'
   group.layers.set(2)
   group.frustumCulled = false
-  group.scale.set(1, 1.28, 1)
-  group.add(buildRangeRing(materialNear, 80, 104, 132, 0.4, 22))
-  group.add(buildRangeRing(materialFar, 124, 148, 176, 2.8, 18))
+
+  const masses: MassSpec[] = [
+    { bearing: Math.PI + 0.18, centerDistance: 430, arcWidth: 0.42, radialDepth: 195, maxPeak: 46, seed: 0.35, segU: 108, segV: 50 },
+    { bearing: Math.PI - 0.22, centerDistance: 505, arcWidth: 0.38, radialDepth: 225, maxPeak: 50, seed: 1.15, segU: 104, segV: 46 },
+    { bearing: Math.PI + 0.52, centerDistance: 575, arcWidth: 0.34, radialDepth: 190, maxPeak: 44, seed: 2.05, segU: 92, segV: 42 },
+    { bearing: Math.PI - 0.58, centerDistance: 680, arcWidth: 0.36, radialDepth: 255, maxPeak: 54, seed: 3.4, segU: 100, segV: 46 },
+    { bearing: Math.PI + 0.78, centerDistance: 820, arcWidth: 0.32, radialDepth: 230, maxPeak: 48, seed: 4.2, segU: 88, segV: 40 },
+    { bearing: Math.PI - 0.82, centerDistance: 980, arcWidth: 0.3, radialDepth: 270, maxPeak: 56, seed: 5.1, segU: 90, segV: 42 },
+    { bearing: Math.PI + 0.04, centerDistance: 1180, arcWidth: 0.48, radialDepth: 310, maxPeak: 60, seed: 6.35, segU: 118, segV: 50 },
+    { bearing: Math.PI - 0.38, centerDistance: 1420, arcWidth: 0.4, radialDepth: 330, maxPeak: 64, seed: 7.8, segU: 104, segV: 46 },
+  ]
+
+  const farMaterials = new Set([4, 5, 6, 7])
+  masses.forEach((spec, index) => {
+    const mat = farMaterials.has(index) ? materialFar : materialNear
+    group.add(buildMountainMass(mat, spec))
+  })
+
   scene.add(group)
   return group
 }
