@@ -7,7 +7,7 @@ import * as THREE from 'three'
 import { createIcons, Save, Play, Square, Undo2, Redo2, Download, FolderOpen, Move, RotateCw, Scaling, Focus, Box, Boxes, Eye, EyeOff, Copy, Trash2, Plus, Search, ChevronDown, Settings2, Layers, Grid3X3, Mountain, Trees, Package, Lightbulb, Flag, Circle, Castle, PanelBottom, Maximize, MousePointer2, Coins, ArrowUpFromLine, Landmark, Magnet, Share2, Globe, Puzzle, Trophy, Timer, Link, Github, X, Code, FileCode, Sun, Flashlight, Lamp, Workflow, PersonStanding, Sparkles, Volume2, Image, Axis3d, Ghost, MapPin } from 'lucide'
 import { World, actor, beacon, course, valley, empty, laboratory, arena, platformer, playground, stress, kinds, behaviors, behaviorHelp, model, defaultSettings, normalizeSettings, applyLook, isLight, lightSettings, playerAnchor, type Actor, type Kind, type Scene, type Behavior, type Prefab, type CameraBookmark, type Level, type Settings } from './runtime'
 import { valleyHeroShot, valleyWideShot, type ValleyShotConfig } from './valley-scene'
-import { posePawnIdle, posePawnMarketing } from './pawn'
+import { posePawnIdle, PAWN_MARKETING_IDLE_TIME } from './pawn'
 import { prepareValleyPbr } from './look'
 import { childIndices, ensureActors, makeId, parentIndex, releaseRemoved, reparent, subtree, topmost, worldMatrix, writeLocal, linkObjects } from './hierarchy'
 
@@ -2125,6 +2125,7 @@ renderer.setAnimationLoop(now=>{
 function stageValleyMarketingShot(shot:ValleyShotConfig){
   autoQuality=false
   gizmo.detach()
+  gizmo.getHelper().visible=false
   gizmo.getHelper().layers.set(31)
   world.setHeroStill(false)
   world.setValleyStillCapture(false)
@@ -2151,7 +2152,7 @@ function stageValleyMarketingShot(shot:ValleyShotConfig){
     world.pawn.visible=true
     world.pawn.rotation.set(0,pawnYaw,0)
     const gaze=new THREE.Vector3(shot.target[0],deckTop+(shot.targetDeckY??.86),shot.target[2])
-    posePawnMarketing(world.pawn,gaze)
+    posePawnIdle(world.pawn,PAWN_MARKETING_IDLE_TIME,gaze)
     const shadow=world.pawn.getObjectByName('pawnContactShadow')
     if(shadow)shadow.visible=false
     world.pawn.position.set(pawnX,deckTop,pawnZ)

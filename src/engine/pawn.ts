@@ -1,7 +1,7 @@
 import * as THREE from 'three'
 import { clone } from 'three/examples/jsm/utils/SkeletonUtils.js'
 import { PAWN_ASSET } from './builtin-assets'
-import { getPreparedModel, tickModel } from './models'
+import { getPreparedModel } from './models'
 
 export type PawnLocomotion = 'idle' | 'walk' | 'run' | 'jump'
 
@@ -37,8 +37,8 @@ const clipMatchers = {
   jump: /jump/i,
 }
 
-/** Relaxed idle frame on the pier hero (main Idle clip, weight shifted, gaze toward the lake). */
-export const PAWN_MARKETING_IDLE_TIME = 1.14
+/** Relaxed idle frame on the pier hero (`Idle_Neutral`, weight shifted, gaze toward the lake). */
+export const PAWN_MARKETING_IDLE_TIME = 0.83
 
 const legacyMeshName = /collider|collision|hitbox|proxy|physics|capsule/i
 
@@ -110,8 +110,8 @@ function bindPawnBones(root: THREE.Object3D) {
     if (node.name === 'Hips') refs.hips = node
     else if (node.name === 'Neck') refs.neck = node
     else if (node.name === 'Head') refs.head = node
-    else if (node.name === 'Foot.L') refs.footL = node
-    else if (node.name === 'Foot.R') refs.footR = node
+    else if (node.name === 'FootL' || node.name === 'Foot.L') refs.footL = node
+    else if (node.name === 'FootR' || node.name === 'Foot.R') refs.footR = node
   })
   return refs
 }
@@ -119,10 +119,10 @@ function bindPawnBones(root: THREE.Object3D) {
 function pickClip(clips: Map<string, THREE.AnimationClip>, key: keyof typeof clipMatchers) {
   if (key === 'idle') {
     for (const [name, clip] of clips) {
-      if ((name.endsWith('|Idle') || name === 'Idle') && !/neutral|gun|sword|shoot/i.test(name)) return clip
+      if (/Idle_Neutral$/i.test(name) || name.endsWith('|Idle_Neutral')) return clip
     }
     for (const [name, clip] of clips) {
-      if (/Idle_Neutral$/i.test(name) || name.endsWith('|Idle_Neutral')) return clip
+      if ((name.endsWith('|Idle') || name === 'Idle') && !/neutral|gun|sword|shoot/i.test(name)) return clip
     }
   }
   const token = key.charAt(0).toUpperCase() + key.slice(1)
@@ -206,13 +206,34 @@ export function makeCharacter(_color: string) {
 function crossfade(rig: PawnRig, next: PawnLocomotion, duration?: number) {
   if (rig.userData.pawnState === next) return
   const actions = rig.userData.pawnActions
-  const from = actions[rig.userData.pawnState]
+  const fromKey = rig.userData.pawnState
+  const from = actions[fromKey]
   const to = actions[next]
-  const span = duration ?? crossfadeDuration(rig.userData.pawnState, next)
+  const span = duration ?? crossfadeDuration(fromKey, next)
   to.paused = false
-  to.reset().play()
-  from.crossFadeTo(to, span, false)
+  to.enabled = true
+  to.timeScale = 1
+  if (from.getEffectiveWeight() < 0.05 || !from.isRunning()) {
+    from.stop()
+    to.reset().fadeIn(span).play()
+  } else {
+    to.play()
+    from.crossFadeTo(to, span, false)
+  }
   rig.userData.pawnState = next
+}
+
+function freezePawnClip(pawn: PawnRig, key: PawnLocomotion, time: number) {
+  const mixer = pawn.userData.pawnMixer
+  const actions = pawn.userData.pawnActions
+  if (!mixer || !actions) return
+  for (const action of Object.values(actions)) action.stop()
+  const action = actions[key]
+  action.reset().play()
+  pawn.userData.pawnState = key
+  mixer.setTime(time)
+  action.paused = true
+  action.timeScale = 0
 }
 
 export type PawnSecondaryOpts = {
@@ -332,44 +353,42 @@ export function applyPawnSecondary(rig: THREE.Group | undefined, dt: number, opt
 export function posePawnMarketing(rig: THREE.Group | undefined, lookAt: THREE.Vector3, time = .26) {
   if (!rig) return
   const pawn = rig as PawnRig
-  const mixer = pawn.userData.pawnMixer
-  const actions = pawn.userData.pawnActions
-  if (!mixer || !actions) return
+  if (!pawn.userData.pawnMixer || !pawn.userData.pawnActions) return
   clearPawnSecondaryOffsets(pawn)
   pawn.userData.pawnLookApplied = undefined
   pawn.userData.pawnTiltApplied = undefined
   pawn.userData.pawnGroundApplied = 0
-  for (const action of Object.values(actions)) action.stop()
-  actions.walk.reset().play()
-  actions.walk.time = time
-  actions.walk.paused = true
-  pawn.userData.pawnState = 'walk'
-  mixer.update(0)
+  freezePawnClip(pawn, 'walk', time)
   applyPawnSecondary(pawn, 0, { lookAt, snap: true })
 }
 
 export function posePawnIdle(rig: THREE.Group | undefined, time = PAWN_MARKETING_IDLE_TIME, lookAt?: THREE.Vector3) {
   if (!rig) return
   const pawn = rig as PawnRig
-  const mixer = pawn.userData.pawnMixer
-  const actions = pawn.userData.pawnActions
-  if (!mixer || !actions) return
+  if (!pawn.userData.pawnMixer || !pawn.userData.pawnActions) return
   clearPawnSecondaryOffsets(pawn)
   pawn.userData.pawnLookApplied = undefined
   pawn.userData.pawnTiltApplied = undefined
   pawn.userData.pawnGroundApplied = 0
-  for (const action of Object.values(actions)) action.stop()
-  actions.idle.reset().play()
-  pawn.userData.pawnState = 'idle'
-  mixer.update(time)
+  freezePawnClip(pawn, 'idle', time)
   applyPawnSecondary(pawn, 0, { lookAt, snap: true })
+}
+
+function resumePawnActions(pawn: PawnRig) {
+  const actions = pawn.userData.pawnActions
+  if (!actions) return
+  for (const action of Object.values(actions)) {
+    action.paused = false
+    action.timeScale = 1
+  }
 }
 
 export function tickPawn(rig: THREE.Group | undefined, dt: number, horizontalSpeed: number, running: boolean, airborne: boolean) {
   if (!rig) return
   const pawn = rig as PawnRig
   if (!pawn.userData.pawnMixer) return
-  tickModel(pawn, dt)
+  resumePawnActions(pawn)
+  pawn.userData.pawnMixer.update(dt)
   const move = horizontalSpeed > .35
   if (airborne) crossfade(pawn, 'jump')
   else if (!move) crossfade(pawn, 'idle')

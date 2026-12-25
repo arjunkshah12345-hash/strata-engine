@@ -1211,6 +1211,7 @@ export class World {
   }
   syncPawnSecondary(seconds:number,lookAt:THREE.Vector3){
     if(this.pawnKind!=='third'||!this.pawn)return
+    this.pawn.updateMatrixWorld(true)
     applyPawnSecondary(this.pawn,seconds,{
       lookAt,
       airborne:this.pawnAirborne(),
