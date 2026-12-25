@@ -1538,7 +1538,7 @@ function score(){get('score').textContent=`${world.collected} / ${world.total}`}
 world.onEvent=event=>{
   score()
   if(event==='collect')get('hud').classList.add('pulse'),setTimeout(()=>get('hud').classList.remove('pulse'),250)
-  if(event==='respawn'){yaw=playerAnchor(playActors()).yaw;pitch=0}
+  if(event==='respawn'){yaw=world.spawnYaw;pitch=0;world.present(yaw,pitch)}
   if(event==='finish'){finished=performance.now();showBanner(`${icon('trophy')}<div><b>Level complete</b><span>${((finished-started)/1000).toFixed(2)}s · press R to run it again</span></div>`,0)}
 }
 let playBook:Level[]=[]
@@ -1725,6 +1725,7 @@ function setPlaying(next:boolean,simulate=false){
     gizmo.getHelper().layers.set(0)
     playBook=[]
     runtimeLevel=null
+    e2eKeys=null
     delete get('view').dataset.play
     delete get('view').dataset.enemy
     delete get('view').dataset.gltfAssets
@@ -1867,7 +1868,7 @@ canvas.onpointerdown=event=>{
   if(start&&mode!=='select'&&(event.shiftKey||event.altKey))orbit.enabled=false
 }
 canvas.onpointermove=event=>{
-  if(playing&&!spectator&&(event.buttons||document.pointerLockElement===canvas)){yaw-=event.movementX*.0032;pitch=THREE.MathUtils.clamp(pitch-event.movementY*.0032,-1.5,1.5);return}
+  if(playing&&!spectator&&document.pointerLockElement===canvas){yaw-=event.movementX*.0032;pitch=THREE.MathUtils.clamp(pitch-event.movementY*.0032,-1.5,1.5);return}
   if(!start||playing||brush.active||gizmo.dragging)return
   if(start.distanceTo(new THREE.Vector2(event.clientX,event.clientY))<6)return
   if(mode!=='select'&&!event.shiftKey&&!event.altKey)return
@@ -1944,8 +1945,19 @@ window.onkeydown=event=>{
   const shortcuts:Record<string,string>={q:'select',w:'translate',e:'rotate',r:'scale',x:'space',f:'focus',g:'snap',t:'sculpt',p:'play',tab:'expand',escape:brush.active?'sculpt':'world'}
   if(shortcuts[key]){event.preventDefault();if(!event.repeat)get(shortcuts[key])?.click()}
 }
-window.onkeyup=event=>keys.delete(event.key.toLowerCase())
-window.onblur=()=>keys.clear()
+window.onkeyup=event=>{
+  const key=event.key.toLowerCase()
+  if(e2eKeys?.includes(key))return
+  keys.delete(key)
+}
+window.onblur=()=>{
+  if(e2eKeys){
+    keys.clear()
+    for(const key of e2eKeys)keys.add(key)
+    return
+  }
+  keys.clear()
+}
 
 if(embed){
   document.body.classList.add('embed')
@@ -2042,8 +2054,13 @@ function advancePlayFrames(count:number){
   publishPlayProbes()
   return ran
 }
+let e2eKeys:string[]|null=null
 function tick(){
   if(booting||!world.simulation)return
+  if(e2eKeys){
+    keys.clear()
+    for(const key of e2eKeys)keys.add(key)
+  }
   elapsed+=1/60
   const speed=keys.has('shift')?1.7:1
   const moving=keys.has('w')||keys.has('a')||keys.has('s')||keys.has('d')||keys.has('arrowup')||keys.has('arrowdown')||keys.has('arrowleft')||keys.has('arrowright')
@@ -2153,6 +2170,7 @@ function stageValleyMarketingShot(shot:ValleyShotConfig){
     world.pawn.rotation.set(0,pawnYaw,0)
     const gaze=new THREE.Vector3(shot.target[0],deckTop+(shot.targetDeckY??.86),shot.target[2])
     posePawnIdle(world.pawn,PAWN_MARKETING_IDLE_TIME,gaze)
+    world.pawn.userData.marketingPose={time:PAWN_MARKETING_IDLE_TIME,gaze:gaze.clone()}
     const shadow=world.pawn.getObjectByName('pawnContactShadow')
     if(shadow)shadow.visible=false
     world.pawn.position.set(pawnX,deckTop,pawnZ)
@@ -2196,6 +2214,10 @@ function stageValleyMarketingShot(shot:ValleyShotConfig){
   world.setValleyStillCapture(true)
   world.orientGoldenHourSun(camera,orbit.target)
   world.rebuildEnvironment()
+  if(world.pawn){
+    const gaze=new THREE.Vector3(shot.target[0],deckTop+(shot.targetDeckY??.86),shot.target[2])
+    posePawnIdle(world.pawn,PAWN_MARKETING_IDLE_TIME,gaze)
+  }
   for(const actor of world.live){
     if(actor.entry.kind==='Lamp'||actor.entry.kind==='Coin'||actor.entry.kind==='Emitter'||actor.entry.kind==='Pad'||actor.entry.kind==='PlayerStart'||actor.entry.kind==='Waypoint'||actor.entry.kind==='Enemy'||actor.entry.kind==='Sphere'){
       actor.object.userData.captureHidden=true
@@ -2239,8 +2261,9 @@ function stageValleyMarketingShot(shot:ValleyShotConfig){
   },
   advancePlay:advancePlayFrames,
   setPlayKeys:list=>{
+    e2eKeys=list.length?list.map(key=>key.toLowerCase()):null
     keys.clear()
-    for(const key of list)keys.add(key)
+    for(const key of e2eKeys??[])keys.add(key)
   },
   setPlayLook:(nextYaw,nextPitch)=>{
     if(nextYaw!==null)yaw=nextYaw
@@ -2412,7 +2435,7 @@ function stageValleyMarketingShot(shot:ValleyShotConfig){
     const group=scene.getObjectByName('valleyBackdrop')
     const settings=playing&&runtimeLevel?runtimeLevel.settings:doc.settings
     const hdrSky=!!(settings.ibl?.includes('valley_sky')&&(scene.background||world.sky.visible))
-    const skyOk=world.sky.visible||hdrSky||world.heroStill||world.valleyStillCapture
+    const skyOk=world.sky.visible||!!scene.background||hdrSky||world.heroStill
     if(!group)return {ok:false,meshes:0,tris:0,sky:skyOk,hdrSky,skyVisible:world.sky.visible,hit:false,hitDist:0}
     let meshes=0,tris=0
     group.traverse(node=>{

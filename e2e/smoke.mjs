@@ -45,6 +45,31 @@ print(json.dumps({'score':best[0],'rgb':best[1:4],'xy':best[4:],'warmPixels':war
   return JSON.parse(py.stdout?.trim() || '{"score":0,"warmPixels":0}')
 }
 
+function valleySkyBandColor(imagePath) {
+  const py = spawnSync(
+    'python3',
+    [
+      '-c',
+      `from PIL import Image
+import json
+im=Image.open(${JSON.stringify(imagePath)})
+w,h=im.size
+ys,ye=int(h*.04),int(h*.16)
+rs,gs,bs=[],[],[]
+for y in range(ys,ye,max(2,int(h*.01))):
+  for x in range(int(w*.40),int(w*.70),max(3,int(w*.02))):
+    r,g,b=im.getpixel((x,y))[:3]
+    rs.append(r);gs.append(g);bs.append(b)
+mean=(sum(rs)+sum(gs)+sum(bs))/(3*max(1,len(rs)))
+br=sum(b-r for r,b in zip(rs,bs))/max(1,len(rs))
+blueish=sum(1 for r,g,b in zip(rs,gs,bs) if b>r+12 and b>g-8)/max(1,len(rs))
+print(json.dumps({'mean':mean,'blueLead':br,'blueFrac':blueish,'samples':len(rs)}))`,
+    ],
+    { encoding: 'utf8' },
+  )
+  return JSON.parse(py.stdout?.trim() || '{"mean":255,"blueLead":0,"blueFrac":0}')
+}
+
 function valleyMountainBandBrightness(imagePath) {
   const py = spawnSync(
     'python3',
@@ -145,21 +170,38 @@ function startPreview() {
     stdio: ['ignore', 'pipe', 'pipe'],
   })
   const ready = new Promise((resolve, reject) => {
-    const timer = setTimeout(() => reject(new Error('vite preview did not start')), 20000)
+    const deadline = Date.now() + 60000
     let started = false
+    const finish = () => {
+      if (started) return
+      started = true
+      clearTimeout(timer)
+      clearInterval(poll)
+      resolve()
+    }
     const take = chunk => {
-      const text = String(chunk)
-      if (!started && text.includes(String(port))) {
-        started = true
-        clearTimeout(timer)
-        resolve()
-      }
+      if (!started && String(chunk).includes(String(port))) finish()
     }
     child.stdout.on('data', take)
     child.stderr.on('data', take)
+    const poll = setInterval(() => {
+      if (started || Date.now() > deadline) return
+      import('node:http')
+        .then(({ get }) => {
+          get(`http://127.0.0.1:${port}/`, res => {
+            res.resume()
+            if (!started && res.statusCode && res.statusCode < 500) finish()
+          }).on('error', () => {})
+        })
+        .catch(() => {})
+    }, 400)
+    const timer = setTimeout(() => {
+      if (!started) reject(new Error('vite preview did not start'))
+    }, 60000)
     child.once('exit', code => {
       if (!started) {
         clearTimeout(timer)
+        clearInterval(poll)
         reject(new Error(`vite preview exited ${code}`))
       }
     })
@@ -912,8 +954,15 @@ async function testValleyHeroSky(browser) {
     if (!mtn || mtn.rings < 2 || mtn.inFrustum < 2 || mtn.islands !== 0) {
       throw new Error(`valley backdrop mountains frustum: ${JSON.stringify(mtn)}`)
     }
+    const canvas = page.locator('#canvas canvas')
+    const canvasCount = await canvas.count()
+    if (canvasCount !== 1) throw new Error(`valley hero sky expected one WebGL canvas, found ${canvasCount}`)
+    const box = await canvas.boundingBox()
+    if (!box || box.width < 640 || box.height < 360) {
+      throw new Error(`valley hero sky canvas too small: ${JSON.stringify(box)}`)
+    }
     const shot = joinPath(tmpdir(), `strata-valley-sky-${Date.now()}.png`)
-    await page.locator('#canvas canvas').screenshot({ path: shot })
+    await canvas.screenshot({ path: shot })
     const warm = valleyWarmHighlightScore(shot)
     if (!warm.score || warm.score < 40 || (warm.warmPixels ?? 0) < 8) {
       const diag = await page.evaluate(() => window.__strataE2e?.valleySceneDiag?.())
@@ -922,6 +971,10 @@ async function testValleyHeroSky(browser) {
     const band = valleyMountainBandBrightness(shot)
     if (!band.mean || band.mean >= band.white - 4) {
       throw new Error(`valley mountains look flat white (band mean ${band.mean?.toFixed?.(1)} vs white ${band.white}): ${JSON.stringify(band)}`)
+    }
+    const skyBand = valleySkyBandColor(shot)
+    if (!skyBand.mean || skyBand.mean >= 236 || (skyBand.blueLead ?? 0) < 12 || (skyBand.blueFrac ?? 0) < 0.35) {
+      throw new Error(`valley hero sky looks flat white (upper-center band mean ${skyBand.mean?.toFixed?.(1)}, b-r ${skyBand.blueLead?.toFixed?.(1)}, blue px ${(skyBand.blueFrac * 100)?.toFixed?.(0)}%): ${JSON.stringify(skyBand)}`)
     }
     assertClean(errors, 'valley hero sky')
   } finally {
@@ -949,6 +1002,7 @@ async function testValleyPawnWalk(browser) {
     let seenWalk = false
     for (let step = 0; step < 360; step++) {
       await page.evaluate(() => {
+        window.__strataE2e?.setPlayKeys?.(['w'])
         window.__strataE2e?.advancePlay?.(1)
       })
       const anim = await page.locator('#view').getAttribute('data-pawn-anim')

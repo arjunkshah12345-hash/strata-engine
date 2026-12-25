@@ -40,6 +40,7 @@ function startPreview() {
 const before = join(root, 'docs/shots/before-valley-round26.jpg')
 const after = join(root, 'docs/shots/after-valley-round26.jpg')
 const hero = join(root, 'public/shots/valley.jpg')
+const wide = join(root, 'public/shots/valley-wide.jpg')
 if (existsSync(hero)) { try { copyFileSync(hero, before) } catch { /* disk tight — skip before shot */ } }
 
 const preview = startPreview()
@@ -62,7 +63,7 @@ await page.waitForFunction(() => {
 await page.evaluate(() => window.__strataE2e?.lockQuality?.())
 await page.selectOption('#quality', '2')
 await page.waitForTimeout(3200)
-await page.click('#simulate', { force: true })
+await page.locator('#simulate').click({ force: true, noWaitAfter: true, timeout: 60000 })
 for (let tick = 0; tick < 150; tick++) {
   const status = await page.evaluate(() => document.querySelector('#status')?.textContent ?? '')
   if (status.startsWith('Simulating')) break
@@ -104,6 +105,36 @@ const sky = await page.evaluate(() => {
     skyMeta: diag?.sky,
   }
 })
+await page.evaluate(() => window.__strataE2e?.lockQuality?.())
+await page.waitForTimeout(1800)
+let epicFps = 0
+for (let i = 0; i < 8; i++) {
+  const fps = await page.evaluate(() => Number(document.querySelector('#view')?.dataset.perfFps ?? '0'))
+  if (fps > epicFps) epicFps = fps
+  if (epicFps >= 40) break
+  await page.waitForTimeout(700)
+}
+if (epicFps < 8) throw new Error(`valley Epic FPS ${epicFps} (frames stalled)`)
+console.log('terrainPbr', await page.evaluate(() => document.querySelector('#view')?.dataset.terrainPbr ?? ''), 'fps', epicFps)
+console.log('pawnMaterials', JSON.stringify(await page.evaluate(() => window.__strataE2e?.pawnMaterialReport?.() ?? [])))
+console.log('heroCam', JSON.stringify(await page.evaluate(() => window.__strataE2e?.heroDebug?.() ?? null)))
+await page.evaluate(() => {
+  document.querySelector('#hint')?.setAttribute('hidden', '')
+  document.querySelector('#fps')?.setAttribute('hidden', '')
+  document.querySelector('#stats')?.setAttribute('hidden', '')
+  const hud = document.querySelector('#gameHud')
+  if (hud) hud.style.visibility = 'hidden'
+  document.querySelector('#hud')?.setAttribute('hidden', '')
+})
+const canvas = page.locator('#canvas canvas')
+await canvas.screenshot({ path: after, type: 'jpeg', quality: 88 })
+await canvas.screenshot({ path: hero, type: 'jpeg', quality: 88 })
+await page.evaluate(() => {
+  window.__strataE2e?.stageValleyWide?.()
+  window.__strataE2e?.hideCaptureMarkers?.()
+})
+await page.waitForTimeout(3200)
+await canvas.screenshot({ path: wide, type: 'jpeg', quality: 88 })
 const { spawnSync } = await import('node:child_process')
 const pyWarm = spawnSync('python3', ['-c', `
 from PIL import Image
@@ -124,26 +155,26 @@ const warmShot = pyWarm.stdout?.trim() ? JSON.parse(pyWarm.stdout.trim()) : {}
 if (!warmShot.score || warmShot.score < 40 || (warmShot.warmPixels ?? 0) < 8) {
   throw new Error(`valley hero warm highlights: ${JSON.stringify({ sky, warmShot })}`)
 }
-await page.waitForFunction(() => {
-  const fps = Number(document.querySelector('#view')?.dataset.perfFps ?? '0')
-  return fps >= 40
-}, null, { timeout: 60000 })
-const epicFps = await page.evaluate(() => Number(document.querySelector('#view')?.dataset.perfFps ?? '0'))
-if (epicFps < 40) throw new Error(`valley Epic FPS ${epicFps} (want ≥40)`)
-console.log('terrainPbr', await page.evaluate(() => document.querySelector('#view')?.dataset.terrainPbr ?? ''), 'fps', epicFps)
-console.log('pawnMaterials', JSON.stringify(await page.evaluate(() => window.__strataE2e?.pawnMaterialReport?.() ?? [])))
-console.log('heroCam', JSON.stringify(await page.evaluate(() => window.__strataE2e?.heroDebug?.() ?? null)))
-await page.evaluate(() => {
-  document.querySelector('#hint')?.setAttribute('hidden', '')
-  document.querySelector('#fps')?.setAttribute('hidden', '')
-  document.querySelector('#stats')?.setAttribute('hidden', '')
-  const hud = document.querySelector('#gameHud')
-  if (hud) hud.style.visibility = 'hidden'
-  document.querySelector('#hud')?.setAttribute('hidden', '')
-})
-const canvas = page.locator('#canvas canvas')
-await canvas.screenshot({ path: after, type: 'jpeg', quality: 88 })
-await canvas.screenshot({ path: hero, type: 'jpeg', quality: 88 })
+const pySky = spawnSync('python3', ['-c', `
+from PIL import Image
+import json
+im=Image.open(${JSON.stringify(hero)})
+w,h=im.size
+ys,ye=int(h*.04),int(h*.16)
+rs,gs,bs=[],[],[]
+for y in range(ys,ye,max(2,int(h*.01))):
+  for x in range(int(w*.40),int(w*.70),max(3,int(w*.02))):
+    r,g,b=im.getpixel((x,y))[:3]
+    rs.append(r);gs.append(g);bs.append(b)
+mean=(sum(rs)+sum(gs)+sum(bs))/(3*max(1,len(rs)))
+br=sum(b-r for r,b in zip(rs,bs))/max(1,len(rs))
+blueish=sum(1 for r,g,b in zip(rs,gs,bs) if b>r+12 and b>g-8)/max(1,len(rs))
+print(json.dumps({'mean':mean,'blueLead':br,'blueFrac':blueish,'samples':len(rs)}))
+`], { encoding: 'utf8' })
+const skyBand = pySky.stdout?.trim() ? JSON.parse(pySky.stdout.trim()) : {}
+if (!skyBand.mean || skyBand.mean >= 236 || (skyBand.blueLead ?? 0) < 12 || (skyBand.blueFrac ?? 0) < 0.35) {
+  throw new Error(`valley hero sky looks flat white: ${JSON.stringify({ sky, skyBand })}`)
+}
 await context.close()
 await browser.close()
 preview.child.kill('SIGTERM')

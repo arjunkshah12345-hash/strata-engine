@@ -12,12 +12,15 @@ export type PawnRig = THREE.Group & {
     pawnState: PawnLocomotion
     pawnBones?: PawnBoneRefs
     pawnBoneBase?: { hipsY: number, neck: THREE.Euler, head: THREE.Euler }
+    pawnBind?: { armature?: THREE.Quaternion, root?: THREE.Quaternion }
     pawnLook?: { yaw: number, pitch: number }
     pawnLookApplied?: { yaw: number, pitch: number, headYaw: number }
     pawnTilt?: { pitch: number, roll: number }
     pawnTiltApplied?: { pitch: number, roll: number }
     pawnGround?: { lift: number }
     pawnGroundApplied?: number
+    /** Locals after the last mixer step — used to re-apply procedural offsets cleanly. */
+    pawnPoseAfterAnim?: { hipsY: number, hips: THREE.Quaternion, neck: THREE.Quaternion, head: THREE.Quaternion }
     footLift: number
   }
 }
@@ -46,6 +49,9 @@ const tmpForward = new THREE.Vector3()
 const tmpWorld = new THREE.Vector3()
 const tmpFootL = new THREE.Vector3()
 const tmpFootR = new THREE.Vector3()
+const tmpEuler = new THREE.Euler()
+const tmpQuat = new THREE.Quaternion()
+const blockedClip = /death|hitrecieve|hitreceive|roll|kick|punch|wave|interact|sword|gun|shoot/i
 
 function stripLegacyPawnMeshes(root: THREE.Object3D) {
   root.traverse(object => {
@@ -130,11 +136,33 @@ function pickClip(clips: Map<string, THREE.AnimationClip>, key: keyof typeof cli
   let loose: THREE.AnimationClip | undefined
   for (const [name, clip] of clips) {
     if (!clipMatchers[key].test(name)) continue
-    if (/gun|sword|shoot/i.test(name)) continue
+    if (blockedClip.test(name)) continue
     if (exact.test(name) || name === token) return clip
     loose ??= clip
   }
-  return loose ?? clips.values().next().value
+  return loose
+}
+
+function bindPawnArmature(root: THREE.Object3D) {
+  let armature: THREE.Object3D | undefined
+  let rootBone: THREE.Object3D | undefined
+  root.traverse(node => {
+    if (node.name === 'CharacterArmature') armature = node
+    else if (node.name === 'Root') rootBone = node
+  })
+  return {
+    armature: armature?.quaternion.clone(),
+    root: rootBone?.quaternion.clone(),
+  }
+}
+
+function restorePawnArmature(root: THREE.Object3D) {
+  const bind = (root as PawnRig).userData.pawnBind
+  if (!bind) return
+  root.traverse(node => {
+    if (node.name === 'CharacterArmature' && bind.armature) node.quaternion.copy(bind.armature)
+    else if (node.name === 'Root' && bind.root) node.quaternion.copy(bind.root)
+  })
 }
 
 function crossfadeDuration(from: PawnLocomotion, to: PawnLocomotion) {
@@ -167,6 +195,9 @@ export function makeCharacter(_color: string) {
   const walk = mixer.clipAction(walkClip)
   const run = mixer.clipAction(runClip)
   const jump = mixer.clipAction(jumpClip ?? idleClip)
+  idleClip.name = idleClip.name || 'Idle'
+  walkClip.name = walkClip.name || 'Walk'
+  runClip.name = runClip.name || 'Run'
   for (const action of [idle, walk, run, jump]) {
     action.setLoop(THREE.LoopRepeat, Infinity)
     action.enabled = true
@@ -179,7 +210,10 @@ export function makeCharacter(_color: string) {
     jump.timeScale = 1.18
   }
   idle.play()
+  mixer.update(0)
   const bones = bindPawnBones(root)
+  root.userData.pawnBind = bindPawnArmature(root)
+  restorePawnArmature(root)
   root.userData.pawnMixer = mixer
   root.userData.pawnActions = { idle, walk, run, jump }
   root.userData.pawnState = 'idle'
@@ -199,6 +233,7 @@ export function makeCharacter(_color: string) {
   const bounds = new THREE.Box3().setFromObject(root)
   root.userData.footLift = -bounds.min.y
   root.position.y += root.userData.footLift
+  snapshotPawnAnimPose(root)
   addContactShadow(root)
   return root
 }
@@ -232,8 +267,11 @@ function freezePawnClip(pawn: PawnRig, key: PawnLocomotion, time: number) {
   action.reset().play()
   pawn.userData.pawnState = key
   mixer.setTime(time)
+  mixer.update(0)
+  restorePawnArmature(pawn)
   action.paused = true
   action.timeScale = 0
+  snapshotPawnAnimPose(pawn)
 }
 
 export type PawnSecondaryOpts = {
@@ -248,22 +286,31 @@ function damp(current: number, target: number, dt: number, speed: number) {
   return current + (target - current) * t
 }
 
-function clearPawnSecondaryOffsets(pawn: PawnRig) {
+function restorePawnAnimPose(pawn: PawnRig) {
+  const bones = pawn.userData.pawnBones
+  const base = pawn.userData.pawnPoseAfterAnim
+  if (!bones?.hips || !bones.neck || !bones.head || !base) return
+  bones.hips.position.y = base.hipsY
+  bones.hips.quaternion.copy(base.hips)
+  bones.neck.quaternion.copy(base.neck)
+  bones.head.quaternion.copy(base.head)
+}
+
+function snapshotPawnAnimPose(pawn: PawnRig) {
   const bones = pawn.userData.pawnBones
   if (!bones?.hips || !bones.neck || !bones.head) return
-  const lookPrev = pawn.userData.pawnLookApplied
-  if (lookPrev) {
-    bones.neck.rotation.y -= lookPrev.yaw
-    bones.head.rotation.x -= lookPrev.pitch
-    bones.head.rotation.y -= lookPrev.headYaw
+  pawn.userData.pawnPoseAfterAnim = {
+    hipsY: bones.hips.position.y,
+    hips: bones.hips.quaternion.clone(),
+    neck: bones.neck.quaternion.clone(),
+    head: bones.head.quaternion.clone(),
   }
-  const tiltPrev = pawn.userData.pawnTiltApplied
-  if (tiltPrev) {
-    bones.hips.rotation.x -= tiltPrev.pitch
-    bones.hips.rotation.z -= tiltPrev.roll
-  }
-  const liftPrev = pawn.userData.pawnGroundApplied ?? 0
-  if (liftPrev) bones.hips.position.y -= liftPrev
+}
+
+function applyLocalEuler(bone: THREE.Bone, x: number, y: number, z: number) {
+  tmpEuler.set(x, y, z, 'XYZ')
+  tmpQuat.setFromEuler(tmpEuler)
+  bone.quaternion.multiply(tmpQuat)
 }
 
 export function applyPawnSecondary(rig: THREE.Group | undefined, dt: number, opts: PawnSecondaryOpts) {
@@ -271,7 +318,7 @@ export function applyPawnSecondary(rig: THREE.Group | undefined, dt: number, opt
   const pawn = rig as PawnRig
   const bones = pawn.userData.pawnBones
   if (!bones?.hips || !bones.neck || !bones.head) return
-  clearPawnSecondaryOffsets(pawn)
+  restorePawnAnimPose(pawn)
   const state = pawn.userData.pawnState
   const look = pawn.userData.pawnLook ?? { yaw: 0, pitch: 0 }
   const tilt = pawn.userData.pawnTilt ?? { pitch: 0, roll: 0 }
@@ -303,9 +350,8 @@ export function applyPawnSecondary(rig: THREE.Group | undefined, dt: number, opt
   const neckYaw = look.yaw * .55
   const headPitch = look.pitch
   const headYaw = look.yaw * .35
-  bones.neck.rotation.y += neckYaw
-  bones.head.rotation.x += headPitch
-  bones.head.rotation.y += headYaw
+  applyLocalEuler(bones.neck, 0, neckYaw, 0)
+  applyLocalEuler(bones.head, headPitch, headYaw, 0)
   pawn.userData.pawnLookApplied = { yaw: neckYaw, pitch: headPitch, headYaw }
 
   let targetLift = 0
@@ -319,6 +365,11 @@ export function applyPawnSecondary(rig: THREE.Group | undefined, dt: number, opt
     const gR = opts.sampleGround(tmpFootR.x, tmpFootR.z)
     const errL = gL - tmpFootL.y
     const errR = gR - tmpFootR.y
+    if (Math.abs(errL) > 0.55 || Math.abs(errR) > 0.55) {
+      targetLift = 0
+      targetRoll = 0
+      targetPitchTilt = 0
+    } else {
     targetLift = THREE.MathUtils.clamp((errL + errR) * .42, -.14, .14)
     const span = Math.max(.22, tmpFootR.distanceTo(tmpFootL))
     targetRoll = THREE.MathUtils.clamp((errR - errL) / span, -.22, .22)
@@ -332,6 +383,7 @@ export function applyPawnSecondary(rig: THREE.Group | undefined, dt: number, opt
     targetLift *= moveWeight
     targetRoll *= moveWeight
     targetPitchTilt *= moveWeight
+    }
   }
   if (opts.snap) {
     ground.lift = targetLift
@@ -343,10 +395,10 @@ export function applyPawnSecondary(rig: THREE.Group | undefined, dt: number, opt
     tilt.roll = damp(tilt.roll, targetRoll, dt, 9)
   }
   bones.hips.position.y += ground.lift
-  bones.hips.rotation.x += tilt.pitch
-  bones.hips.rotation.z += tilt.roll
+  applyLocalEuler(bones.hips, tilt.pitch, 0, tilt.roll)
   pawn.userData.pawnGroundApplied = ground.lift
   pawn.userData.pawnTiltApplied = { pitch: tilt.pitch, roll: tilt.roll }
+  restorePawnArmature(pawn)
 }
 
 /** Frozen walk phase + gaze target for pier stills (more natural than a bind-style idle). */
@@ -354,7 +406,6 @@ export function posePawnMarketing(rig: THREE.Group | undefined, lookAt: THREE.Ve
   if (!rig) return
   const pawn = rig as PawnRig
   if (!pawn.userData.pawnMixer || !pawn.userData.pawnActions) return
-  clearPawnSecondaryOffsets(pawn)
   pawn.userData.pawnLookApplied = undefined
   pawn.userData.pawnTiltApplied = undefined
   pawn.userData.pawnGroundApplied = 0
@@ -366,7 +417,6 @@ export function posePawnIdle(rig: THREE.Group | undefined, time = PAWN_MARKETING
   if (!rig) return
   const pawn = rig as PawnRig
   if (!pawn.userData.pawnMixer || !pawn.userData.pawnActions) return
-  clearPawnSecondaryOffsets(pawn)
   pawn.userData.pawnLookApplied = undefined
   pawn.userData.pawnTiltApplied = undefined
   pawn.userData.pawnGroundApplied = 0
@@ -389,6 +439,8 @@ export function tickPawn(rig: THREE.Group | undefined, dt: number, horizontalSpe
   if (!pawn.userData.pawnMixer) return
   resumePawnActions(pawn)
   pawn.userData.pawnMixer.update(dt)
+  restorePawnArmature(pawn)
+  snapshotPawnAnimPose(pawn)
   const move = horizontalSpeed > .35
   if (airborne) crossfade(pawn, 'jump')
   else if (!move) crossfade(pawn, 'idle')

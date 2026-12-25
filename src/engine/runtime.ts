@@ -690,6 +690,7 @@ export class World {
   collected=0
   total=0
   spawn=new THREE.Vector3(0,1.7,8)
+  spawnYaw=0
   eye=new THREE.Vector3()
   pawnKind:PawnMode='first'
   pawn?:THREE.Group
@@ -758,6 +759,10 @@ export class World {
     for(const pass of [new RenderPass(scene,camera),this.ssao,this.outline,this.hdrClamp,this.bloom,this.godRays,this.dof,this.grade,this.smaa,new OutputPass()])this.composer.addPass(pass)
     new ResizeObserver(()=>{if(host.clientWidth&&host.clientHeight)this.fitFrame()}).observe(host)
     this.sky.scale.setScalar(1800);this.sky.frustumCulled=false;this.sky.layers.set(1);scene.add(this.sky)
+    this.sky.material.fog=false
+    this.sky.material.toneMapped=true
+    this.sky.material.depthWrite=false
+    this.probe.material.fog=false
     this.sky.material.uniforms.turbidity.value=2.25;this.sky.material.uniforms.rayleigh.value=2.85
     this.sky.material.uniforms.mieCoefficient.value=.0048;this.sky.material.uniforms.mieDirectionalG.value=.84
     const points=new Float32Array(2400*3)
@@ -975,6 +980,7 @@ export class World {
       const {x,y,z}=this.spawn
       if(x>=bounds.min.x&&x<=bounds.max.x&&z>=bounds.min.z&&z<=bounds.max.z&&bounds.min.y<y&&bounds.max.y>y-1.7)this.spawn.y=bounds.max.y+1.72
     }
+    this.spawnYaw=yaw
     return {anchor,yaw}
   }
   placePlayer(entries:Actor[]){
@@ -1207,6 +1213,7 @@ export class World {
   }
   updatePawnMotion(seconds:number,horizontalSpeed:number,running:boolean){
     if(this.pawnKind!=='third')return
+    if(this.valleyStillCapture)return
     tickPawn(this.pawn,seconds,horizontalSpeed,running,this.pawnAirborne())
   }
   syncPawnSecondary(seconds:number,lookAt:THREE.Vector3){
@@ -1486,7 +1493,7 @@ export class World {
     const ibl=this.settings.ibl
     const goldenStill=this.valleyStillCapture&&!!ibl?.includes('valley_sky')
     const size=goldenStill?256:this.quality===0&&this.playMode?64:this.quality>1?(this.playMode?128:256):128
-    if(ibl&&!goldenStill){
+    if(ibl){
       const hdrKey=`${ibl}:${size}`
       if(!force&&hdrKey===this.envHdrKey&&this.scene.environment){
         if(!this.hdrEquirect)this.hdrEquirect=cachedHdriTexture(ibl)??null
@@ -1494,7 +1501,10 @@ export class World {
         this.syncValleyStillBackdrop()
         this.envDirty=false;return
       }
-      if(this.envHdrLoading)return
+      if(this.envHdrLoading){
+        this.applyValleyHdrBackdrop(ibl)
+        return
+      }
       this.envHdrLoading=true
       loadHdriEnvironment(ibl,this.pmrem).then(next=>{
         const previous=this.envTarget
@@ -1503,7 +1513,10 @@ export class World {
         if(previous&&previous!==next.target)previous.dispose()
         this.envHdrKey=hdrKey;this.envKeyPublic=hdrKey;this.envDirty=false;this.envAt=performance.now()
       }).catch(()=>{/* sky probe fallback below */}).finally(()=>{this.envHdrLoading=false})
-      return
+      if(cachedHdriTexture(ibl)||this.hdrEquirect){
+        this.applyValleyHdrBackdrop(ibl)
+        return
+      }
     }
     this.sky.visible=true
     if(this.scene.background)this.scene.background=null
@@ -1535,29 +1548,16 @@ export class World {
   private syncValleyStillBackdrop(){
     const ibl=this.settings.ibl
     if(!this.valleyStillCapture||!ibl?.includes('valley_sky'))return
-    this.scene.background=null
-    this.scene.backgroundIntensity=1
-    this.sky.visible=true
+    this.applyValleyHdrBackdrop(ibl)
   }
   private applyValleyHdrBackdrop(ibl:string){
     if(ibl.includes('valley_sky')){
       const skyMap=this.hdrEquirect??cachedHdriTexture(ibl)
       if(this.heroStill)return
-      if(this.playMode&&!this.valleyStillCapture){
-        this.scene.background=null
-        this.scene.backgroundIntensity=1
-        this.sky.visible=true
-        return
-      }
-      if(this.valleyStillCapture){
-        this.scene.background=null
-        this.scene.backgroundIntensity=1
-        this.sky.visible=true
-        return
-      }
       if(skyMap){
+        skyMap.mapping=THREE.EquirectangularReflectionMapping
         this.scene.background=skyMap
-        this.scene.backgroundIntensity=.84
+        this.scene.backgroundIntensity=this.valleyStillCapture?.92:.84
         this.sky.visible=false
         return
       }
@@ -1579,31 +1579,22 @@ export class World {
   }
   envKeyPublic=''
   skySample={r:0,g:0,b:0}
+  private skySampleAt=0
   private sampleSkyPixel(){
+    const now=performance.now()
+    if(now-this.skySampleAt<280)return
+    this.skySampleAt=now
     const canvas=this.renderer.domElement
     const w=canvas.width,h=canvas.height
     if(w<8||h<8)return
     const gl=this.renderer.getContext() as WebGL2RenderingContext|WebGLRenderingContext
     const pixels=new Uint8Array(4)
-    const view=this.renderCamera??this.camera
-    const ray=new THREE.Raycaster()
-    const probes=[.18,.36,.5,.64,.82]
+    const probes:[number,number][]=[[.5,.94],[.42,.95],[.58,.95],[.5,.97]]
     let best={r:0,g:0,b:0,score:-999}
-    for(const u of probes){
-      for(const v of [.92,.95,.97]){
-        ray.setFromCamera(new THREE.Vector2(u*2-1,1-v*2),view)
-        ray.layers.enable(1);ray.layers.enable(2)
-        const block=ray.intersectObjects(this.scene.children,true).some(hit=>{
-          if(hit.object===this.sky||hit.object===this.stars)return false
-          let node:THREE.Object3D|null=hit.object
-          while(node){if(node.name==='valleyBackdrop')return false;node=node.parent}
-          return hit.distance<28
-        })
-        if(block)continue
-        gl.readPixels(Math.floor(w*u),Math.floor(h*v),1,1,gl.RGBA,gl.UNSIGNED_BYTE,pixels)
-        const score=pixels[2]!-pixels[0]!
-        if(score>best.score)best={r:pixels[0]!,g:pixels[1]!,b:pixels[2]!,score}
-      }
+    for(const [u,v] of probes){
+      gl.readPixels(Math.floor(w*u),Math.floor(h*v),1,1,gl.RGBA,gl.UNSIGNED_BYTE,pixels)
+      const score=pixels[2]!-pixels[0]!
+      if(score>best.score)best={r:pixels[0]!,g:pixels[1]!,b:pixels[2]!,score}
     }
     if(best.score>-999)this.skySample={r:best.r,g:best.g,b:best.b}
   }
