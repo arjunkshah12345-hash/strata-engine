@@ -294,16 +294,16 @@ export const valleyHeroShot:ValleyShotConfig={
   target:[-1.28,3.18,-2.35],
   cameraDeckY:1.28,
   targetDeckY:.86,
-  showWater:false,
+  showWater:true,
   time:17.34,
-  fog:.00038,
-  exposure:.86,
+  fog:.00032,
+  exposure:.98,
   shadows:3,
   bloom:.08,
   grade:true,
-  temperature:.12,
-  saturation:1.08,
-  contrast:1.07,
+  temperature:.26,
+  saturation:1.06,
+  contrast:1.08,
 }
 
 /** Establishing shot — hero island in the foreground third, lake islets, shore hills, and layered ranges. */
@@ -322,9 +322,9 @@ export const valleyWideShot:ValleyShotConfig={
   shadows:3,
   bloom:.1,
   grade:true,
-  temperature:.1,
-  saturation:1.07,
-  contrast:1.06,
+  temperature:.18,
+  saturation:1.05,
+  contrast:1.07,
 }
 
 export function buildValleyScene():Scene {

@@ -20,7 +20,7 @@ const chrome = '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome'
 const port = 41783
 const origin = `http://127.0.0.1:${port}`
 
-function valleySkyBlueScore(imagePath) {
+function valleyWarmHighlightScore(imagePath) {
   const py = spawnSync(
     'python3',
     [
@@ -29,17 +29,20 @@ function valleySkyBlueScore(imagePath) {
 import json
 im=Image.open(${JSON.stringify(imagePath)})
 w,h=im.size
-best=(-999,0,0,0)
-for y in range(0,int(h*.2)):
-  for x in range(int(w*.15),int(w*.85),max(8,int(w*.04))):
+best=(-999,0,0,0,0,0)
+warm=0
+step=max(4,int(min(w,h)*.008))
+for y in range(0,h,step):
+  for x in range(0,w,step):
     r,g,b=im.getpixel((x,y))[:3]
-    s=b-r
-    if s>best[0]:best=(s,r,g,b)
-print(json.dumps({'score':best[0],'rgb':best[1:]}))`,
+    rb=r-b
+    if rb>best[0]:best=(rb,r,g,b,x,y)
+    if rb>=40:warm+=1
+print(json.dumps({'score':best[0],'rgb':best[1:4],'xy':best[4:],'warmPixels':warm}))`,
     ],
     { encoding: 'utf8' },
   )
-  return JSON.parse(py.stdout?.trim() || '{"score":0}')
+  return JSON.parse(py.stdout?.trim() || '{"score":0,"warmPixels":0}')
 }
 
 function valleyMountainBandBrightness(imagePath) {
@@ -911,10 +914,10 @@ async function testValleyHeroSky(browser) {
     }
     const shot = joinPath(tmpdir(), `strata-valley-sky-${Date.now()}.png`)
     await page.locator('#canvas canvas').screenshot({ path: shot })
-    const sky = valleySkyBlueScore(shot)
-    if (!sky.score || sky.score < 26) {
+    const warm = valleyWarmHighlightScore(shot)
+    if (!warm.score || warm.score < 40 || (warm.warmPixels ?? 0) < 8) {
       const diag = await page.evaluate(() => window.__strataE2e?.valleySceneDiag?.())
-      throw new Error(`valley sky not blue (b-r=${sky.score ?? 0}, need ≥26): ${JSON.stringify({ sky, diag })}`)
+      throw new Error(`valley hero lacks golden-hour warm highlights (r-b=${warm.score ?? 0}, warmPx=${warm.warmPixels ?? 0}, need r-b≥40 & ≥8 px): ${JSON.stringify({ warm, diag })}`)
     }
     const band = valleyMountainBandBrightness(shot)
     if (!band.mean || band.mean >= band.white - 4) {

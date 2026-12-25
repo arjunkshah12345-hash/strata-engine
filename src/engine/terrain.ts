@@ -187,7 +187,7 @@ export class TerrainSurface {
 
   private refresh(){
     const geometry = this.mesh.geometry
-    const sand=new THREE.Color('#b79a6c'),wetSand=new THREE.Color('#5c5346'),deep=new THREE.Color('#0a4554')
+    const sand=new THREE.Color('#b79a6c'),wetSand=new THREE.Color('#4a4a42'),deep=new THREE.Color('#061e28')
     for(let index=0;index<count;index++){
       this.positions.setY(index,this.offsets[index])
       const elevation=this.offsets[index]

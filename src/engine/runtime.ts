@@ -1005,8 +1005,8 @@ export class World {
   }
   setHeroLights(focus:THREE.Vector3, on=true, strengths?:{rim:number,fill:number}){
     if(!this.heroRim||!this.heroFill){
-      this.heroRim=new THREE.DirectionalLight(0xffe2b8,1.85)
-      this.heroFill=new THREE.DirectionalLight(0xd7e6ff,.42)
+      this.heroRim=new THREE.DirectionalLight(0xffc890,2.1)
+      this.heroFill=new THREE.DirectionalLight(0xc8daf0,.38)
       this.heroRim.castShadow=false
       this.heroFill.castShadow=false
       this.scene.add(this.heroRim,this.heroRim.target,this.heroFill,this.heroFill.target)
@@ -1325,8 +1325,45 @@ export class World {
     const ibl=this.settings.ibl
     if(on)this.syncValleyStillBackdrop()
     if(ibl?.includes('valley_sky'))this.applyValleyHdrBackdrop(ibl)
+    if(ibl?.includes('valley_sky'))this.rebuildEnvironment()
     this.applySunShadow()
     this.tunePost()
+  }
+  rebuildEnvironment(){this.refreshEnvironment(true)}
+  private goldenSunScratch=new THREE.Vector3()
+  /** Marketing stills — sun ~10° above horizon behind the camera for warm rim and long shadows. */
+  orientGoldenHourSun(view:THREE.Camera,aimAt=new THREE.Vector3(0,2.8,-1)){
+    const forward=this.goldenSunScratch.set(0,0,-1).applyQuaternion(view.quaternion)
+    forward.y*=.38
+    forward.normalize()
+    const horiz=forward.clone().multiplyScalar(-1)
+    horiz.y=0
+    if(horiz.lengthSq()<1e-4)horiz.set(0,0,1)
+    horiz.normalize()
+    horiz.applyAxisAngle(new THREE.Vector3(0,1,0),.52)
+    const elev=THREE.MathUtils.degToRad(11)
+    const direction=new THREE.Vector3(horiz.x*Math.cos(elev),Math.sin(elev),horiz.z*Math.cos(elev)).normalize()
+    const skyUniforms=this.sky.material.uniforms
+    skyUniforms.sunPosition.value.copy(direction)
+    skyUniforms.turbidity.value=1.55
+    skyUniforms.rayleigh.value=5.1
+    skyUniforms.mieCoefficient.value=.0034
+    skyUniforms.mieDirectionalG.value=.9
+    this.sun.position.copy(direction).multiplyScalar(60)
+    const warm=new THREE.Color('#ffb36a')
+    this.sun.color.copy(warm)
+    this.sun.intensity=4.15
+    this.sun.target.position.copy(aimAt)
+    this.sun.target.updateMatrixWorld()
+    this.hemi.intensity=.58
+    this.hemi.color.set('#8ca8c8')
+    this.hemi.groundColor.set('#d0a070')
+    const fog=this.scene.fog as THREE.FogExp2
+    fog.color.set('#d4b090')
+    fog.density=this.settings.fog*.62
+    this.scene.environmentIntensity=(this.settings.envIntensity??.72)*.62
+    this.renderer.toneMappingExposure=this.settings.exposure*.92
+    this.look?.sync(direction,warm,1)
   }
   private heroSkyDome?:THREE.Mesh
   private ensureHeroSkyDome(){
@@ -1436,8 +1473,9 @@ export class World {
   }
   private refreshEnvironment(force=false){
     const ibl=this.settings.ibl
-    const size=this.quality===0&&this.playMode?64:this.quality>1?(this.playMode?128:256):128
-    if(ibl){
+    const goldenStill=this.valleyStillCapture&&!!ibl?.includes('valley_sky')
+    const size=goldenStill?256:this.quality===0&&this.playMode?64:this.quality>1?(this.playMode?128:256):128
+    if(ibl&&!goldenStill){
       const hdrKey=`${ibl}:${size}`
       if(!force&&hdrKey===this.envHdrKey&&this.scene.environment){
         if(!this.hdrEquirect)this.hdrEquirect=cachedHdriTexture(ibl)??null
@@ -1486,18 +1524,9 @@ export class World {
   private syncValleyStillBackdrop(){
     const ibl=this.settings.ibl
     if(!this.valleyStillCapture||!ibl?.includes('valley_sky'))return
-    const skyMap=this.hdrEquirect??cachedHdriTexture(ibl)
-    if(!skyMap){
-      if(!this.envHdrLoading)void loadHdriEnvironment(ibl,this.pmrem).then(next=>{
-        this.hdrEquirect=next.equirect
-        this.syncValleyStillBackdrop()
-      })
-      this.sky.visible=false
-      return
-    }
-    this.scene.background=skyMap
-    this.scene.backgroundIntensity=.78
-    this.sky.visible=false
+    this.scene.background=null
+    this.scene.backgroundIntensity=1
+    this.sky.visible=true
   }
   private applyValleyHdrBackdrop(ibl:string){
     if(ibl.includes('valley_sky')){
@@ -1510,11 +1539,9 @@ export class World {
         return
       }
       if(this.valleyStillCapture){
-        this.sky.visible=false
-        if(skyMap){
-          this.scene.background=skyMap
-          this.scene.backgroundIntensity=.78
-        }
+        this.scene.background=null
+        this.scene.backgroundIntensity=1
+        this.sky.visible=true
         return
       }
       if(skyMap){

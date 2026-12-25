@@ -104,24 +104,25 @@ const sky = await page.evaluate(() => {
     skyMeta: diag?.sky,
   }
 })
-const { scene: _s, skyMeta: _m, ...skyRgb } = sky
-if (skyRgb.b <= skyRgb.r + 25) {
-  const { spawnSync } = await import('node:child_process')
-  const py = spawnSync('python3', ['-c', `
+const { spawnSync } = await import('node:child_process')
+const pyWarm = spawnSync('python3', ['-c', `
 from PIL import Image
+import json
 im=Image.open(${JSON.stringify(hero)})
 w,h=im.size
-best=None
-for y in range(0,int(h*.2)):
-  for x in range(int(w*.15),int(w*.85),max(8,int(w*.04))):
+best, warm = -999, 0
+step=max(4,int(min(w,h)*.008))
+for y in range(0,h,step):
+  for x in range(0,w,step):
     r,g,b=im.getpixel((x,y))[:3]
-    s=b-r
-    if best is None or s>best[0]: best=(s,r,g,b,x,y)
-print(__import__('json').dumps({'bestBlue':best[1:],'score':best[0]} if best else {}))
+    rb=r-b
+    if rb>best: best=rb
+    if rb>=40: warm+=1
+print(json.dumps({'score':best,'warmPixels':warm}))
 `], { encoding: 'utf8' })
-  const shot = py.stdout?.trim() ? JSON.parse(py.stdout.trim()) : {}
-  if (!shot.score || shot.score < 12) throw new Error(`valley sky not blue enough: sample ${JSON.stringify(sky)} shot ${JSON.stringify(shot)}`)
-  if (shot.score < 26) console.warn(`valley sky marginal b-r=${shot.score} (want ≥26)`)
+const warmShot = pyWarm.stdout?.trim() ? JSON.parse(pyWarm.stdout.trim()) : {}
+if (!warmShot.score || warmShot.score < 40 || (warmShot.warmPixels ?? 0) < 8) {
+  throw new Error(`valley hero warm highlights: ${JSON.stringify({ sky, warmShot })}`)
 }
 await page.waitForFunction(() => {
   const fps = Number(document.querySelector('#view')?.dataset.perfFps ?? '0')

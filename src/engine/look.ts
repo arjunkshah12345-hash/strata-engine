@@ -272,7 +272,7 @@ vec3 strataAlbedo = strataGrassTex * strataGrassW + strataDirtTex * strataDirtW 
 float strataMacro = 0.94 + 0.06 * sin( vTerrainWorld.x * 0.17 + vTerrainWorld.z * 0.13 );
 float strataCavity = 1.0 - smoothstep( 0.08, 0.82, dot( normalize( vTerrainNormal ), normalize( vec3( 0.35, 1.0, 0.25 ) ) ) );
 float strataDeep = 1.0 - smoothstep( -2.05, -1.36, vTerrainWorld.y );
-strataAlbedo = mix( strataAlbedo, vec3( 0.039, 0.271, 0.329 ), strataDeep );
+strataAlbedo = mix( strataAlbedo, vec3( 0.024, 0.118, 0.155 ), strataDeep );
 diffuseColor.rgb = strataAlbedo * strataMacro * mix( 1.0, 0.78, strataCavity * 0.42 );
 float strataRough = texture2D( strataGrassR, strataUv ).r * strataGrassW
   + ( texture2D( strataDirtR, strataUv * 1.35 ).r * strataBlendW.y + texture2D( strataDirtR, strataUvX * 1.35 ).r * strataBlendW.x + texture2D( strataDirtR, strataUvZ * 1.35 ).r * strataBlendW.z ) * strataDirtW
@@ -607,7 +607,7 @@ void main() {
     shore *= 1.0 - smoothstep( 0.7, 0.95, throughLuma );
     vec3 skyReflect = waterSkyTint;
     reflected = mix( mirror, skyReflect, 0.018 + ( 1.0 - fresnel ) * 0.012 );
-    vec3 shallowTint = mix( vec3( 0.12, 0.52, 0.58 ), vec3( 0.06, 0.32, 0.44 ), optical * 0.65 );
+    vec3 shallowTint = mix( vec3( 0.07, 0.28, 0.34 ), vec3( 0.03, 0.16, 0.24 ), optical * 0.72 );
     vec3 shallow = mix( through * shallowTint + deep * 0.12, deep, optical * 0.42 );
     refracted = mix( shallow, deep, optical );
     refracted = mix( refracted, deep, smoothstep( 0.04, 0.32, separation ) );
@@ -619,7 +619,7 @@ void main() {
   vec3 halfDir = normalize( viewDir + normalize( sunDirection ) );
   color += sunColor * pow( max( dot( normal, halfDir ), 0.0 ), 64.0 ) * sunGlint;
   float strataHaze = smoothstep( 32.0, 150.0, distance( cameraPosition, vWorld ) );
-  color = mix( color, waterSkyTint, strataHaze * 0.24 );
+  color = mix( color, waterSkyTint, strataHaze * 0.14 );
   gl_FragColor = vec4( color, 1.0 );
   #include <tonemapping_fragment>
   #include <colorspace_fragment>
@@ -868,11 +868,11 @@ export function createLook(options:{
       strataSunDirection.copy(direction)
       strataSunColor.copy(color)
       const g=THREE.MathUtils.clamp(goldenHour,0,1)
-      waterColorUniform.value.setRGB(.04+g*.14,.14+g*.26,.3-g*.08)
-      waterSkyTintUniform.value.setRGB(.38+g*.22,.52+g*.14,.68-g*.06)
-      waterClearRefract.setRGB(.04+g*.1,.16+g*.18,.28-g*.06)
-      waterClearReflect.copy(waterSkyTintUniform.value).lerp(new THREE.Color('#ffd8a8'),g*.35)
-      sunGlintUniform.value=.18+g*.28
+      waterColorUniform.value.setRGB(.03+g*.1,.12+g*.2,.26-g*.1)
+      waterSkyTintUniform.value.setRGB(.42+g*.28,.48+g*.16,.58-g*.12)
+      waterClearRefract.setRGB(.03+g*.08,.14+g*.14,.24-g*.08)
+      waterClearReflect.copy(waterSkyTintUniform.value).lerp(new THREE.Color('#ffc898'),g*.48)
+      sunGlintUniform.value=.22+g*.38
     },
     setPlayLean(lean){playLean=lean;grass.count=grassForLevel();cover.count=coverForLevel();grass.computeBoundingSphere();cover.computeBoundingSphere();resize(width,height)},
     setBenchMode(bench){benchMode=bench;if(bench){water.visible=false;grass.visible=false;cover.visible=false}},

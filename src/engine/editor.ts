@@ -2169,7 +2169,7 @@ function stageValleyMarketingShot(shot:ValleyShotConfig){
   orbit.enableDamping=false
   orbit.update()
   const focus=new THREE.Vector3(pawnX,deckTop,pawnZ)
-  world.setHeroLights(focus,true,shot.showWater?{rim:.72,fill:.2}:{rim:.28,fill:.1})
+  world.setHeroLights(focus,true,shot.showWater?{rim:.92,fill:.18}:{rim:.62,fill:.12})
   world.stars.visible=false
   const base=playing&&runtimeLevel?runtimeLevel.settings:doc.settings
   const heroSettings=normalizeSettings({
@@ -2188,6 +2188,8 @@ function stageValleyMarketingShot(shot:ValleyShotConfig){
   })
   world.apply(heroSettings)
   world.setValleyStillCapture(true)
+  world.orientGoldenHourSun(camera,orbit.target)
+  world.rebuildEnvironment()
   for(const actor of world.live){
     if(actor.entry.kind==='Lamp'||actor.entry.kind==='Coin'||actor.entry.kind==='Emitter'||actor.entry.kind==='Pad'||actor.entry.kind==='PlayerStart'||actor.entry.kind==='Waypoint'||actor.entry.kind==='Enemy'||actor.entry.kind==='Sphere'){
       actor.object.userData.captureHidden=true
